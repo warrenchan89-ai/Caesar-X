@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caesar X</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #120f0c; overflow: hidden; }
+    #game { width: 100vw; height: 100vh; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #f2c14e;
+      font: 24px Georgia, serif; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Caesar X…</div>
+  <div id="game"></div>
+  <!-- Order matters: settings, then the game library, then the rules, then the screen. -->
+  <script src="config.js"></script>
+  <script src="lib/phaser.min.js"></script>
+  <script src="src/sim.js"></script>
+  <script src="src/game.js"></script>
+  <script>window.addEventListener('load', () => document.getElementById('loading').remove());</script>
+</body>
+</html>
