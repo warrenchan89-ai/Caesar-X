@@ -30,7 +30,7 @@ Both: **H** help, **P** pause, **F** speed (x1, x2, x4), **C** camera, **R** pla
 
 The map is a square grid turned slightly (20°) and seen from above at an angle,
 drawn in Roman pixel art. W / up moves the cursor up the screen (a little to the right).
-People, ox carts and horse caravans have walking animations.
+People, ox carts and horse caravans have walking animations, with front, back and side views.
 
 **Follow camera** (on at start): one shared camera keeps both cursors in view.
 It only uses a few set zoom levels and only pans when a cursor gets near the edge
@@ -72,9 +72,13 @@ they walk home by the shortest way. Buildings within 2 tiles of the road they wa
 
 ### Food chains
 
-Markets double as granaries. A market with spare food carts it on to a linked market
-(within 40 road tiles) that has less, so a chain of markets can feed a district far
-from the farms. When placing a farm or market: **gold dots** on roads = in reach of
+Farms send a cart for every full load of 10 food, so several carts can be on the road at once.
+Markets double as granaries. A market with spare food sends carts of up to 30 food (up to 3
+a month) to a linked market (within 40 road tiles) until that one has caught up, so a chain
+of markets can feed a district far from the farms.
+
+Each house keeps a small store of about 2 months of food. A house only drops a level once
+its store is empty, so one bad month doesn't wreck a street. When placing a farm or market: **gold dots** on roads = in reach of
 your markets, **gold lines** = market links, **green lines** = farm to market.
 
 ### Fire

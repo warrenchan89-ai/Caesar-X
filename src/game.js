@@ -457,13 +457,18 @@
         const moving = wk.x !== wk.px || wk.y !== wk.py;
         const rate = kind === 'cart' || kind === 'caravan' ? 110 : 140;
         const frame = moving && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
-        const key = kind + frame;
+        // Which way it faces: map y runs up/down the screen (back or front view),
+        // map x runs sideways (side view, flipped when going left).
+        const mx = wk.x - wk.px, my = wk.y - wk.py;
+        if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
+        else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
+        const face = wk.facing || 'r';
+        const key = kind + (face === 'u' || face === 'd' ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         const x = wk.px + (wk.x - wk.px) * t, y = wk.py + (wk.y - wk.py) * t;
         this.place(img, key, x, y);
-        const dx = (wk.x - wk.px) * CA - (wk.y - wk.py) * SA;   // sideways movement on screen
-        if (Math.abs(dx) > 0.01) img.setFlipX(dx < 0);
+        img.setFlipX(face === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -695,7 +700,7 @@
         else need = 'top level!';
         const mkt = b.marketDist != null ? ' (market ' + b.marketDist + ' tiles)' : b.road ? ' (no market in reach)' : '';
         return L.name + whose + ' ' + b.pop + '/' + L.capacity + ' · water ' + (b.water ? 'yes' : 'no') +
-          ' · food ' + (b.fed ? 'yes' : 'no') + mkt + ' · ' + need + fire;
+          ' · food ' + (b.fed ? 'yes' : 'no') + mkt + this.pantry(b) + ' · ' + need + fire;
       }
       const d = CFG.buildings[b.type];
       let extra = '';
@@ -709,6 +714,13 @@
       }
       const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers : '';
       return d.name + whose + workers + extra + noRoad + fire;
+    }
+
+    // How many months of spare food a house has stored.
+    pantry(b) {
+      const need = b.pop * CFG.foodPerPersonPerMonth;
+      if (need <= 0) return '';
+      return ' · store ' + (b.food / need).toFixed(1) + ' months';
     }
 
     clock(s) {

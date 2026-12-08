@@ -243,4 +243,53 @@ test('trees can be cleared for a small cost, then built on', () => {
   assert.ok(!sim.demolish(0, 21, y).ok, 'no money, no chopping');
 });
 
+test('a far farm delivers everything it grows (several carts on the road)', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  fertile(sim, 30, y + 1, 3, 3);
+  assert.ok(sim.place(0, 'farm', 30, y + 1).ok);
+  assert.ok(sim.place(0, 'market', 8, y + 1).ok);
+  for (let i = 0; i < 20; i++) sim.place(0, 'house', 4 + i, y - 1);
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 10; });
+  let loads = 0;
+  const spawn = sim.spawnWalker.bind(sim);
+  sim.spawnWalker = (...a) => { if (a[0] === 'cart') loads += a[5].load; return spawn(...a); };
+  run(sim, 12);
+  const farm = sim.buildingAt(30, y + 1);
+  assert.ok(loads >= 12 * CONFIG.buildings.farm.foodPerMonth * farm.staff - 30, 'sent ' + loads);
+});
+
+test('a full market keeps a far market supplied', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 10000;
+  fertile(sim, 2, y + 1, 3, 3);
+  sim.place(0, 'farm', 2, y + 1);
+  sim.place(0, 'market', 6, y + 1);
+  sim.place(0, 'market', 36, y + 1);
+  for (let i = 0; i < 12; i++) sim.place(0, 'house', 38 + i, y - 1);
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 10; });
+  const a = sim.buildingAt(6, y + 1), b = sim.buildingAt(36, y + 1);
+  a.stock = 100;
+  let moved = 0;
+  const spawn = sim.spawnWalker.bind(sim);
+  sim.spawnWalker = (...args) => { if (args[0] === 'cart' && args[2] === a) moved += args[5].load; return spawn(...args); };
+  run(sim, 9);
+  assert.ok(moved >= 60, 'moved ' + moved);   // the old one-small-cart rule moved about 30
+  assert.ok(b.stock + b.inTransit >= 0);
+});
+
+test('a house rides out a hungry month on its pantry', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 10, y - 1);
+  sim.place(0, 'well', 11, y - 2);
+  const h = sim.buildingAt(10, y - 1);
+  h.pop = 10; h.level = 2; h.water = true;
+  h.food = 10 * CONFIG.foodPerPersonPerMonth * CONFIG.houseFoodMonths;   // full pantry, no market at all
+  run(sim, 1);
+  assert.ok(h.fed, 'ate from the pantry');
+  assert.strictEqual(h.level, 2);
+});
+
 console.log(passed + ' tests passed');
