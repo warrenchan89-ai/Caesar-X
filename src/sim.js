@@ -56,7 +56,7 @@
       this.players = config.players.map((p, i) => ({
         index: i, name: p.name, money: config.startMoney, tax: config.defaultTax,
         mood: config.mood.start, food: 0, pop: 0, workforce: 0, jobs: 0, employed: 0,
-        fedShare: 0, income: 0, taxIncome: 0, foodSales: 0, wages: 0, moodReason: '',
+        fedShare: 0, income: 0, taxIncome: 0, foodSales: 0, wages: 0, trade: 0, moodReason: '',
       }));
       this.mainRoadY = Math.floor(this.h / 2);
       this.generateMap(config.map.seed);
@@ -147,8 +147,19 @@
         if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
         if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
       }
+      if (d.needsMarket && !this.nextToMarket({ x, y, w: d.w, h: d.h, owner: player })) {
+        return { ok: false, reason: 'Must be next to your market' };
+      }
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
       return { ok: true };
+    }
+
+    // Is one of this owner's markets right beside the rectangle?
+    nextToMarket(r) {
+      return this.sideTiles(r).some(([x, y]) => {
+        const b = this.buildingAt(x, y);
+        return b && b.type === 'market' && b.owner === r.owner;
+      });
     }
 
     addBuilding(type, owner, x, y, w, h) {
@@ -297,6 +308,47 @@
       return out;
     }
 
+    // Markets this rectangle can send carts to (road distance <= range).
+    // Returns a Map of market id -> road distance.
+    marketsInRange(r, owner, range, exceptId) {
+      const starts = this.sideTiles(r).filter(([x, y]) => this.isRoad(x, y) && this.connected[this.idx(x, y)]);
+      const roads = this.roadDistances(starts, range);
+      const out = new Map();
+      for (const m of this.buildings.values()) {
+        if (m.type !== 'market' || m.owner !== owner || m.id === exceptId || !m.road) continue;
+        let best = Infinity;
+        for (const [x, y] of this.accessTiles(m)) { const d = roads.get(this.idx(x, y)); if (d !== undefined && d < best) best = d; }
+        if (best <= range) out.set(m.id, best);
+      }
+      return { roads, markets: out };
+    }
+
+    // Road tiles within cart range of this player's markets: where a new
+    // farm or market could be built and still be linked (for drawing).
+    supplyArea(owner) {
+      const range = this.def('market').linkRange;
+      const starts = [];
+      for (const m of this.buildings.values()) if (m.type === 'market' && m.owner === owner && m.road) starts.push(...this.accessTiles(m));
+      return this.roadDistances(starts, range);
+    }
+
+    // All market-to-market and farm-to-market links for one player (for drawing).
+    supplyLinks(owner) {
+      const links = [];
+      const seen = new Set();
+      for (const b of this.buildings.values()) {
+        if (b.owner !== owner || !b.road || (b.type !== 'market' && b.type !== 'farm')) continue;
+        const range = b.type === 'farm' ? this.def('farm').cartRange : this.def('market').linkRange;
+        for (const id of this.marketsInRange(b, owner, range, b.id).markets.keys()) {
+          const key = b.type === 'farm' ? 'f' + b.id + '-' + id : Math.min(b.id, id) + '-' + Math.max(b.id, id);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          links.push({ from: b.id, to: id, kind: b.type });
+        }
+      }
+      return links;
+    }
+
     // What a building WOULD reach if placed here (for the placement preview).
     // For walkers this is the most they could ever reach in one trip.
     previewReach(player, type, x, y) {
@@ -310,21 +362,35 @@
         }
         return { roads: new Map(), buildings: houses };
       }
+      if (type === 'tradepost') {
+        const buildings = new Set();
+        for (const [tx, ty] of this.sideTiles(fake)) {
+          const b = this.buildingAt(tx, ty);
+          if (b && b.type === 'market' && b.owner === player) buildings.add(b.id);
+        }
+        const partners = new Set([...this.buildings.values()].filter(b => b.type === 'tradepost' && b.owner !== player).map(b => b.id));
+        return { roads: new Map(), buildings, links: partners };
+      }
       const range = d.walker ? d.walkerRange : type === 'farm' ? d.cartRange : 0;
       if (!range) return null;
       const starts = this.sideTiles(fake).filter(([tx, ty]) => this.isRoad(tx, ty) && this.connected[this.idx(tx, ty)]);
       const roads = this.roadDistances(starts, range);
-      let buildings;
+      const fakeOwned = Object.assign({ owner: player }, fake);
       if (type === 'farm') {
-        buildings = new Set();
-        for (const b of this.buildings.values()) {
-          if (b.type === 'market' && b.owner === player && this.accessTiles(b).some(([tx, ty]) => roads.has(this.idx(tx, ty)))) buildings.add(b.id);
-        }
-      } else {
-        const filter = d.walker === 'trader' ? (b => b.type === 'house') : (b => b.type !== 'rubble');
-        buildings = this.buildingsNearRoads(roads.keys(), player, filter);
+        const r = this.marketsInRange(fakeOwned, player, d.cartRange);
+        return { roads: new Map(), linkRoads: r.roads, buildings: new Set(), links: new Set(r.markets.keys()) };
       }
-      return { roads, buildings };
+      const filter = d.walker === 'trader' ? (b => b.type === 'house') : (b => b.type !== 'rubble');
+      const buildings = this.buildingsNearRoads(roads.keys(), player, filter);
+      if (type !== 'market') return { roads, buildings };
+      // A market also links to other markets and farms within cart range.
+      const r = this.marketsInRange(fakeOwned, player, d.linkRange);
+      const links = new Set(r.markets.keys());
+      for (const f of this.buildings.values()) {
+        if (f.type !== 'farm' || f.owner !== player || !f.road) continue;
+        if (this.accessTiles(f).some(([tx, ty]) => { const dd = r.roads.get(this.idx(tx, ty)); return dd !== undefined && dd <= this.def('farm').cartRange; })) links.add(f.id);
+      }
+      return { roads, buildings, linkRoads: r.roads, links };
     }
 
     // ------------------------------------------------ time
@@ -372,8 +438,8 @@
       }
       for (const wk of [...this.walkers.values()]) {
         const home = this.buildings.get(wk.home);
-        if (wk.kind !== 'migrant' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
-        const moves = wk.kind === 'migrant' ? this.cfg.migrantSpeed : 1;
+        if (wk.kind !== 'migrant' && wk.kind !== 'caravan' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
+        const moves = wk.kind === 'migrant' || wk.kind === 'caravan' ? this.cfg.migrantSpeed : 1;
         wk.px = wk.x; wk.py = wk.y;
         for (let m = 0; m < moves && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
       }
@@ -410,7 +476,7 @@
 
     replan(wk, home) {
       let goals = [];
-      if (wk.kind === 'migrant' || wk.kind === 'cart') {
+      if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
         const t = this.buildings.get(wk.target);
         if (t) goals = this.accessTiles(t);
       } else if (home) goals = this.accessTiles(home);
@@ -431,9 +497,11 @@
             this.updateTotals();
           }
         }
+      } else if (wk.kind === 'caravan') {
+        // Just for show: the money is paid monthly.
       } else if (wk.kind === 'cart') {
-        const farm = this.buildings.get(wk.home);
-        if (farm) farm.cartOut = false;
+        const from = this.buildings.get(wk.home);
+        if (from) from.cartOut = false;
         const m = this.buildings.get(wk.target);
         if (m && m.type === 'market' && !failed) m.stock += wk.load;
       } else if (home) {
@@ -512,6 +580,7 @@
       const cfg = this.cfg;
       this.tickFire();
       this.refreshAccess();
+      this.tickTrade();
       for (const p of this.players) {
         const mine = [...this.buildings.values()].filter(b => b.owner === p.index);
         const houses = mine.filter(b => b.type === 'house');
@@ -552,6 +621,30 @@
           if (best.path.length === 0) this.arrive(cart, f);
         }
 
+        // 2b. Markets work as granaries: a full market carts food on to a
+        //     linked market that has less, so food can travel along a chain.
+        const md = this.def('market');
+        const links = new Map(markets.map(mk => [mk.id, this.marketsInRange(mk, p.index, md.linkRange, mk.id).markets]));
+        for (const mk of markets) {
+          if (mk.cartOut || mk.stock < cfg.marketShareAbove || mk.staff <= 0) continue;
+          let target = null;
+          for (const id of links.get(mk.id).keys()) {
+            const o = this.buildings.get(id);
+            if (o && o.stock + md.cartLoad * 2 <= mk.stock && (!target || o.stock < target.stock)) target = o;
+          }
+          if (!target) continue;
+          let best = null;
+          for (const [sx, sy] of this.accessTiles(mk)) {
+            const path = this.roadPath(sx, sy, this.accessTiles(target));
+            if (path && (!best || path.length < best.path.length)) best = { sx, sy, path };
+          }
+          if (!best) continue;
+          mk.stock -= md.cartLoad;
+          mk.cartOut = true;
+          const cart = this.spawnWalker('cart', p.index, mk, best.sx, best.sy, { path: best.path, target: target.id, load: md.cartLoad });
+          if (best.path.length === 0) this.arrive(cart, mk);
+        }
+
         // 3. Families eat the food the market trader left them.
         let fedPeople = 0;
         for (const b of houses) {
@@ -565,7 +658,9 @@
         p.foodSales = 0;
         p.food = 0;
         for (const m of mine.filter(b => b.type === 'market')) {
-          if (m.stock > cfg.marketReserve) {
+          // Keep food for a hungry linked market instead of selling it.
+          const hungry = [...(links.get(m.id) || new Map()).keys()].some(id => (this.buildings.get(id) || {}).stock < cfg.marketReserve);
+          if (m.stock > cfg.marketReserve && !hungry) {
             const sold = Math.floor(m.stock - cfg.marketReserve);
             m.stock -= sold;
             p.foodSales += sold * cfg.foodSellPrice;
@@ -580,7 +675,7 @@
           p.taxIncome += b.pop * cfg.houseLevels[b.level].taxPerPerson * (p.tax / cfg.defaultTax);
         }
         p.wages = p.employed * cfg.wagePerWorker;
-        p.income = p.taxIncome + p.foodSales - p.wages;
+        p.income = p.taxIncome + p.foodSales + p.trade - p.wages;
         p.money += p.income;
 
         // 6. Houses go up or down one level to match what they have.
@@ -639,6 +734,32 @@
       if (this.totalPop >= cfg.winPopulation) this.state = 'won';
       if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
       if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
+    }
+
+    // Trading posts: when BOTH cities have a working one, each city earns
+    // money every month. More people = more trade; far apart = a bit less.
+    workingTradePost(player) {
+      return [...this.buildings.values()].find(b => b.type === 'tradepost' && b.owner === player &&
+        b.road && !b.burning && b.staff > 0 && this.nextToMarket(b)) || null;
+    }
+
+    tickTrade() {
+      const t = this.cfg.trade;
+      const posts = this.players.map(p => this.workingTradePost(p.index));
+      for (const p of this.players) p.trade = 0;
+      this.tradeRoute = null;
+      if (!posts[0] || !posts[1]) return;
+      const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
+      const dist = path ? path.length : this.w + this.h;
+      const factor = Math.max(t.minDistanceFactor, 1 - dist * t.distancePenaltyPerTile);
+      const value = t.perPerson * (this.players[0].pop + this.players[1].pop) * factor;
+      for (const p of this.players) p.trade = value;
+      this.tradeRoute = { dist, factor };
+      // A caravan walks between the posts so you can see the trade.
+      if (path && ![...this.walkers.values()].some(w => w.kind === 'caravan')) {
+        const [sx, sy] = this.accessTiles(posts[0])[0];
+        this.spawnWalker('caravan', 0, null, sx, sy, { path: path.slice(), target: posts[1].id });
+      }
     }
 
     // A group of settlers enters from the nearest end of the main road.

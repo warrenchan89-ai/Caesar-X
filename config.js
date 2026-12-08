@@ -39,6 +39,16 @@ window.CONFIG = {
   wagePerWorker: 0.3,       // denarii per worker per month (paid by the city)
   foodSellPrice: 1,         // denarii for each unit of spare food sold
   marketReserve: 40,        // food each market keeps before the rest is sold
+  marketShareAbove: 20,     // a market with at least this much food carts some to a linked market that has less
+
+  // ---------------- TRADE ----------------
+  //  When BOTH cities have a working trading post, each earns this every month:
+  //  perPerson x (both cities' people added together) x distance factor.
+  trade: {
+    perPerson: 0.03,
+    distancePenaltyPerTile: 0.004, // the factor drops this much per road tile between the two posts
+    minDistanceFactor: 0.5,        // but never below this
+  },
 
   // ---------------- BUILDINGS ----------------
   //  cost    = denarii to place it
@@ -53,7 +63,10 @@ window.CONFIG = {
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
                   needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
-                  walker: 'trader', walkerRange: 30 },
+                  walker: 'trader', walkerRange: 30,
+                  cartLoad: 10, linkRange: 40 },   // linkRange = max road tiles to pass food to another market
+    tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
+                  needsMarket: true },              // must be built right next to one of your markets
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
     well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },

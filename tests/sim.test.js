@@ -166,4 +166,35 @@ test('unemployment lowers mood', () => {
   assert.ok(reason.includes('jobs'), reason);
 });
 
+test('markets pass food along a chain to a far market', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  fertile(sim, 2, y + 1, 3, 3);
+  sim.place(0, 'farm', 2, y + 1);
+  sim.place(0, 'market', 30, y + 1);   // 25+ tiles from the farm: in range
+  sim.place(0, 'market', 60, y + 1);   // 55+ tiles from the farm: only reachable via the middle market
+  for (let x = 0; x < 10; x++) sim.place(0, 'house', 26 + x, y - 1);
+  for (let x = 0; x < 10; x++) sim.place(0, 'house', 54 + x, y - 1);
+  const far = sim.buildingAt(60, y + 1);
+  let reached = false;
+  for (let i = 0; i < 60 && !reached; i++) { run(sim, 1); if (far.stock > 0 || sim.buildingAt(58, y - 1).food > 0) reached = true; }
+  assert.ok(reached, 'food reached the far market');
+  const links = sim.supplyLinks(0);
+  assert.ok(links.some(l => l.kind === 'market'), 'markets are linked');
+});
+
+test('trading posts must sit next to your market and earn both players money', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  assert.strictEqual(sim.canPlace(0, 'tradepost', 5, y + 1).reason, 'Must be next to your market');
+  sim.place(0, 'market', 5, y + 1);
+  assert.ok(sim.place(0, 'tradepost', 7, y + 1).ok);
+  sim.place(1, 'market', 50, y + 1);
+  assert.ok(sim.place(1, 'tradepost', 52, y + 1).ok);
+  for (let x = 0; x < 12; x++) { sim.place(0, 'house', 4 + x, y - 1); sim.place(1, 'house', 48 + x, y - 1); }
+  run(sim, 12);
+  assert.ok(sim.players[0].trade > 0 && sim.players[1].trade > 0, 'trade ' + sim.players[0].trade);
+  assert.ok(sim.tradeRoute.factor < 1);
+});
+
 console.log(passed + ' tests passed');
