@@ -19,7 +19,7 @@ unzip it, and double-click `index.html`. It opens in your web browser. No instal
 | | Player 1 (left hand side) | Player 2 (right hand side) |
 |---|---|---|
 | Move cursor | W A S D | Arrow keys |
-| Pick building | Q / E, or 1–7 | , / . or Numpad 1–7 |
+| Pick building | Q / E, or 1–8 | , / . or Numpad 1–8 |
 | Build | Space | Enter or Numpad 0 |
 | Draw a line of roads | Hold Space while moving | Hold Enter while moving |
 | Tax down / up | Z / X | [ / ] or Numpad − / + |
@@ -43,9 +43,10 @@ Prefecture ──prefect walks roads──► fire risk reset, fires put out
 | House | 10 | 1×1 | Tent 5 → Hut 10 (water) → Villa 20 (water + food) people |
 | Road | 2 | 1×1 | Must join the main road, or nothing on it works |
 | Farm | 40 | 3×3 | Fertile soil only. 15 jobs. Sends carts of food to the nearest market within 40 road tiles |
-| Market | 40 | 2×2 | 8 jobs. Its trader roams up to 30 road tiles, leaving food at houses within 2 tiles |
+| Market | 40 | 2×2 | 8 jobs. Its trader roams up to 30 road tiles, leaving food at houses within 2 tiles. Also stores food and carts it on to other markets up to 40 road tiles away |
 | Prefecture | 30 | 1×1 | 6 jobs. Its prefect roams up to 30 road tiles, stopping fires within 2 tiles |
 | Well | 5 | 1×1 | Water for houses within 2 tiles in a square. No road needed |
+| Trading post | 60 | 2×2 | 4 jobs. Must be right next to your market. Once both cities have one, each earns money monthly (more people = more trade, a little less the further apart they are) |
 
 ### Walkers (like Caesar 3)
 
@@ -55,6 +56,13 @@ they walk home by the shortest way. Buildings within 2 tiles of the road they wa
 
 **Placement preview:** shaded roads show the farthest a walker could ever go;
 **yellow** buildings are the ones it could reach.
+
+### Food chains
+
+Markets double as granaries. A market with spare food carts it on to a linked market
+(within 40 road tiles) that has less, so a chain of markets can feed a district far
+from the farms. When placing a farm or market: **gold dots** on roads = in reach of
+your markets, **gold lines** = market links, **green lines** = farm to market.
 
 ### Fire
 

@@ -15,8 +15,8 @@
   const WIDTH = MAP_W;
   const HEIGHT = TOP + MAP_H + BOTTOM;
 
-  const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear'];
-  const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear' };
+  const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear', 'tradepost'];
+  const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade' };
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
@@ -25,13 +25,13 @@
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
       taxDown: ['KeyZ'], taxUp: ['KeyX'],
-      tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'],
+      tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
       prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
       taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
-      tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7'],
+      tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
     },
   ];
 
@@ -54,7 +54,7 @@
     reach: 0xfff3a0,
     bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e',
   };
-  const WALKER_COL = { prefect: 0x2b4fd6, trader: 0xf2c14e, cart: 0x7a5032, migrant: 0xf4ecdc };
+  const WALKER_COL = { prefect: 0x2b4fd6, trader: 0xf2c14e, cart: 0x7a5032, migrant: 0xf4ecdc, caravan: 0x9b6a3c };
 
   class MainScene extends Phaser.Scene {
     constructor() { super('main'); }
@@ -91,6 +91,7 @@
       this.sim = new Sim(CFG);
       this.playSeconds = 0;
       this.reachCache = [null, null];
+      this.linkCache = [null, null];
       this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
       if (this.leavers) this.leavers.removeAll(true);
     }
@@ -281,6 +282,18 @@
           }
           g.fillStyle(0xc49a3a); g.fillCircle(px + pw * 0.35, py + ph * 0.7, 4);
           g.fillStyle(0x7fae4a); g.fillCircle(px + pw * 0.65, py + ph * 0.7, 4);
+          // Food in store: a little wheat bar along the bottom.
+          const full = Math.min(1, b.stock / (CFG.marketReserve * 1.5));
+          g.fillStyle(0x000000, 0.55); g.fillRect(px + 3, py + ph - 6, pw - 6, 4);
+          if (full > 0) { g.fillStyle(0xffd23f); g.fillRect(px + 3, py + ph - 6, (pw - 6) * full, 4); }
+        }
+        if (b.type === 'tradepost') {
+          g.fillStyle(0xd8c7a0); g.fillRect(px + 2, py + 6, pw - 4, ph - 8);
+          g.fillStyle(0x8a5a35); g.fillRect(px + 2, py + 2, pw - 4, 6);
+          g.fillStyle(0x9b6a3c); g.fillRect(px + 5, py + ph - 14, 9, 9); g.fillRect(px + 17, py + ph - 12, 8, 7);
+          g.lineStyle(1, 0x5e3b22); g.strokeRect(px + 5, py + ph - 14, 9, 9);
+          g.fillStyle(0x5e3b22); g.fillRect(px + pw - 9, py - 4, 2, 12);
+          g.fillStyle(own); g.fillTriangle(px + pw - 7, py - 4, px + pw - 1, py - 1, px + pw - 7, py + 2);
         }
         if (b.type === 'prefecture') {
           g.fillStyle(0xd9d2c3); g.fillRect(px + 2, py + 6, T - 4, T - 8);
@@ -364,6 +377,13 @@
           g.fillStyle(COLORS.field); g.fillRect(x - 5, y - 7, 9, 3);
           continue;
         }
+        if (w.kind === 'caravan') {
+          g.fillStyle(0x000000, 0.3); g.fillEllipse(x + 1, y + 3, 16, 6);
+          g.fillStyle(WALKER_COL.caravan); g.fillEllipse(x, y, 14, 8); g.fillCircle(x + 7, y - 4, 3);
+          g.fillStyle(PCOL[0]); g.fillRect(x - 5, y - 6, 4, 4);
+          g.fillStyle(PCOL[1]); g.fillRect(x - 1, y - 6, 4, 4);
+          continue;
+        }
         if (w.kind === 'migrant') {
           for (let k = 0; k < Math.min(3, w.count); k++) {
             g.fillStyle(0x000000, 0.35); g.fillCircle(x - 4 + k * 4, y + 1, 3);
@@ -379,13 +399,32 @@
 
     // What the selected building would reach, following the roads.
     reachFor(i, f) {
-      if (!['market', 'prefecture', 'farm', 'well'].includes(f.type)) return null;
+      if (!['market', 'prefecture', 'farm', 'well', 'tradepost'].includes(f.type)) return null;
       const key = [f.type, f.x, f.y, this.sim.roadVersion, this.sim.buildings.size].join(',');
       const c = this.reachCache[i];
       if (c && c.key === key) return c.reach;
       const reach = this.sim.previewReach(i, f.type, f.x, f.y);
       this.reachCache[i] = { key, reach };
       return reach;
+    }
+
+    // The player's existing food links: farm -> market (green), market <-> market (gold).
+    // Gold-dotted roads = within cart range of one of your markets (a good spot for a new farm or market).
+    drawSupplyNetwork(g, i, showArea) {
+      const key = this.sim.roadVersion + ',' + this.sim.buildings.size;
+      if (!this.linkCache[i] || this.linkCache[i].key !== key) {
+        this.linkCache[i] = { key, links: this.sim.supplyLinks(i), area: this.sim.supplyArea(i) };
+      }
+      if (showArea) {
+        g.fillStyle(0xffd23f, 0.85);
+        for (const idx of this.linkCache[i].area.keys()) g.fillCircle((idx % CFG.map.width) * T + T / 2, TOP + Math.floor(idx / CFG.map.width) * T + T / 2, 2.5);
+      }
+      for (const l of this.linkCache[i].links) {
+        const a = this.sim.buildings.get(l.from), b = this.sim.buildings.get(l.to);
+        if (!a || !b) continue;
+        g.lineStyle(2, l.kind === 'farm' ? 0x9be07a : 0xffd23f, 0.6);
+        g.lineBetween(a.x * T + a.w * T / 2, TOP + a.y * T + a.h * T / 2, b.x * T + b.w * T / 2, TOP + b.y * T + b.h * T / 2);
+      }
     }
 
     drawCursors() {
@@ -403,6 +442,23 @@
           const r = d.radius;
           rg.fillStyle(col, 0.14);
           rg.fillRect(px - r * T, py - r * T, (f.w + r * 2) * T, (f.h + r * 2) * T);
+        }
+        if (reach && reach.linkRoads) {
+          // Roads within cart range: how far apart farms and markets can be.
+          rg.fillStyle(0xffffff, 0.16);
+          for (const idx of reach.linkRoads.keys()) rg.fillRect((idx % CFG.map.width) * T, TOP + Math.floor(idx / CFG.map.width) * T, T, T);
+        }
+        if (['farm', 'market', 'tradepost'].includes(f.type)) this.drawSupplyNetwork(rg, i, f.type !== 'tradepost');
+        if (reach && reach.links) {
+          const cx = px + (f.w * T) / 2, cy = py + (f.h * T) / 2;
+          for (const id of reach.links) {
+            const b = this.sim.buildings.get(id);
+            if (!b) continue;
+            const bx = b.x * T + (b.w * T) / 2, by = TOP + b.y * T + (b.h * T) / 2;
+            rg.lineStyle(3, b.type === 'farm' ? 0x9be07a : b.type === 'tradepost' ? 0xffffff : 0xffd23f, 0.95);
+            rg.lineBetween(cx, cy, bx, by);
+            rg.lineStyle(2, 0xffffff, 0.9); rg.strokeCircle(bx, by, 7);
+          }
         }
         if (reach) {
           rg.fillStyle(col, 0.33);
@@ -468,8 +524,8 @@
       this.progressG = this.add.graphics();
 
       txt(WIDTH / 2, TOP + MAP_H + 7,
-        'P1: WASD move · Q/E or 1-7 tool · Space build (hold to drag) · Z/X tax      ' +
-        'P2: Arrows move · ,/. or Num1-7 tool · Enter/Num0 build · [ ] or Num-/+ tax      ' +
+        'P1: WASD move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax      ' +
+        'P2: Arrows move · ,/. or Num1-8 tool · Enter/Num0 build · [ ] or Num-/+ tax      ' +
         'H help · P pause · F speed', 12, COLORS.dim, 0.5);
 
       this.cursorTags = [0, 1].map(i => this.add.text(0, 0, 'P' + (i + 1), {
@@ -489,14 +545,14 @@
         P.mood.setText('Mood ' + Math.round(p.mood) + (p.moodReason === 'happy' ? '  (happy)' : '  - ' + p.moodReason));
         P.mood.setColor(happy ? '#9be07a' : p.mood < CFG.moodToLeave ? '#ff6b5e' : '#ffb347');
         P.stats.setText('Jobs filled ' + p.employed + ' of ' + p.jobs + '   ·   Workers ' + p.workforce +
-          '   ·   Food in markets ' + Math.floor(p.food));
+          '   ·   Food in markets ' + Math.floor(p.food) + (p.trade > 0 ? '   ·   Trade +' + p.trade.toFixed(1) : ''));
         const cur = this.cursors[i];
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
           const type = TOOLS[k];
-          const cost = CFG.buildings[type] ? ' ' + CFG.buildings[type].cost : '';
-          t.setText((k + 1) + ' ' + SHORT[type] + cost);
           const sel = k === cur.tool;
+          const cost = sel && CFG.buildings[type] ? ' ' + CFG.buildings[type].cost : '';
+          t.setText((k + 1) + ' ' + SHORT[type] + cost);
           t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
           t.setX(tx); tx += t.width + 2;
         });
@@ -534,11 +590,12 @@
         const hints = {
           house: 'House: needs a road that joins the main road. Settlers walk in along it',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
-          farm: 'Farm: fertile soil only. Cart takes food to a market (highlighted) by road',
-          market: 'Market: trader walks the shaded roads, leaving food at highlighted houses',
+          farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market',
+          market: 'Market: feeds yellow houses. Gold-dotted roads = linked to your other markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
           clear: 'Clear: remove one of your own buildings or rubble',
+          tradepost: 'Trading post: build right next to your market. Earns money once both cities have one',
         };
         return soil + hints[tool];
       }
@@ -562,6 +619,12 @@
       let extra = '';
       if (b.type === 'farm') extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  food ' + Math.floor(b.stock);
       if (b.type === 'market') extra = '  ·  food ' + Math.floor(b.stock);
+      if (b.type === 'tradepost') {
+        const pl = this.sim.players[b.owner];
+        extra = !this.sim.nextToMarket(b) ? '  ·  NOT NEXT TO A MARKET'
+          : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
+          : '  ·  waiting for the other city\'s trading post';
+      }
       const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers : '';
       return d.name + whose + workers + extra + noRoad + fire;
     }
@@ -587,12 +650,12 @@
     makeOverlay() {
       this.overlay = this.add.container(0, 0).setDepth(20);
       const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x120f0c, 0.85).setOrigin(0);
-      this.ovTitle = this.add.text(WIDTH / 2, 90, '', { fontFamily: 'Georgia, serif', fontSize: '60px', color: '#f2c14e' }).setOrigin(0.5, 0);
-      this.ovSub = this.add.text(WIDTH / 2, 165, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
-      this.ovBody = this.add.text(WIDTH / 2, 230, '', {
-        fontFamily: FONT, fontSize: '15px', color: COLORS.ink, align: 'left', lineSpacing: 5,
+      this.ovTitle = this.add.text(WIDTH / 2, 40, '', { fontFamily: 'Georgia, serif', fontSize: '56px', color: '#f2c14e' }).setOrigin(0.5, 0);
+      this.ovSub = this.add.text(WIDTH / 2, 110, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
+      this.ovBody = this.add.text(WIDTH / 2, 160, '', {
+        fontFamily: FONT, fontSize: '15px', color: COLORS.ink, align: 'left', lineSpacing: 3,
       }).setOrigin(0.5, 0);
-      this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 80, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
+      this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 55, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
       this.overlay.add([shade, this.ovTitle, this.ovSub, this.ovBody, this.ovKey]);
       this.tweens.add({ targets: this.ovKey, alpha: 0.35, yoyo: true, repeat: -1, duration: 700 });
     }
@@ -612,9 +675,13 @@
         '               Farms, markets and prefectures give jobs. No jobs = unhappy people.\n\n' +
         'FIRE        Buildings slowly heat up (orange dot) and catch fire. Prefects walking past\n' +
         '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
+        'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
+        '               so a chain of markets carries food far from the farms (green lines).\n' +
+        '               When placing a farm or market, gold dots on roads show what is in reach.\n\n' +
+        'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
         'PREVIEW  Shaded roads show where a walker can go; yellow buildings are the ones it would reach.\n\n' +
-        'PLAYER 1   WASD move · Q/E or 1-7 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move · , . or Numpad 1-7 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'PLAYER 1   WASD move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
+        'PLAYER 2   Arrows move · , . or Numpad 1-8 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · H help · P pause · F speed';
       if (kind === 'title') {
         this.ovTitle.setText('CAESAR X');
