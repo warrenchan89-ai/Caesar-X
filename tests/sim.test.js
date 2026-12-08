@@ -9,99 +9,157 @@ const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'config.js'), 'utf8'), sandbox);
 const CONFIG = sandbox.window.CONFIG;
 const Sim = require('../src/sim.js');
+const { GRASS, FERTILE } = Sim.TERRAIN;
 
 function freshSim(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify(CONFIG));
   Object.assign(cfg, overrides);
   const sim = new Sim(cfg);
-  // Clear terrain so tests are not affected by the random map.
-  sim.terrain.fill(Sim.TERRAIN.GRASS);
+  sim.terrain.fill(GRASS); // a plain map, so tests don't depend on the random one
   return sim;
 }
 
-// A small city: a road along y=5, houses above it, a well, farm and market below.
-function buildTown(sim, p = 0, ox = 2, houses = 10) {
-  for (let x = ox; x < ox + 20; x++) assert.ok(sim.place(p, 'road', x, 5).ok);
-  for (let i = 0; i < houses; i++) assert.ok(sim.place(p, 'house', ox + i, 4).ok);
-  assert.ok(sim.place(p, 'well', ox + 2, 3).ok);
-  assert.ok(sim.place(p, 'well', ox + 7, 3).ok);
-  assert.ok(sim.place(p, 'farm', ox + 12, 6).ok);
-  assert.ok(sim.place(p, 'farm', ox + 15, 6).ok);
-  assert.ok(sim.place(p, 'market', ox + 4, 6).ok);
+// Let time pass, walker step by walker step.
+function run(sim, months) {
+  const steps = Math.round(months * sim.cfg.secondsPerMonth / sim.cfg.walkerStepSeconds);
+  for (let i = 0; i < steps && sim.state === 'playing'; i++) sim.advance(sim.cfg.walkerStepSeconds);
+}
+
+function fertile(sim, x, y, w, h) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) sim.terrain[sim.idx(x + i, y + j)] = FERTILE;
+}
+
+// A small town on the main road: houses + wells above it, farm, market, prefecture below.
+function buildTown(sim, p = 0, ox = 4, houses = 10) {
+  const y = sim.mainRoadY;
+  for (let i = 0; i < houses; i++) assert.ok(sim.place(p, 'house', ox + i, y - 1).ok);
+  assert.ok(sim.place(p, 'well', ox + 2, y - 2).ok);
+  assert.ok(sim.place(p, 'well', ox + 7, y - 2).ok);
+  fertile(sim, ox + 12, y + 1, 3, 3);
+  assert.ok(sim.place(p, 'farm', ox + 12, y + 1).ok);
+  fertile(sim, ox + 15, y + 1, 3, 3);
+  assert.ok(sim.place(p, 'farm', ox + 15, y + 1).ok);
+  assert.ok(sim.place(p, 'market', ox + 4, y + 1).ok);
+  assert.ok(sim.place(p, 'prefecture', ox + 8, y + 1).ok);
 }
 
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('  ok  ' + name); }
 
+test('the main road crosses the whole map and cannot be removed', () => {
+  const sim = freshSim();
+  for (let x = 0; x < sim.w; x++) assert.ok(sim.isRoad(x, sim.mainRoadY));
+  assert.strictEqual(sim.demolish(0, 3, sim.mainRoadY).ok, false);
+});
+
 test('placing costs money and blocks the tiles', () => {
   const sim = freshSim();
-  assert.ok(sim.place(0, 'farm', 1, 1).ok);
-  assert.strictEqual(sim.players[0].money, CONFIG.startMoney - CONFIG.buildings.farm.cost);
+  assert.ok(sim.place(0, 'market', 1, 1).ok);
+  assert.strictEqual(sim.players[0].money, CONFIG.startMoney - CONFIG.buildings.market.cost);
   assert.strictEqual(sim.place(1, 'house', 2, 2).ok, false);
 });
 
-test('cannot build on water or with too little money', () => {
+test('farms only go on fertile soil', () => {
   const sim = freshSim();
-  sim.terrain[sim.idx(5, 5)] = Sim.TERRAIN.WATER;
-  assert.strictEqual(sim.canPlace(0, 'house', 5, 5).reason, 'Water');
-  sim.players[0].money = 1;
-  assert.strictEqual(sim.canPlace(0, 'farm', 10, 10).ok, false);
+  assert.strictEqual(sim.canPlace(0, 'farm', 2, 2).reason, 'Farms need fertile soil');
+  fertile(sim, 2, 2, 3, 3);
+  assert.ok(sim.canPlace(0, 'farm', 2, 2).ok);
 });
 
-test('houses without a road stay empty', () => {
+test('houses on roads that do not reach the main road stay empty', () => {
   const sim = freshSim();
-  sim.place(0, 'house', 3, 3);
-  for (let i = 0; i < 10; i++) sim.tickMonth();
+  for (let x = 2; x < 8; x++) sim.place(0, 'road', x, 5);
+  sim.place(0, 'house', 3, 4);
+  run(sim, 10);
   assert.strictEqual(sim.players[0].pop, 0);
+  assert.strictEqual(sim.buildingAt(3, 4).road, false);
 });
 
-test('settlers move in, houses upgrade to villas with water + food', () => {
+test('settlers walk in along the roads', () => {
+  const sim = freshSim();
+  sim.place(0, 'house', 30, sim.mainRoadY - 1);
+  run(sim, 1.2);
+  assert.ok([...sim.walkers.values()].some(w => w.kind === 'migrant'), 'a settler group is walking');
+  run(sim, 6);
+  assert.ok(sim.players[0].pop > 0);
+});
+
+test('walkers roam roads and serve houses; houses become villas', () => {
   const sim = freshSim();
   buildTown(sim);
-  for (let i = 0; i < 80; i++) sim.tickMonth();
+  run(sim, 60);
   const houses = [...sim.buildings.values()].filter(b => b.type === 'house');
   assert.ok(houses.every(h => h.level === 2), 'all villas: ' + houses.map(h => h.level));
-  assert.ok(sim.players[0].pop > 100, 'pop ' + sim.players[0].pop);
+  assert.ok(sim.players[0].pop > 150, 'pop ' + sim.players[0].pop);
 });
 
-test('players have separate money and only use their own roads', () => {
+test('without a prefecture buildings burn down to rubble', () => {
   const sim = freshSim();
-  sim.place(0, 'road', 5, 5);
-  sim.place(1, 'house', 5, 4);
-  for (let i = 0; i < 5; i++) sim.tickMonth();
-  assert.strictEqual(sim.players[1].pop, 0);
-  assert.notStrictEqual(sim.players[0].money, sim.players[1].money);
+  sim.place(0, 'house', 5, sim.mainRoadY - 1);
+  run(sim, 80);
+  assert.strictEqual(sim.buildingAt(5, sim.mainRoadY - 1).type, 'rubble');
+  assert.ok(sim.demolish(0, 5, sim.mainRoadY - 1).ok, 'rubble can be cleared');
 });
 
-test('demolish only your own buildings', () => {
+test('a prefect walking past keeps fire risk down', () => {
   const sim = freshSim();
-  sim.place(0, 'house', 5, 5);
-  assert.strictEqual(sim.demolish(1, 5, 5).ok, false);
-  assert.strictEqual(sim.demolish(0, 5, 5).ok, true);
-  assert.strictEqual(sim.buildingAt(5, 5), null);
+  buildTown(sim);
+  run(sim, 80);
+  const burnt = [...sim.buildings.values()].filter(b => b.type === 'rubble');
+  assert.strictEqual(burnt.length, 0);
+});
+
+test('wells reach houses in a square, no road needed', () => {
+  const sim = freshSim();
+  sim.place(0, 'well', 10, 5);
+  sim.place(0, 'house', 12, 7);
+  sim.place(0, 'house', 13, 5);
+  assert.ok(sim.buildingAt(12, 7).water);
+  assert.ok(!sim.buildingAt(13, 5).water);
+});
+
+test('placement preview follows the roads', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 10, y - 1);                 // on the main road, near
+  sim.place(0, 'house', 10, 2);                     // far away, no road
+  const reach = sim.previewReach(0, 'market', 12, y + 1);
+  assert.ok(reach.buildings.has(sim.buildingAt(10, y - 1).id));
+  assert.ok(!reach.buildings.has(sim.buildingAt(10, 2).id));
+  assert.ok(reach.roads.size > 0 && reach.roads.size <= 2 * CONFIG.buildings.market.walkerRange + 4);
+});
+
+test('farm carts only reach markets within road distance', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  fertile(sim, 2, y + 1, 3, 3);
+  sim.place(0, 'farm', 2, y + 1);
+  sim.place(0, 'market', 60, y + 1); // far away along the main road
+  sim.place(0, 'house', 30, y - 1);
+  run(sim, 6);
+  assert.ok(sim.buildingAt(2, y + 1).noMarket);
 });
 
 test('win when combined population reaches the target', () => {
   const sim = freshSim({ winPopulation: 50 });
-  buildTown(sim, 0, 2);
-  for (let i = 0; i < 100 && sim.state === 'playing'; i++) sim.tickMonth();
+  buildTown(sim);
+  run(sim, 100);
   assert.strictEqual(sim.state, 'won');
 });
 
 test('lose when both players stay in debt', () => {
   const sim = freshSim();
   sim.players[0].money = -10; sim.players[1].money = -10;
-  for (let i = 0; i < CONFIG.brokeMonthsToLose; i++) sim.tickMonth();
+  run(sim, CONFIG.brokeMonthsToLose + 1);
   assert.strictEqual(sim.state, 'lost');
 });
 
 test('unemployment lowers mood', () => {
   const sim = freshSim();
-  for (let x = 0; x < 30; x++) sim.place(0, 'road', x, 5);
-  for (let x = 0; x < 30; x++) sim.place(0, 'house', x, 4);
+  for (let x = 0; x < 40; x++) sim.place(0, 'house', x, sim.mainRoadY - 1);
   let lowest = 100, reason = '';
   for (let i = 0; i < 40; i++) {
-    sim.tickMonth();
+    run(sim, 1);
     if (sim.players[0].mood < lowest) { lowest = sim.players[0].mood; reason = sim.players[0].moodReason; }
   }
   assert.ok(lowest < CONFIG.moodToArrive, 'mood ' + lowest);
