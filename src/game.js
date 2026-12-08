@@ -5,15 +5,18 @@
 //  keyboard. All game rules live in sim.js; all numbers in config.js;
 //  all pictures in assets/sprites.js (made by tools/make_sprites.py).
 //
-//  The map is drawn in a steep isometric view: each square tile shows
-//  as a diamond. Map x runs down-right on screen, map y runs down-left.
+//  The map is a square grid turned slightly (20 degrees) and seen from
+//  above at an angle. Map x runs right (a little down), map y runs down
+//  (a little left), so W/up moves the cursor up the screen.
 // =====================================================================
 
 (function () {
   const CFG = window.CONFIG;
   const SPR = window.SPRITES;
-  const TW = window.SPRITE_TILE.w;   // diamond width in pixels
-  const TH = window.SPRITE_TILE.h;   // diamond height in pixels
+  const T = window.SPRITE_TILE.size;                      // tile edge in pixels
+  const ANG = window.SPRITE_TILE.angle * Math.PI / 180;   // how far the grid is turned
+  const SQ = window.SPRITE_TILE.squash;                   // vertical squash of the ground
+  const CA = Math.cos(ANG), SA = Math.sin(ANG);
   const MW = CFG.map.width, MH = CFG.map.height;
 
   const WIDTH = 1280;
@@ -24,13 +27,15 @@
 
   // World (map) size in pixels, with room above for tall buildings.
   const PAD = 160;
-  const OX = MH * TW / 2 + PAD;
+  const OX = MH * SA * T + PAD;
   const OY = PAD;
-  const WORLD_W = (MW + MH) * TW / 2 + PAD * 2;
-  const WORLD_H = (MW + MH) * TH / 2 + PAD * 2;
+  const WORLD_W = (MW * CA + MH * SA) * T + PAD * 2;
+  const WORLD_H = (MW * SA + MH * CA) * T * SQ + PAD * 2;
 
   // Screen position of a map point (x, y), where (x, y) is a tile's top corner.
-  const iso = (x, y) => ({ x: OX + (x - y) * TW / 2, y: OY + (x + y) * TH / 2 });
+  const iso = (x, y) => ({ x: OX + (x * CA - y * SA) * T, y: OY + (x * SA + y * CA) * T * SQ });
+  // Drawing order: things nearer the bottom of the screen are drawn on top.
+  const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
   const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear', 'tradepost'];
@@ -39,7 +44,7 @@
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
-  // On the diamond map: up = up-right, left = up-left, down = down-left, right = down-right.
+  // On the turned grid: up = up (a little right), left = left (a little up), and so on.
   const CONTROLS = [
     {
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
@@ -119,6 +124,7 @@
       this.walkerSprites = new Map(); // walker id -> image
       this.roadImages = [];
       this.roadVersionDrawn = -1;
+      this.trees = new Map();       // tile index -> tree image
 
       this.drawTerrain();
       this.ownerG = this.w(this.add.graphics()).setDepth(3);
@@ -216,7 +222,11 @@
       let r;
       if (f.type === 'clear') {
         r = this.sim.demolish(i, this.cursors[i].x, this.cursors[i].y);
-        if (r.ok) this.float(i, 'Cleared', '#ddd');
+        if (r.ok && r.tree) {
+          const k = this.sim.idx(r.x, r.y);
+          if (this.trees.has(k)) { this.trees.get(k).destroy(); this.trees.delete(k); }
+          this.float(i, '-' + CFG.treeClearCost, COLORS.gold);
+        } else if (r.ok) this.float(i, 'Cleared', '#ddd');
       } else {
         r = this.sim.place(i, f.type, f.x, f.y);
         if (r.ok) this.float(i, '-' + CFG.buildings[f.type].cost, COLORS.gold);
@@ -249,27 +259,55 @@
       this.updateHud();
     }
 
-    // One shared camera. Auto: glide and zoom to keep both cursors in view.
-    // Off (C key): show the whole map.
+    // One shared camera (C switches it off to show the whole map).
+    // Calm follow: the zoom stays on one of a few set levels, and the view only
+    // pans when a cursor gets close to the edge of the screen. It zooms out a step
+    // when the two cursors can't both fit, and back in once they have been close
+    // together for a while.
     updateCamera(delta) {
-      const cam = this.cameras.main;
+      const cam = this.cameras.main, C = CFG.camera;
+      if (!this.camLevels) {
+        this.camLevels = C.zoomLevels.map(z => Math.max(z, this.fitZoom));
+        this.camLevel = 0; this.camCloseFor = 0;
+        this.camTarget = null;
+      }
       let zoom = this.fitZoom, cx = WORLD_W / 2, cy = WORLD_H / 2;
       if (this.autoCam && this.mode === 'play') {
-        const a = isoC(this.cursors[0].x, this.cursors[0].y), b = isoC(this.cursors[1].x, this.cursors[1].y);
-        const m = CFG.camera.margin;
-        const bw = Math.abs(a.x - b.x) + m * 2, bh = Math.abs(a.y - b.y) + m * 2;
-        zoom = Phaser.Math.Clamp(Math.min(WIDTH / bw, VIEW_H / bh), Math.max(this.fitZoom, CFG.camera.minZoom), CFG.camera.maxZoom);
-        cx = (a.x + b.x) / 2; cy = (a.y + b.y) / 2 - 30;
+        const pts = this.cursors.map(c => { const p = isoC(c.x, c.y); return { x: p.x, y: p.y - 20 }; });
+        const minX = Math.min(...pts.map(p => p.x)), maxX = Math.max(...pts.map(p => p.x));
+        const minY = Math.min(...pts.map(p => p.y)), maxY = Math.max(...pts.map(p => p.y));
+        const inner = z => ({ hw: (WIDTH / 2 - C.edgeMargin) / z, hh: (VIEW_H / 2 - C.edgeMargin) / z });
+        const fits = (z, slack) => { const r = inner(z); return maxX - minX <= 2 * r.hw * slack && maxY - minY <= 2 * r.hh * slack; };
+        // Zoom out a step at once when needed; zoom in a step only after a calm spell.
+        while (this.camLevel < this.camLevels.length - 1 && !fits(this.camLevels[this.camLevel], 1)) {
+          this.camLevel++; this.camCloseFor = 0;
+        }
+        if (this.camLevel > 0 && fits(this.camLevels[this.camLevel - 1], 0.6)) {
+          this.camCloseFor += delta / 1000;
+          if (this.camCloseFor >= C.zoomInDelay) { this.camLevel--; this.camCloseFor = 0; }
+        } else this.camCloseFor = 0;
+        zoom = this.camLevels[this.camLevel];
+        // Pan only as far as needed to keep both cursors away from the edges.
+        const r = inner(zoom);
+        if (!this.camTarget) this.camTarget = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+        const tx = this.camTarget;
+        tx.x = Phaser.Math.Clamp(tx.x, maxX - r.hw, minX + r.hw);
+        tx.y = Phaser.Math.Clamp(tx.y, maxY - r.hh, minY + r.hh);
+        if (maxX - minX > 2 * r.hw) tx.x = (minX + maxX) / 2;   // only when zoomed all the way out
+        if (maxY - minY > 2 * r.hh) tx.y = (minY + maxY) / 2;
         // Don't wander off the edge of the world.
         const hw = WIDTH / zoom / 2, hh = VIEW_H / zoom / 2;
-        cx = hw * 2 >= WORLD_W ? WORLD_W / 2 : Phaser.Math.Clamp(cx, hw, WORLD_W - hw);
-        cy = hh * 2 >= WORLD_H ? WORLD_H / 2 : Phaser.Math.Clamp(cy, hh, WORLD_H - hh);
-      }
-      const k = 1 - Math.pow(1 - CFG.camera.smoothing, delta / 16.7);
-      const z = cam.zoom + (zoom - cam.zoom) * k;
+        tx.x = hw * 2 >= WORLD_W ? WORLD_W / 2 : Phaser.Math.Clamp(tx.x, hw, WORLD_W - hw);
+        tx.y = hh * 2 >= WORLD_H ? WORLD_H / 2 : Phaser.Math.Clamp(tx.y, hh, WORLD_H - hh);
+        cx = tx.x; cy = tx.y;
+      } else this.camTarget = null;
+      const k = 1 - Math.pow(1 - C.smoothing, delta / 16.7);
+      const z = Math.abs(zoom - cam.zoom) < 0.001 ? zoom : cam.zoom + (zoom - cam.zoom) * k;
       const mid = cam.midPoint;
       cam.setZoom(z);
-      cam.centerOn(mid.x + (cx - mid.x) * k, mid.y + (cy - mid.y) * k);
+      const nx = Math.abs(cx - mid.x) < 0.5 ? cx : mid.x + (cx - mid.x) * k;
+      const ny = Math.abs(cy - mid.y) < 0.5 ? cy : mid.y + (cy - mid.y) * k;
+      cam.centerOn(nx, ny);
     }
 
     // People leaving (grey dots) and fire alerts.
@@ -279,7 +317,7 @@
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
         if (ev.kind !== 'leave' || this.leavers > 40) continue;
         const edge = ev.x < MW / 2 ? iso(-2, ev.y + 0.5) : iso(MW + 2, ev.y + 0.5);
-        const dot = this.w(this.add.image(c.x, c.y, 'settler')).setOrigin(SPR.settler.ax / 16 / 2, 0.9).setTint(0x888888).setDepth(700000);
+        const dot = this.w(this.add.image(c.x, c.y, 'settler0')).setOrigin(0.5, 0.9).setTint(0x888888).setDepth(700000);
         this.leavers = (this.leavers || 0) + 1;
         this.tweens.add({
           targets: dot, x: edge.x, y: edge.y, alpha: 0.2, duration: 3500 / this.speed,
@@ -322,7 +360,8 @@
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         if (sim.terrainAt(x, y) !== TREE) continue;
         const img = this.w(this.add.image(0, 0, 'tree0'));
-        this.place(img, 'tree' + vary(x, y, 4), x, y).setDepth(10 + (x + y) * 10 + 4);
+        this.trees.set(sim.idx(x, y), img);
+        this.place(img, 'tree' + vary(x, y, 4), x, y).setDepth(depthAt(x, y) + 4);
       }
     }
 
@@ -359,7 +398,7 @@
         if (!img) { img = this.w(this.add.image(0, 0, 'plot')); this.sprites.set(b.id, img); }
         const key = this.artFor(b);
         if (img.texture.key !== key || img.x === 0) this.place(img, key, b.x, b.y);
-        img.setDepth(10 + (b.x + b.w - 1 + b.y + b.h - 1) * 10 + 5);
+        img.setDepth(depthAt(b.x + b.w - 1, b.y + b.h - 1) + 5);
       }
       for (const [id, img] of this.sprites) if (!seen.has(id)) { img.destroy(); this.sprites.delete(id); }
       this.drawMarks();
@@ -413,14 +452,19 @@
       const seen = new Set();
       for (const wk of this.sim.walkers.values()) {
         seen.add(wk.id);
-        const key = wk.kind === 'migrant' ? 'settler' : wk.kind;
+        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind;
+        // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
+        const moving = wk.x !== wk.px || wk.y !== wk.py;
+        const rate = kind === 'cart' || kind === 'caravan' ? 110 : 140;
+        const frame = moving && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
+        const key = kind + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         const x = wk.px + (wk.x - wk.px) * t, y = wk.py + (wk.y - wk.py) * t;
         this.place(img, key, x, y);
-        const dx = (wk.x - wk.px) - (wk.y - wk.py);
-        if (dx !== 0) img.setFlipX(dx < 0);
-        img.setDepth(10 + (x + y) * 10 + 7);
+        const dx = (wk.x - wk.px) * CA - (wk.y - wk.py) * SA;   // sideways movement on screen
+        if (Math.abs(dx) > 0.01) img.setFlipX(dx < 0);
+        img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
     }
@@ -486,13 +530,14 @@
           ghost.setVisible(false);
           const b = this.sim.buildingAt(cur.x, cur.y);
           const c = isoC(cur.x, cur.y);
-          g.lineStyle(5, b && b.owner === i ? 0xff5050 : 0x777777, 1);
+          const tree = !b && this.sim.terrainAt(cur.x, cur.y) === Sim.TERRAIN.TREE;
+          g.lineStyle(5, (b && b.owner === i) || tree ? 0xff5050 : 0x777777, 1);
           g.lineBetween(c.x - 14, c.y - 9, c.x + 14, c.y + 9); g.lineBetween(c.x + 14, c.y - 9, c.x - 14, c.y + 9);
         } else {
           const ok = this.sim.canPlace(i, f.type, f.x, f.y).ok;
           const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road0' : f.type;
           this.place(ghost, key, f.x, f.y).setVisible(true).setTint(ok ? 0xb0ffb0 : 0xff8080)
-            .setDepth(10 + (f.x + f.w - 1 + f.y + f.h - 1) * 10 + 8);
+            .setDepth(depthAt(f.x + f.w - 1, f.y + f.h - 1) + 8);
           g.fillStyle(ok ? 0x7dff7d : 0xff4d4d, 0.25);
           g.fillPoints(this.diamondPts(f.x, f.y, f.w, f.h), true);
         }
@@ -563,7 +608,7 @@
       this.progressG = this.u(this.add.graphics());
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
-        'P1: W↗ A↖ S↙ D↘ move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax     ' +
+        'P1: WASD move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax     ' +
         'P2: arrows move · ,/. or Num1-8 tool · Enter/Num0 build · [ ] tax     ' +
         'H help · P pause · F speed · C camera', 12, COLORS.dim, 0.5);
     }
@@ -621,7 +666,7 @@
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
         if (t === Sim.TERRAIN.WATER) return 'Water - cannot build here';
-        if (t === Sim.TERRAIN.TREE) return 'Trees - cannot build here';
+        if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (7) to chop them down for ' + CFG.treeClearCost;
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : '';
         const hints = {
           house: 'House: needs a road within 2 tiles that joins the main road',
@@ -630,7 +675,7 @@
           market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
-          clear: 'Clear: remove one of your own buildings or rubble',
+          clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
           tradepost: 'Trading post: build right next to your market. Earns money once both cities have one',
         };
         return soil + hints[tool];
@@ -717,7 +762,7 @@
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
         'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
-        'PLAYER 1   W↗ A↖ S↙ D↘ move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
+        'PLAYER 1   W A S D move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
         'PLAYER 2   Arrows move the same way · , . or Numpad 1-8 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · H help · P pause · F speed · C camera follow on/off';
       if (kind === 'title') {

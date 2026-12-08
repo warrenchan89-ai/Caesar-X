@@ -192,6 +192,7 @@
 
     demolish(player, x, y) {
       const b = this.buildingAt(x, y);
+      if (!b && this.inside(x, y) && this.terrainAt(x, y) === TREE) return this.clearTree(player, x, y);
       if (!b) return { ok: false, reason: 'Nothing here' };
       if (b.owner === PUBLIC) return { ok: false, reason: 'The main road stays' };
       if (b.owner !== player) return { ok: false, reason: 'Not your building' };
@@ -200,6 +201,15 @@
       this.refreshAccess();
       this.updateTotals();
       return { ok: true, building: b };
+    }
+
+    // Chop down the trees on one tile (costs a little money). The ground left behind is grass.
+    clearTree(player, x, y) {
+      const cost = this.cfg.treeClearCost;
+      if (this.players[player].money < cost) return { ok: false, reason: 'Need ' + cost + ' denarii' };
+      this.players[player].money -= cost;
+      this.terrain[this.idx(x, y)] = GRASS;
+      return { ok: true, tree: true, x, y };
     }
 
     // ------------------------------------------------ roads
