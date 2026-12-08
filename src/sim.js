@@ -168,7 +168,7 @@
         id: this.nextId++, type, owner, x, y, w: w || d.w, h: h || d.h,
         level: 0, pop: 0, incoming: 0, water: false, fed: false, food: 0,
         road: false, workers: 0, staff: 0, risk: 0, burning: 0,
-        stock: 0, cartOut: false, noMarket: false, walkerId: 0, cooldown: 0,
+        stock: 0, inTransit: 0, noMarket: false, walkerId: 0, cooldown: 0,
       };
       this.buildings.set(b.id, b);
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.grid[this.idx(x + i, y + j)] = b.id;
@@ -522,9 +522,8 @@
       } else if (wk.kind === 'caravan') {
         // Just for show: the money is paid monthly.
       } else if (wk.kind === 'cart') {
-        const from = this.buildings.get(wk.home);
-        if (from) from.cartOut = false;
         const m = this.buildings.get(wk.target);
+        if (m) m.inTransit = Math.max(0, m.inTransit - wk.load);
         if (m && m.type === 'market' && !failed) m.stock += wk.load;
       } else if (home) {
         home.walkerId = 0;
@@ -618,7 +617,7 @@
         for (const f of jobsites) {
           if (f.type !== 'farm') continue;
           const d = this.def('farm');
-          f.stock = Math.min(d.cartLoad * 2, f.stock + d.foodPerMonth * f.staff);
+          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff);
           f.noMarket = false;
           if (!f.road || f.burning) continue;
           let best = null;
@@ -627,37 +626,47 @@
             if (path && path.length <= d.cartRange && (!best || path.length < best.path.length)) best = { sx, sy, path };
           }
           if (!best) { f.noMarket = true; continue; }
-          if (f.cartOut || f.stock < d.cartLoad) continue;
+          // A cart leaves for every full load, so several can be on the road at once.
           const end = best.path.length ? best.path[best.path.length - 1] : [best.sx, best.sy];
           const target = markets.find(m => this.accessTiles(m).some(([x, y]) => x === end[0] && y === end[1]));
-          f.stock -= d.cartLoad;
-          f.cartOut = true;
-          const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path, target: target.id, load: d.cartLoad });
-          if (best.path.length === 0) this.arrive(cart, f);
+          while (f.stock >= d.cartLoad) {
+            f.stock -= d.cartLoad;
+            target.inTransit += d.cartLoad;
+            const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad });
+            if (best.path.length === 0) this.arrive(cart, f);
+          }
         }
 
         // 2b. Markets work as granaries: a full market carts food on to a
         //     linked market that has less, so food can travel along a chain.
         const md = this.def('market');
         const links = new Map(markets.map(mk => [mk.id, this.marketsInRange(mk, p.index, md.linkRange, mk.id).markets]));
+        // Food counts as already there once a cart is on its way. A market keeps
+        // sending carts (up to chainCartsPerMonth) until the linked one has caught up.
+        const level = o => o.stock + o.inTransit;
         for (const mk of markets) {
-          if (mk.cartOut || mk.stock < cfg.marketShareAbove || mk.staff <= 0) continue;
-          let target = null;
-          for (const id of links.get(mk.id).keys()) {
-            const o = this.buildings.get(id);
-            if (o && o.stock + md.cartLoad * 2 <= mk.stock && (!target || o.stock < target.stock)) target = o;
+          if (mk.staff <= 0) continue;
+          for (let n = 0; n < md.chainCartsPerMonth; n++) {
+            if (mk.stock < cfg.marketShareAbove) break;
+            let target = null;
+            for (const id of links.get(mk.id).keys()) {
+              const o = this.buildings.get(id);
+              if (o && (!target || level(o) < level(target))) target = o;
+            }
+            if (!target) break;
+            const load = Math.min(md.chainCartLoad, Math.floor((mk.stock - level(target)) / 2));
+            if (load < md.cartLoad) break;
+            let best = null;
+            for (const [sx, sy] of this.accessTiles(mk)) {
+              const path = this.roadPath(sx, sy, this.accessTiles(target));
+              if (path && (!best || path.length < best.path.length)) best = { sx, sy, path };
+            }
+            if (!best) break;
+            mk.stock -= load;
+            target.inTransit += load;
+            const cart = this.spawnWalker('cart', p.index, mk, best.sx, best.sy, { path: best.path, target: target.id, load });
+            if (best.path.length === 0) this.arrive(cart, mk);
           }
-          if (!target) continue;
-          let best = null;
-          for (const [sx, sy] of this.accessTiles(mk)) {
-            const path = this.roadPath(sx, sy, this.accessTiles(target));
-            if (path && (!best || path.length < best.path.length)) best = { sx, sy, path };
-          }
-          if (!best) continue;
-          mk.stock -= md.cartLoad;
-          mk.cartOut = true;
-          const cart = this.spawnWalker('cart', p.index, mk, best.sx, best.sy, { path: best.path, target: target.id, load: md.cartLoad });
-          if (best.path.length === 0) this.arrive(cart, mk);
         }
 
         // 3. Each family walks to its nearest working market by road (within
@@ -680,12 +689,23 @@
           b.marketDist = best.d;
           queues.get(best.mk.id).push(b);
         }
-        let fedPeople = 0;
+        // Closest houses first: everyone gets this month's meal, then the
+        // houses top up their pantry (houseFoodMonths of spare food).
         for (const mk of working) {
-          for (const b of queues.get(mk.id).sort((a, c) => a.marketDist - c.marketDist)) {
-            const need = b.pop * cfg.foodPerPersonPerMonth;
-            if (b.pop > 0 && mk.stock >= need) { mk.stock -= need; b.fed = true; fedPeople += b.pop; }
+          const q = queues.get(mk.id).sort((a, c) => a.marketDist - c.marketDist);
+          for (const months of [1, 1 + cfg.houseFoodMonths]) {
+            for (const b of q) {
+              const want = b.pop * cfg.foodPerPersonPerMonth * months - b.food;
+              const give = Math.min(Math.max(0, want), mk.stock);
+              b.food += give; mk.stock -= give;
+            }
           }
+        }
+        // Families eat. A house only goes hungry once its pantry is empty.
+        let fedPeople = 0;
+        for (const b of houses) {
+          const need = b.pop * cfg.foodPerPersonPerMonth;
+          if (b.pop > 0 && b.food >= need - 1e-9) { b.food = Math.max(0, b.food - need); b.fed = true; fedPeople += b.pop; }
         }
         p.fedShare = pop > 0 ? fedPeople / pop : 0;
 
@@ -694,7 +714,7 @@
         p.food = 0;
         for (const m of mine.filter(b => b.type === 'market')) {
           // Keep food for a hungry linked market instead of selling it.
-          const hungry = [...(links.get(m.id) || new Map()).keys()].some(id => (this.buildings.get(id) || {}).stock < cfg.marketReserve);
+          const hungry = [...(links.get(m.id) || new Map()).keys()].some(id => { const o = this.buildings.get(id); return o && o.stock + o.inTransit < cfg.marketReserve; });
           if (m.stock > cfg.marketReserve && !hungry) {
             const sold = Math.floor(m.stock - cfg.marketReserve);
             m.stock -= sold;

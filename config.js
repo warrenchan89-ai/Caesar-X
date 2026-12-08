@@ -64,7 +64,9 @@ window.CONFIG = {
                   needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
                   serveRange: 30,                   // families walk up to this many road tiles to their nearest market
-                  cartLoad: 10, linkRange: 40 },   // linkRange = max road tiles to pass food to another market
+                  cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
+                  chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
+                  chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
                   needsMarket: true },              // must be built right next to one of your markets
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
@@ -104,6 +106,7 @@ window.CONFIG = {
     { name: 'House', capacity: 20, taxPerPerson: 0.20, fireRateFactor: 0.8 },
   ],
   foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
+  houseFoodMonths: 2,          // months of spare food a house keeps, so one bad month doesn't drop its level
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)
 
   // ---------------- MOOD AND MIGRATION ----------------

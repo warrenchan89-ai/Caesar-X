@@ -295,6 +295,84 @@ def cart(i, j, horse=False, f=0):
         d.line(list(sp_), fill=hx('#c9a26b'))
     return draw
 
+def person_v(i, j, tunic, extra=None, f=0, facing='d'):
+    """Walking toward the viewer (facing 'd', down the screen) or away ('u')."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+3, y+1], fill=255)
+    def draw():
+        leg = hx('#3a2418')
+        # legs side by side; one lifts each step
+        la = 1 if f == 1 else 0; lb = 1 if f == 3 else 0
+        d.line([(x-1, y-2), (x-1, y-la)], fill=leg); d.line([(x+1, y-2), (x+1, y-lb)], fill=leg)
+        u = y - (f % 2)
+        d.rectangle([x-2, u-6, x+2, u-3], fill=hx(tunic)); d.line([(x+2, u-6), (x+2, u-3)], fill=sh(tunic, .75))
+        skin = hx('#e9b98f')
+        sw = (0, 1, 0, -1)[f]                      # arms swing up and down
+        d.point((x-3, u-4 - max(0, sw)), fill=skin); d.point((x+3, u-4 - max(0, -sw)), fill=skin)
+        if facing == 'd':
+            d.rectangle([x-1, u-8, x+1, u-7], fill=skin); d.point((x-1, u-8), fill=hx('#5a3a22')); d.point((x+1, u-8), fill=hx('#5a3a22'))
+            d.line([(x-1, u-9), (x+1, u-9)], fill=hx('#5a3a22'))
+        else:
+            d.rectangle([x-1, u-9, x+1, u-7], fill=hx('#5a3a22'))
+        if extra == 'helmet':
+            d.rectangle([x-1, u-10, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-11), fill=hx('#c0392b'))
+            d.rectangle([x+3, u-5, x+4, u-3], fill=hx('#3b7fc4'))
+        if extra == 'bundle':
+            if facing == 'u': d.rectangle([x-2, u-7, x+2, u-4], fill=hx('#c9a26b'), outline=hx('#9a7a48'))
+            else: d.rectangle([x+2, u-8, x+4, u-6], fill=hx('#c9a26b'))
+    return draw
+
+def _animal_front(x, y, f, horse, facing):
+    """Horse or ox seen from the front ('d') or from behind ('u'), feet at (x, y)."""
+    body, dark = (hx('#9a5a30'), hx('#3a2214')) if horse else (hx('#8b5a3a'), hx('#4a2e1c'))
+    lift = (f % 2 == 0)
+    for k, lx in enumerate((-3, -1, 1, 3)):
+        up = 1 if ((k in (0, 3)) == lift) else 0
+        d.line([(x+lx, y-5), (x+lx, y-up)], fill=dark)
+    b = f % 2
+    d.rectangle([x-4, y-11-b, x+4, y-5-b], fill=body, outline=dark)
+    if facing == 'd':
+        if horse:
+            d.rectangle([x-1, y-17-b, x+1, y-8-b], fill=body, outline=dark)
+            d.point((x-2, y-17-b), fill=dark); d.point((x+2, y-17-b), fill=dark)
+            d.point((x-1, y-14-b), fill=hx('#1a1010')); d.point((x+1, y-14-b), fill=hx('#1a1010'))
+            d.line([(x, y-18-b), (x, y-15-b)], fill=hx('#2a1810'))
+        else:
+            d.rectangle([x-2, y-10-b, x+2, y-6-b], fill=hx('#7a4b2e'), outline=dark)
+            d.point((x-3, y-11-b), fill=hx('#efe6d2')); d.point((x+3, y-11-b), fill=hx('#efe6d2'))
+    else:
+        d.line([(x, y-11-b), (x + (1 if f in (1, 2) else -1), y-6-b)], fill=hx('#2a1810'))   # tail swishes
+        if horse:
+            d.rectangle([x-1, y-15-b, x+1, y-11-b], fill=body); d.point((x-1, y-16-b), fill=dark); d.point((x+1, y-16-b), fill=dark)
+
+def _cart_box(x, y, f, horse, facing):
+    """The cart seen end-on, wheels at its sides."""
+    d.rectangle([x-5, y-7, x+5, y-2], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
+    if horse:
+        for dx, dy in ((-3, -9), (1, -9), (-1, -12)):
+            d.ellipse([x+dx-2, y+dy-2, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
+        d.rectangle([x+2, y-12, x+5, y-9], fill=hx('#b8874f'), outline=hx('#6b4528'))
+    else:
+        d.ellipse([x-4, y-12, x+4, y-6], fill=hx('#e9bd45'), outline=hx('#a07d22'))
+    for wx in (x-7, x+6):
+        d.rectangle([wx, y-5, wx+1, y+1], fill=hx('#5a3a22'), outline=hx('#3a2418'))
+        d.point((wx, y-4 + (f % 4) * 1.5), fill=hx('#c9a26b'))   # a spoke moving round
+
+def cart_v(i, j, horse=False, f=0, facing='d'):
+    """Cart going down the screen (animal in front, nearer us) or up (cart nearer us)."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-8, y-8, x+8, y+3], fill=255)
+    def draw():
+        if facing == 'd':
+            _cart_box(x, y - 6, f, horse, facing)
+            d.line([(x-1, y-7), (x-1, y-4)], fill=hx('#5a3a22')); d.line([(x+1, y-7), (x+1, y-4)], fill=hx('#5a3a22'))
+            _animal_front(x, y + 3, f, horse, 'd')
+        else:
+            _animal_front(x, y - 6, f, horse, 'u')
+            d.line([(x-1, y-5), (x-1, y-2)], fill=hx('#5a3a22')); d.line([(x+1, y-5), (x+1, y-2)], fill=hx('#5a3a22'))
+            _cart_box(x, y + 3, f, horse, facing)
+    return draw
+
 def flames(c):
     x, y = R(c)
     for k in range(30):
@@ -664,6 +742,11 @@ for f in range(4):
     add('settler%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#8a6a4a', 'bundle', f))
     add('cart%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, False, f))
     add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
+    for fc in ('u', 'd'):   # walking up the screen (away) and down (toward us)
+        add('prefect%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'helmet', f, fc))
+        add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))
+        add('cart%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
+        add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)
