@@ -88,10 +88,13 @@ window.CONFIG = {
   // ---------------- HOUSES ----------------
   //  Level 1 needs a road. Level 2 also needs water (a well).
   //  Level 3 also needs food (from the nearest market by road, if it has enough).
+  // Auto camera (key C toggles): keeps both cursors in view
+  camera: { margin: 260, minZoom: 0.3, maxZoom: 1.2, smoothing: 0.08 },
+
   houseLevels: [
     { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10, fireRateFactor: 1.5 },
-    { name: 'Hut',   capacity: 10, taxPerPerson: 0.15, fireRateFactor: 1.0 },
-    { name: 'Villa', capacity: 20, taxPerPerson: 0.20, fireRateFactor: 0.8 },
+    { name: 'Hovel',  capacity: 10, taxPerPerson: 0.15, fireRateFactor: 1.0 },
+    { name: 'House', capacity: 20, taxPerPerson: 0.20, fireRateFactor: 0.8 },
   ],
   foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)

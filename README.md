@@ -18,13 +18,22 @@ unzip it, and double-click `index.html`. It opens in your web browser. No instal
 
 | | Player 1 (left hand side) | Player 2 (right hand side) |
 |---|---|---|
-| Move cursor | W A S D | Arrow keys |
+| Move cursor | W ↗  A ↖  S ↙  D ↘ | Arrow keys, same directions |
 | Pick building | Q / E, or 1–8 | , / . or Numpad 1–8 |
 | Build | Space | Enter or Numpad 0 |
 | Draw a line of roads | Hold Space while moving | Hold Enter while moving |
 | Tax down / up | Z / X | [ / ] or Numpad − / + |
 
-Both: **H** help, **P** pause, **F** speed (x1, x2, x4), **R** play again after the game ends.
+Both: **H** help, **P** pause, **F** speed (x1, x2, x4), **C** camera, **R** play again after the game ends.
+
+### View and camera
+
+The map is drawn in a steep isometric (diamond tile) view with Roman pixel art,
+so the movement keys follow the diagonal grid lines.
+
+**Auto camera** (on at start): one shared camera smoothly zooms and pans to keep
+both cursors in view, never zooming out past a limit. Press **C** to switch to a
+fixed view of the whole map and back. Tune it in `config.js` under `camera`.
 
 ### How a city grows
 
@@ -40,7 +49,7 @@ Prefecture ──prefect walks roads──► fire risk reset, fires put out
 
 | Building | Cost | Size | What it does |
 |---|---|---|---|
-| House | 10 | 1×1 | Needs a road within 2 tiles. Tent 5 → Hut 10 (water) → Villa 20 (water + food) people |
+| House | 10 | 1×1 | Needs a road within 2 tiles. Tent 5 → Hovel 10 (water) → House 20 (water + food) people |
 | Road | 2 | 1×1 | Must join the main road, or nothing on it works |
 | Farm | 40 | 3×3 | Fertile soil only. 15 jobs. Sends carts of food to the nearest market within 40 road tiles |
 | Market | 40 | 2×2 | 8 jobs. Feeds houses that have it as their nearest market within 30 road tiles (closest first when food is short). Also stores food and carts it on to other markets up to 40 road tiles away |
@@ -66,7 +75,7 @@ your markets, **gold lines** = market links, **green lines** = farm to market.
 
 ### Fire
 
-Buildings slowly heat up (an **orange dot** means high risk) and catch fire at 100%.
+Buildings slowly heat up (an **orange triangle** means high risk) and catch fire at 100%.
 Fire spreads risk to neighbours and leaves **rubble**, which you remove with Clear.
 A prefect walking past resets the risk and puts out fires.
 
@@ -76,7 +85,7 @@ A prefect walking past resets the risk and puts out fires.
 |---|---|
 | Blue dot on a house | Has water |
 | Yellow dot on a house | Has food |
-| Red corner | Not joined to the main road |
+| Red **!** | Not joined to the main road |
 | Pink road | Road not joined to the main road |
 | Brown speckled ground | Fertile soil (farms) |
 
@@ -96,7 +105,9 @@ Each setting has a note explaining it.
 | `index.html` | The page you open to play |
 | `config.js` | All the numbers you can tune |
 | `src/sim.js` | The game rules (people, money, food, mood) |
-| `src/game.js` | Drawing, controls and the info bars |
+| `src/game.js` | Drawing, camera, controls and the info bars |
+| `assets/sprites.js` | The pixel art pictures (made by `tools/make_sprites.py`) |
+| `tools/make_sprites.py` | Draws all the pixel art (`python3 tools/make_sprites.py`, needs Pillow) |
 | `lib/phaser.min.js` | [Phaser 3.90](https://phaser.io), the free game library we use (MIT licence) |
 | `tests/sim.test.js` | Automatic checks of the rules (`node tests/sim.test.js`) |
 
