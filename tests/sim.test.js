@@ -84,7 +84,7 @@ test('settlers walk in along the roads', () => {
   assert.ok(sim.players[0].pop > 0);
 });
 
-test('walkers roam roads and serve houses; houses become villas', () => {
+test('houses fed by the nearest market become villas', () => {
   const sim = freshSim();
   buildTown(sim);
   run(sim, 60);
@@ -126,7 +126,7 @@ test('placement preview follows the roads', () => {
   const reach = sim.previewReach(0, 'market', 12, y + 1);
   assert.ok(reach.buildings.has(sim.buildingAt(10, y - 1).id));
   assert.ok(!reach.buildings.has(sim.buildingAt(10, 2).id));
-  assert.ok(reach.roads.size > 0 && reach.roads.size <= 2 * CONFIG.buildings.market.walkerRange + 4);
+  assert.ok(reach.roads.size > 0 && reach.roads.size <= 2 * CONFIG.buildings.market.serveRange + 4);
 });
 
 test('farm carts only reach markets within road distance', () => {
@@ -173,8 +173,8 @@ test('markets pass food along a chain to a far market', () => {
   sim.place(0, 'farm', 2, y + 1);
   sim.place(0, 'market', 30, y + 1);   // 25+ tiles from the farm: in range
   sim.place(0, 'market', 60, y + 1);   // 55+ tiles from the farm: only reachable via the middle market
-  for (let x = 0; x < 10; x++) sim.place(0, 'house', 26 + x, y - 1);
-  for (let x = 0; x < 10; x++) sim.place(0, 'house', 54 + x, y - 1);
+  for (let x = 0; x < 10; x++) sim.place(0, 'house', 54 + x, y - 1);  // only the far district has houses
+  sim.place(0, 'prefecture', 40, y + 1);
   const far = sim.buildingAt(60, y + 1);
   let reached = false;
   for (let i = 0; i < 60 && !reached; i++) { run(sim, 1); if (far.stock > 0 || sim.buildingAt(58, y - 1).food > 0) reached = true; }
@@ -195,6 +195,36 @@ test('trading posts must sit next to your market and earn both players money', (
   run(sim, 12);
   assert.ok(sim.players[0].trade > 0 && sim.players[1].trade > 0, 'trade ' + sim.players[0].trade);
   assert.ok(sim.tradeRoute.factor < 1);
+});
+
+test('a house counts as on a road when one is within 2 tiles', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 20, y - 2);   // one empty tile between house and main road
+  sim.place(0, 'house', 24, y - 4);   // too far
+  assert.ok(sim.buildingAt(20, y - 2).road);
+  assert.ok(!sim.buildingAt(24, y - 4).road);
+});
+
+test('no market walkers; closest houses eat first when food is short', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'market', 10, y + 1);
+  sim.place(0, 'house', 10, y - 1);   // right by the market
+  sim.place(0, 'house', 35, y - 1);   // 25 tiles along the road
+  sim.place(0, 'house', 50, y - 1);   // beyond serveRange
+  const near = sim.buildingAt(10, y - 1), mid = sim.buildingAt(35, y - 1), far = sim.buildingAt(50, y - 1);
+  near.pop = mid.pop = far.pop = 5;
+  // Pretend there are workers so the market is open.
+  for (let i = 0; i < 6; i++) sim.place(0, 'house', 12 + i, y - 1);
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 5; });
+  const market = sim.buildingAt(10, y + 1);
+  market.stock = 5 * CONFIG.foodPerPersonPerMonth * 1.5; // enough for one house only
+  run(sim, 1);
+  assert.ok(![...sim.walkers.values()].some(w => w.kind === 'trader'));
+  assert.ok(near.fed, 'nearest house fed');
+  assert.ok(!mid.fed, 'further house goes hungry');
+  assert.strictEqual(far.marketDist, null);
 });
 
 console.log(passed + ' tests passed');

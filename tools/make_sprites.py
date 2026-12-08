@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+"""Make the game's pixel-art sprites (steeper isometric view, ~1.45:1 tiles).
+
+Run:  python3 tools/make_sprites.py
+Writes assets/sprites.js, which the game loads. Needs Pillow (pip install pillow).
+
+The drawing helpers below come from the approved "v2 Roman pixel art" sample
+(art/pixel-gen.py in the project files), drawn here one sprite at a time on a
+transparent background.
+"""
+import os, random, json, base64, io
+from PIL import Image, ImageDraw, ImageChops
+
+TW2, TH2 = 16, 11        # half tile in native pixels: tiles are 32 x 22
+ZS = 0.85                # steeper camera = walls look a little shorter
+SCALE = 2                # sprites are saved at 2x so they stay crisp when zoomed in
+BG = (0, 0, 0, 0)
+OX, OY = 0, 0
+img = d = smask = sd = None
+
+def hx(h): h = h.lstrip('#'); return tuple(int(h[k:k+2], 16) for k in (0, 2, 4))
+def sh(c, f):
+    if isinstance(c, str): c = hx(c)
+    return tuple(max(0, min(255, int(v*f))) for v in c)
+
+
+def P(i, j, z=0): return (OX + (i-j)*TW2, OY + (i+j)*TH2 - z*ZS)
+def R(p): return (int(round(p[0])), int(round(p[1])))
+def poly(ps, fill, ol=None): d.polygon([R(p) for p in ps], fill=fill, outline=ol)
+def ln(a, b, col): d.line([R(a), R(b)], fill=col, width=1)
+def lerp(a, b, t): return (a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t)
+def px(p, col): d.point(R(p), fill=col)
+
+SHX, SHY = 1.15, 0.28
+def sp(p, z): return (p[0]+z*SHX, p[1]+z*SHY)
+def shadow_box(i0, j0, w, dd, z):
+    i1, j1 = i0+w, j0+dd
+    base = [P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)]
+    top = [sp(p, z) for p in base]
+    sd.polygon([R(p) for p in base], fill=255)
+    sd.polygon([R(p) for p in top], fill=255)
+    for k in range(4):
+        a, b = base[k], base[(k+1) % 4]
+        sd.polygon([R(a), R(b), R(top[(k+1) % 4]), R(top[k])], fill=255)
+def shadow_ell(c, rx, ry, z):
+    for t in range(0, z+1, 2):
+        q = sp(c, t)
+        sd.ellipse([q[0]-rx, q[1]-ry, q[0]+rx, q[1]+ry], fill=255)
+
+def noise_face(a, b, c, e, col, n=0.08):
+    # a,b bottom edge; e,c top edge (quad a b c e)
+    area = int(abs((b[0]-a[0])*(e[1]-a[1]) - (e[0]-a[0])*(b[1]-a[1])))
+    for _ in range(int(area*n)):
+        u, v = random.random(), random.random()
+        p = lerp(lerp(a, b, u), lerp(e, c, u), v)
+        px(p, col)
+
+# ---------------- walls ----------------
+PL = {'L': hx('#e8c070'), 'R': hx('#cfa055')}
+BAND = {'L': hx('#c8452f'), 'R': hx('#a63828')}
+BR = {'L': hx('#b3573c'), 'R': hx('#8f432f')}
+ST = {'L': hx('#e7dcc0'), 'R': hx('#c9bc9c')}
+WD = {'L': hx('#9a6a3e'), 'R': hx('#7c5230')}
+MUD = {'L': hx('#9c6e47'), 'R': hx('#7a5235')}
+
+def faces(i0, j0, w, dd, z0, z1):
+    i1, j1 = i0+w, j0+dd
+    L = [P(i0, j1, z0), P(i1, j1, z0), P(i1, j1, z1), P(i0, j1, z1)]
+    Rt = [P(i1, j1, z0), P(i1, j0, z0), P(i1, j0, z1), P(i1, j1, z1)]
+    return L, Rt
+
+def wall_box(i0, j0, w, dd, z0, z1, mat='plaster', top=None, band=True):
+    L, Rt = faces(i0, j0, w, dd, z0, z1)
+    cols = {'plaster': PL, 'brick': BR, 'stone': ST, 'wood': WD, 'mud': MUD}[mat]
+    for side, q in (('L', L), ('R', Rt)):
+        poly(q, cols[side])
+        a, b, c, e = q
+        if mat == 'plaster':
+            noise_face(a, b, c, e, sh(cols[side], .92), .06)
+            if band:
+                hb = min(4, z1-z0)
+                poly([a, b, (b[0], b[1]-hb), (a[0], a[1]-hb)], BAND[side])
+            ln(a, b, sh(ST[side], 1))
+        elif mat == 'brick':
+            mort = sh(cols[side], .72)
+            k = 0
+            for zz in range(2, z1-z0, 3):
+                ln((a[0], a[1]-zz), (b[0], b[1]-zz), mort)
+                n = int(abs(b[0]-a[0]) // 4)
+                for m in range(n):
+                    u = (m + (0.5 if k % 2 else 0)) / max(n, 1)
+                    p = lerp(a, b, u)
+                    ln((p[0], p[1]-zz+1), (p[0], p[1]-zz+2), mort)
+                k += 1
+            noise_face(a, b, c, e, sh(cols[side], 1.1), .03)
+            if band:
+                hb = min(4, z1-z0)
+                poly([a, b, (b[0], b[1]-hb), (a[0], a[1]-hb)], BAND[side])
+                ln((a[0], a[1]-hb), (b[0], b[1]-hb), sh(BAND[side], .7))
+        elif mat == 'stone':
+            mort = sh(cols[side], .8)
+            k = 0
+            for zz in range(3, z1-z0, 4):
+                ln((a[0], a[1]-zz), (b[0], b[1]-zz), mort)
+                n = int(abs(b[0]-a[0]) // 6)
+                for m in range(n):
+                    u = (m + (0.5 if k % 2 else 0)) / max(n, 1)
+                    p = lerp(a, b, u)
+                    ln((p[0], p[1]-zz+1), (p[0], p[1]-zz+3), mort)
+                k += 1
+        elif mat == 'mud':
+            noise_face(a, b, c, e, sh(cols[side], .82), .14)
+            noise_face(a, b, c, e, sh(cols[side], 1.12), .06)
+            ln(a, b, sh(cols[side], .7))
+        elif mat == 'wood':
+            n = int(abs(b[0]-a[0]) // 2)
+            for m in range(1, n):
+                u = m/n; ln(lerp(a, b, u), lerp(e, c, u), sh(cols[side], .8))
+        poly(q, None, sh(cols[side], .55))
+    i1, j1 = i0+w, j0+dd
+    if top:
+        poly([P(i0, j0, z1), P(i1, j0, z1), P(i1, j1, z1), P(i0, j1, z1)], hx(top), sh(top, .6))
+
+def on_L(i0, i1, j1, za, zb, col, arch=False):
+    q = [P(i0, j1, za), P(i1, j1, za), P(i1, j1, zb), P(i0, j1, zb)]
+    poly(q, col)
+    if arch:
+        ln(P(i0, j1, zb), P(i0, j1, zb), BG)  # trim corner pixels
+        px(P(i1, j1, zb), PL['L'])
+        px(P(i0, j1, zb), PL['L'])
+def on_R(j0, j1, i1, za, zb, col):
+    poly([P(i1, j1, za), P(i1, j0, za), P(i1, j0, zb), P(i1, j1, zb)], col)
+
+ROOF = hx('#c9673d')
+def tile_slope(q, base, rows=2, cols=3):
+    a, b, c, e = q   # a,b eave ; e,c ridge
+    poly(q, base)
+    L = max(abs(e[1]-a[1]), 1)
+    n = max(2, int(L // rows))
+    for k in range(1, n):
+        t = k/n
+        ln(lerp(a, e, t), lerp(b, c, t), sh(base, .78))
+        ln((lerp(a, e, t)[0], lerp(a, e, t)[1]+1), (lerp(b, c, t)[0], lerp(b, c, t)[1]+1), sh(base, 1.12))
+    m = max(2, int(abs(b[0]-a[0]) // cols))
+    for k in range(1, m):
+        u = k/m
+        p0, p1 = lerp(a, b, u), lerp(e, c, u)
+        for s in range(0, 10):
+            t0 = s/10
+            if s % 2 == 0: px(lerp(p0, p1, t0+.05), sh(base, .85))
+    ln(a, b, sh(base, .55))
+    poly(q, None, sh(base, .6))
+
+def thatch_slope(q, base):
+    a, b, c, e = q
+    poly(q, base)
+    xs = [p[0] for p in q]; ys = [p[1] for p in q]
+    area = int((max(xs)-min(xs))*(max(ys)-min(ys)))
+    for _ in range(int(area*.45)):
+        u, v = random.random(), random.random()
+        p = R(lerp(lerp(a, b, u), lerp(e, c, u), v))
+        h = random.choice((1, 1, 2, 2, 3))
+        col = random.choice((sh(base, .72), sh(base, .85), sh(base, 1.15), sh(base, .95)))
+        d.line([p, (p[0], p[1]-h+1)], fill=col)
+    ln(a, b, sh(base, .5))
+    for k in range(int(abs(b[0]-a[0]))):
+        if k % 2 == 0: px((lerp(a, b, k/abs(b[0]-a[0]))[0], lerp(a, b, k/abs(b[0]-a[0]))[1]+1), sh(base, .6))
+    poly(q, None, sh(base, .55))
+
+def gable_i(i0, j0, w, dd, z, r, col=ROOF, wall=PL, thatch=False):
+    i1, j1 = i0+w, j0+dd; jm = j0+dd/2
+    sl = thatch_slope if thatch else tile_slope
+    sl([P(i0, j0, z), P(i1, j0, z), P(i1, jm, z+r), P(i0, jm, z+r)], sh(col, 1.08))
+    sl([P(i0, j1, z), P(i1, j1, z), P(i1, jm, z+r), P(i0, jm, z+r)], sh(col, .95))
+    poly([P(i1, j0, z), P(i1, j1, z), P(i1, jm, z+r)], wall['R'], sh(wall['R'], .55))
+    ln(P(i0, jm, z+r), P(i1, jm, z+r), sh(col, .5))
+
+def gable_j(i0, j0, w, dd, z, r, col=ROOF, wall=PL):
+    i1, j1 = i0+w, j0+dd; im = i0+w/2
+    tile_slope([P(i0, j0, z), P(i0, j1, z), P(im, j1, z+r), P(im, j0, z+r)], sh(col, 1.08))
+    tile_slope([P(i1, j0, z), P(i1, j1, z), P(im, j1, z+r), P(im, j0, z+r)], sh(col, .8))
+    poly([P(i0, j1, z), P(i1, j1, z), P(im, j1, z+r)], wall['L'], sh(wall['L'], .55))
+    ln(P(im, j0, z+r), P(im, j1, z+r), sh(col, .5))
+
+def pyramid(i0, j0, w, z, r, col=ROOF):
+    i1, j1 = i0+w, j0+w; ap = P(i0+w/2, j0+w/2, z+r)
+    tile_slope([P(i0, j1, z), P(i1, j1, z), ap, ap], sh(col, .98))
+    tile_slope([P(i1, j1, z), P(i1, j0, z), ap, ap], sh(col, .78))
+
+# ---------------- props ----------------
+def cypress(i, j, h=26):
+    b = P(i, j); x, y = b
+    shadow_ell((x, y-2), 3, 2, h)
+    def draw():
+        pts = [(x, y-h), (x+3, y-h*.7), (x+4, y-h*.35), (x+3.5, y-2), (x, y), (x-3.5, y-2), (x-4, y-h*.35), (x-3, y-h*.7)]
+        poly(pts, hx('#2f6b3a'), hx('#1d4426'))
+        poly([(x, y-h), (x-3, y-h*.7), (x-4, y-h*.35), (x-3.5, y-2), (x, y)], hx('#3f8a4a'))
+        for _ in range(18):
+            px((x+random.uniform(-3, 3), y-random.uniform(2, h-3)), hx('#25552e'))
+        for k in range(1, 4):
+            ln((x-3, y-h*k/4.2), (x+3, y-h*k/4.2+1), hx('#24532d'))
+        poly(pts, None, hx('#1d4426'))
+    return draw
+
+def pine(i, j):
+    b = P(i, j); x, y = b
+    shadow_ell((x, y-20), 10, 4, 6)
+    def draw():
+        ln((x, y), (x, y-18), hx('#4a3020')); ln((x+1, y), (x+1, y-18), hx('#6b4a30'))
+        d.ellipse([x-11, y-27, x+11, y-17], fill=hx('#3f7d4a'), outline=hx('#1f4428'))
+        d.ellipse([x-10, y-27, x+5, y-20], fill=hx('#4f9459'))
+        for _ in range(25):
+            px((x+random.uniform(-9, 9), y-random.uniform(19, 26)), hx('#336a3c'))
+    return draw
+
+def olive(i, j):
+    b = P(i, j); x, y = b
+    shadow_ell((x, y-6), 5, 3, 10)
+    def draw():
+        ln((x, y), (x+1, y-7), hx('#5a3a22')); ln((x+1, y), (x+2, y-7), hx('#5a3a22'))
+        d.ellipse([x-6, y-15, x+6, y-6], fill=hx('#8f9c5a'), outline=hx('#545c2f'))
+        d.ellipse([x-5, y-15, x+2, y-10], fill=hx('#a9b46e'))
+        for _ in range(10): px((x+random.uniform(-5, 5), y-random.uniform(7, 14)), hx('#6f7a42'))
+    return draw
+
+def person(i, j, tunic, extra=None):
+    x, y = R(P(i, j))
+    sd.ellipse([x-1, y-1, x+4, y+1], fill=255)
+    def draw():
+        d.rectangle([x-1, y-2, x-1, y], fill=hx('#3a2418')); d.rectangle([x+1, y-2, x+1, y], fill=hx('#3a2418'))
+        d.rectangle([x-2, y-6, x+2, y-3], fill=hx(tunic)); d.point((x+2, y-6), fill=sh(tunic, .7))
+        d.rectangle([x-1, y-8, x+1, y-7], fill=hx('#e9b98f'))
+        if extra == 'helmet':
+            d.rectangle([x-1, y-9, x+1, y-9], fill=hx('#d9a63a')); d.point((x, y-10), fill=hx('#c0392b'))
+            d.rectangle([x+3, y-4, x+4, y-3], fill=hx('#3b7fc4'))
+        if extra == 'basket':
+            d.rectangle([x-2, y-10, x+2, y-9], fill=hx('#b8874f')); d.point((x-1, y-11), fill=hx('#e0782a')); d.point((x+1, y-11), fill=hx('#7aa83a'))
+        if extra == 'bundle':
+            d.rectangle([x-4, y-7, x-2, y-5], fill=hx('#c9a26b'))
+    return draw
+
+def cart(i, j, horse=False):
+    x, y = R(P(i, j))
+    sd.polygon([(x-8, y), (x+12, y+2), (x+16, y-2), (x-2, y-4)], fill=255)
+    def draw():
+        # ox
+        if horse:
+            for k in (6, 7, 12, 13): d.line([(x+k, y-5), (x+k, y)], fill=hx('#3a2214'))
+            d.rectangle([x+5, y-10, x+14, y-5], fill=hx('#9a5a30'), outline=hx('#3a2214'))
+            d.line([(x+6, y-9), (x+12, y-9)], fill=hx('#b8743f'))
+            d.polygon([(x+13, y-9), (x+15, y-15), (x+18, y-15), (x+19, y-12), (x+17, y-12), (x+15, y-8)], fill=hx('#9a5a30'), outline=hx('#3a2214'))
+            d.line([(x+14, y-15), (x+13, y-10)], fill=hx('#2a1810')); d.point((x+15, y-16), fill=hx('#2a1810'))
+            d.point((x+17, y-14), fill=hx('#1a1010'))
+            d.line([(x+4, y-9), (x+3, y-5)], fill=hx('#2a1810'))
+            d.line([(x+1, y-6), (x+5, y-7)], fill=hx('#5a3a22'))
+        else:
+            d.rectangle([x+5, y-6, x+11, y-3], fill=hx('#8b5a3a'), outline=hx('#4a2e1c'))
+            d.rectangle([x+11, y-7, x+13, y-5], fill=hx('#7a4b2e')); d.point((x+12, y-8), fill=hx('#efe6d2'))
+            for k in (6, 10): d.line([(x+k, y-2), (x+k, y)], fill=hx('#4a2e1c'))
+        d.line([(x+1, y-4), (x+5, y-4)], fill=hx('#5a3a22'))
+        # cart
+        d.polygon([(x-8, y-7), (x+1, y-5), (x+1, y-1), (x-8, y-3)], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
+        if horse:
+            for q, (dx, dy) in enumerate(((-7, -9), (-4, -8), (-6, -12))):
+                d.ellipse([x+dx-2, y+dy-3, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
+            d.rectangle([x-3, y-11, x+0, y-8], fill=hx('#b8874f'), outline=hx('#6b4528'))
+        else:
+            d.ellipse([x-9, y-12, x+0, y-5], fill=hx('#e9bd45'), outline=hx('#a07d22'))
+        d.ellipse([x-6, y-3, x-2, y+1], fill=hx('#5a3a22'), outline=hx('#3a2418'))
+    return draw
+
+def flames(c):
+    x, y = R(c)
+    for k in range(30):
+        dx = random.randint(-7, 7); h = random.randint(8, 20) - abs(dx)
+        d.line([(x+dx, y), (x+dx, y-max(h, 2))], fill=hx('#f07a23'))
+        if h > 5: d.line([(x+dx, y-1), (x+dx, y-h+3)], fill=hx('#ffd04a'))
+    for k, (dx, dy, r) in enumerate([(2, -16, 3), (5, -22, 4), (9, -29, 5)]):
+        d.ellipse([x+dx-r, y+dy-r, x+dx+r, y+dy+r], fill=sh('#8a8a8e', 1 + k*.12))
+
+# ---------------- buildings ----------------
+LBL = []
+def label(i, j, z, text):
+    LBL.append((P(i, j, z), text))
+
+def tent(i, j, fire=False):
+    i0, j0, w = i+.2, j+.15, .6
+    shadow_box(i0, j0, w, .7, 6)
+    def draw():
+        before = img.copy() if fire else None
+        _tent_draw(i0, j0, w)
+        if fire: burn(before, (i+.25, j+.25, .5), 3)
+    return draw
+def _tent_draw(i0, j0, w):
+    if True:
+        gable_j(i0, j0, w, .7, 0, 11, col=hx('#8f6a42'), wall={'L': hx('#a57c4e'), 'R': hx('#7a5a36')})
+        poly([P(i0+.22, j0+.7, 0), P(i0+.38, j0+.7, 0), P(i0+.3, j0+.7, 7)], hx('#3a2418'))
+        t = P(i0+.3, j0+.35, 11)
+        ln(t, (t[0], t[1]-6), hx('#5a3a22'))
+        poly([(t[0]+1, t[1]-6), (t[0]+5, t[1]-5), (t[0]+1, t[1]-3)], hx('#c0392b'))
+
+CHAR = .84
+def burn(before, fp, flames_n=None):
+    global d
+    diff = ImageChops.difference(img, before).convert('L').point(lambda v: 255 if v else 0)
+    dark = Image.blend(img, Image.new('RGBA', img.size, (14, 10, 9, 255)), CHAR)
+    img.paste(Image.composite(dark, img, diff))
+    d = ImageDraw.Draw(img)
+    bb = diff.getbbox()
+    if bb:
+        for _ in range(int((bb[2]-bb[0])*(bb[3]-bb[1])*.05)):
+            x, y = random.randint(bb[0], bb[2]-1), random.randint(bb[1], bb[3]-1)
+            if diff.getpixel((x, y)): d.point((x, y), fill=random.choice([(60, 40, 32), (10, 8, 8), (120, 50, 20)]))
+    i0, j0, w = fp
+    for k in range(flames_n if flames_n is not None else int(w*w*5)+3):
+        a, b = i0+random.uniform(.1, w-.1), j0+random.uniform(.1, w-.1)
+        x, y = R(P(a, b, random.randint(4, 12)))
+        h = random.randint(5, 10)
+        d.polygon([(x-2, y), (x, y-h), (x+2, y)], fill=hx('#ff5a1f'))
+        d.polygon([(x-1, y), (x, y-h//2), (x+1, y)], fill=hx('#ffd23f'))
+
+def house(i, j, fire=False):
+    i0, j0, w = i+.15, j+.15, .7
+    shadow_box(i0, j0, w, w, 16)
+    def draw():
+        before = img.copy() if fire else None
+        wall_box(i0, j0, w, w, 0, 9, band=False)
+        on_L(i0+.25, i0+.45, j0+w, 0, 6, hx('#2b1f22'), arch=True)
+        on_R(j0+.3, j0+.42, i0+w, 4, 6, hx('#2b1f22'))
+        gable_i(i0-.06, j0-.06, w+.12, w+.12, 9, 7)
+        if fire: burn(before, (i, j, 1))
+    return draw
+
+def hovel(i, j, fire=False):
+    i0, j0, w = i+.18, j+.18, .64
+    shadow_box(i0, j0, w, w, 13)
+    def draw():
+        before = img.copy() if fire else None
+        wall_box(i0, j0, w, w, 0, 7, 'mud')
+        on_L(i0+.22, i0+.4, j0+w, 0, 5, hx('#2b1f22'))
+        gable_i(i0-.08, j0-.08, w+.16, w+.16, 7, 7, col=hx('#d4aa45'), wall=MUD, thatch=True)
+        if fire: burn(before, (i, j, 1))
+    return draw
+
+def hut(i, j, fire=False):
+    i0, j0, w = i+.15, j+.15, .7
+    shadow_box(i0, j0, w, w, 16)
+    def draw():
+        wall_box(i0, j0, w, w, 0, 9)
+        on_L(i0+.25, i0+.45, j0+w, 0, 6, hx('#2b1f22'), arch=True)
+        on_R(j0+.3, j0+.42, i0+w, 4, 6, hx('#2b1f22'))
+        gable_i(i0-.06, j0-.06, w+.12, w+.12, 9, 7)
+        if fire: flames(P(i+.5, j+.5, 16))
+    return draw
+
+def villa(i, j):
+    i0, j0, w = i+.08, j+.08, 1.84; ww = .58; i1, j1 = i0+w, j0+w; z = 10; r = 6
+    shadow_box(i0, j0, w, w, 16)
+    trees = [cypress(i0+.35, j0-.15, 30), cypress(i1+.1, j0+.4, 26)]
+    def draw():
+        trees[0]()
+        poly([P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)], hx('#d8cdb2'))
+        # courtyard pool
+        poly([P(i0+.75, j0+.75), P(i1-.75, j0+.75), P(i1-.75, j1-.75), P(i0+.75, j1-.75)], hx('#4a9fd0'), hx('#2f6f97'))
+        wall_box(i0, j0, w, ww, 0, z)                  # back wing
+        gable_i(i0-.05, j0-.05, w+.1, ww+.1, z, r)
+        wall_box(i0, j0, ww, w, 0, z)                  # left wing
+        gable_j(i0-.05, j0-.05, ww+.1, w+.1, z, r)
+        trees[1]()
+        wall_box(i1-ww, j0, ww, w, 0, z)               # right wing
+        gable_j(i1-ww-.05, j0-.05, ww+.1, w+.1, z, r)
+        wall_box(i0, j1-ww, w, ww, 0, z)               # front wing
+        on_L(i0+.2, i0+.4, j1, 0, 7, hx('#2b1f22'), arch=True)
+        on_L(i0+.82, i0+1.02, j1, 0, 8, hx('#7a5230'))
+        on_L(i1-.4, i1-.2, j1, 0, 7, hx('#2b1f22'), arch=True)
+        gable_i(i0-.05, j1-ww-.05, w+.1, ww+.1, z, r)
+    return draw
+
+def farm(i, j, n=3):
+    shadow_box(i+.15, j+.15, .8, .8, 16)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+n-.05, j+.05), P(i+n-.05, j+n-.05), P(i+.05, j+n-.05)], hx('#7a5634'), hx('#4f3620'))
+        pts = []
+        for a in range(int(n*19)):
+            for b in range(int(n*19)):
+                ii, jj = i+.08+a*.051+random.uniform(-.018, .018), j+.08+b*.051+random.uniform(-.018, .018)
+                if ii < i+1.15 and jj < j+1.15: continue
+                if ii > i+n-.08 or jj > j+n-.08: continue
+                pts.append((ii+jj, ii, jj))
+        pts.sort()
+        for _, ii, jj in pts:
+            p = R(P(ii, jj))
+            hgt = random.choice((1, 1, 2, 2, 2, 3, 3, 4))
+            stalk = random.choice((hx('#b8862a'), hx('#c9962c'), hx('#a87a24')))
+            d.line([p, (p[0], p[1]-hgt+1)], fill=stalk)
+            d.point((p[0], p[1]-hgt), fill=random.choice((hx('#f3d35a'), hx('#e9c24a'), hx('#ffe27a'))))
+        # farmhouse
+        wall_box(i+.15, j+.15, .8, .8, 0, 9)
+        on_L(i+.35, i+.6, j+.95, 0, 7, hx('#2b1f22'), arch=True)
+        gable_j(i+.1, j+.1, .9, .9, 9, 7)
+        # hay + amphora
+        c = R(P(i+1.3, j+.35)); d.ellipse([c[0]-4, c[1]-5, c[0]+4, c[1]+1], fill=hx('#e9bd45'), outline=hx('#9a7a22'))
+    return draw
+
+def market(i, j):
+    shadow_box(i+.1, j+.1, 1.8, 1.8, 6)
+    stalls = [(i+.15, j+.15), (i+1.05, j+.15), (i+.15, j+1.05), (i+1.05, j+1.05)]
+    for a, b in stalls: shadow_box(a, b, .8, .8, 11)
+    goods = ['#e0782a', '#7aa83a', '#c0392b', '#f0c93a']
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#d9cfb6'), hx('#a89b7c'))
+        for k in range(1, 6):
+            ln(P(i+.05+k*.32, j+.05), P(i+.05+k*.32, j+1.95), hx('#c9bea2'))
+        for idx, (a, b) in enumerate(stalls):
+            wall_box(a+.1, b+.45, .6, .3, 0, 4, 'wood', top='#b8874f')
+            for q in range(6):
+                p = R(P(a+.15+q*.1, b+.6, 4)); d.rectangle([p[0], p[1]-2, p[0]+1, p[1]-1], fill=hx(goods[(idx+q) % 4]))
+            for pa, pb in ((a+.1, b+.1), (a+.7, b+.1), (a+.1, b+.75), (a+.7, b+.75)):
+                ln(P(pa, pb, 0), P(pa, pb, 12 if pb < b+.5 else 9), hx('#5a3a22'))
+            # striped awning sloping toward front (j+)
+            N = 6
+            for s in range(N):
+                u0, u1 = a+.05+.7*s/N, a+.05+.7*(s+1)/N
+                col = hx('#1f9e93') if s % 2 == 0 else hx('#f1ead6')
+                poly([P(u0, b+.05, 13), P(u1, b+.05, 13), P(u1, b+.8, 9), P(u0, b+.8, 9)], col)
+            poly([P(a+.05, b+.05, 13), P(a+.75, b+.05, 13), P(a+.75, b+.8, 9), P(a+.05, b+.8, 9)], None, hx('#155f58'))
+            for s in range(N):
+                u = a+.05+.7*(s+.5)/N; p = R(P(u, b+.8, 9))
+                d.point((p[0], p[1]+1), fill=hx('#1f9e93') if s % 2 == 0 else hx('#f1ead6'))
+    return draw
+
+def well(i, j):
+    c = P(i+.5, j+.5); x, y = R(c)
+    shadow_ell((x, y-2), 6, 3, 14)
+    def draw():
+        d.rectangle([x-7, y-5, x+7, y], fill=hx('#cfc4a6'))
+        d.ellipse([x-7, y-3, x+7, y+3], fill=hx('#cfc4a6'), outline=hx('#8a7f63'))
+        for k in (-4, 0, 4): d.line([(x+k, y-4), (x+k, y+2)], fill=hx('#b3a785'))
+        d.ellipse([x-7, y-8, x+7, y-2], fill=hx('#e6dcc0'), outline=hx('#8a7f63'))
+        d.ellipse([x-5, y-7, x+5, y-3], fill=hx('#3d9ad6'), outline=hx('#26658f'))
+        d.point((x-2, y-6), fill=hx('#bfe6ff'))
+        for k in (-7, 7): d.line([(x+k, y-5), (x+k, y-16)], fill=hx('#6b4a2e'))
+        poly([(x-9, y-16), (x+9, y-16), (x, y-21)], hx('#c9673d'), hx('#7a3b20'))
+        d.line([(x, y-16), (x, y-11)], fill=hx('#3a2418')); d.rectangle([x-1, y-11, x+1, y-9], fill=hx('#7c5230'))
+    return draw
+
+def prefecture_burning(i, j):
+    inner = prefecture(i, j)
+    def draw():
+        before = img.copy(); inner(); burn(before, (i, j, 2))
+    return draw
+def prefecture(i, j):
+    shadow_box(i+.1, j+.1, 1.8, 1.8, 18)
+    shadow_box(i+.15, j+.15, .6, .6, 40)
+    def draw():
+        wall_box(i+.15, j+.15, .6, .6, 0, 32, 'brick')
+        on_L(i+.33, i+.57, j+.75, 24, 29, hx('#2b1f22'))
+        b = R(P(i+.45, j+.75, 27)); d.rectangle([b[0]-1, b[1]-1, b[0]+1, b[1]+1], fill=hx('#e0a632'))
+        pyramid(i+.1, j+.1, .7, 32, 9, col=hx('#c8392a'))
+        t = R(P(i+.45, j+.45, 41)); d.line([t, (t[0], t[1]-7)], fill=hx('#3a2418')); d.rectangle([t[0]+1, t[1]-7, t[0]+4, t[1]-4], fill=hx('#c0392b'))
+        for (a0, b0, ww, dd) in ((i+.8, j+.1, 1.1, .75), (i+.1, j+.8, 1.8, 1.1)):
+            wall_box(a0, b0, ww, dd, 0, 12, 'stone', band=False)
+            L, Rt = faces(a0, b0, ww, dd, 4, 9)
+            poly(L, hx('#c8352a'), hx('#7e1f18')); poly(Rt, hx('#a32b22'), hx('#6a1a14'))
+        on_L(i+.75, i+1.15, j+1.9, 0, 9, hx('#2b1f22'), arch=True)
+        for k in (.25, 1.45): on_L(i+k, i+k+.12, j+1.9, 5, 8, hx('#2b1f22'))
+        gable_i(i+.05, j+.75, 1.9, 1.2, 12, 7, col=hx('#c8392a'), wall=ST)
+        gable_j(i+.75, j+.05, 1.2, .75, 12, 6, col=hx('#c8392a'), wall=ST)
+        # red banner on facade + water buckets
+        bp = P(i+1.55, j+1.9, 12); ln(bp, (bp[0], bp[1]-8), hx('#3a2418'))
+        bx, by = R(bp); d.rectangle([bx+1, by-8, bx+4, by-4], fill=hx('#c0392b')); d.point((bx+2, by-7), fill=hx('#e0a632'))
+        for a in (.4, .7):
+            p = R(P(i+1.97, j+a)); d.rectangle([p[0]-1, p[1]-4, p[0]+2, p[1]], fill=hx('#3b7fc4'), outline=hx('#22507e'))
+    return draw
+
+def trading_post(i, j):
+    shadow_box(i+.1, j+.1, 1.8, 1.8, 18)
+    def draw():
+        wall_box(i+.1, j+.1, 1.5, 1.8, 0, 4, 'stone', band=False)
+        wall_box(i+.1, j+.1, 1.5, 1.8, 4, 14, 'plaster', band=False)
+        on_L(i+.5, i+1.1, j+1.9, 0, 10, hx('#6b4528'))
+        ln(P(i+.8, j+1.9, 0), P(i+.8, j+1.9, 10), hx('#3a2418'))
+        for k in (.4, 1.0, 1.5): on_R(j+.1+k, j+.1+k+.12, i+1.6, 8, 10, hx('#2b1f22'))
+        gable_j(i+.05, j+.05, 1.6, 1.9, 14, 9)
+        # purple awning over door
+        poly([P(i+.4, j+1.9, 11), P(i+1.2, j+1.9, 11), P(i+1.2, j+2.15, 8), P(i+.4, j+2.15, 8)], hx('#7b4fc4'), hx('#4a2c80'))
+        for s in range(1, 4): ln(P(i+.4+s*.2, j+1.9, 11), P(i+.4+s*.2, j+2.15, 8), hx('#9b74de'))
+        # amphora stack + crates on the right
+        for q, (a, b) in enumerate([(i+1.75, j+.4), (i+1.85, j+.6), (i+1.75, j+.8), (i+1.8, j+.5)]):
+            p = R(P(a, b, 4 if q == 3 else 0)); d.ellipse([p[0]-2, p[1]-6, p[0]+2, p[1]], fill=hx('#c8673a'), outline=hx('#7a3b20'))
+        wall_box(i+1.68, j+1.2, .3, .3, 0, 5, 'wood', top='#b8874f')
+        wall_box(i+1.68, j+1.5, .3, .3, 0, 5, 'wood', top='#b8874f')
+        # tall purple pennant
+        b0 = P(i+.2, j+1.95); ln(b0, (b0[0], b0[1]-34), hx('#4a3020'))
+        tx, ty = R((b0[0], b0[1]-34)); d.polygon([(tx+1, ty), (tx+10, ty+2), (tx+1, ty+5)], fill=hx('#8a5ad8'), outline=hx('#4a2c80'))
+    return draw
+
+
+# ---------------------------------------------------------------- extra pieces for the game
+def prefecture1(i, j):
+    """One-tile prefecture: stone base with a red band, brick tower, red roof, flag."""
+    shadow_box(i+.12, j+.12, .76, .76, 36)
+    def draw():
+        wall_box(i+.12, j+.12, .76, .76, 0, 11, 'stone', band=False)
+        L, Rt = faces(i+.12, j+.12, .76, .76, 4, 8)
+        poly(L, hx('#c8352a'), hx('#7e1f18')); poly(Rt, hx('#a32b22'), hx('#6a1a14'))
+        on_L(i+.36, i+.62, j+.88, 0, 8, hx('#2b1f22'), arch=True)
+        wall_box(i+.24, j+.24, .52, .52, 11, 27, 'brick')
+        on_L(i+.4, i+.58, j+.76, 20, 24, hx('#2b1f22'))
+        pyramid(i+.19, j+.19, .62, 27, 8, col=hx('#c8392a'))
+        t = R(P(i+.5, j+.5, 35)); d.line([t, (t[0], t[1]-7)], fill=hx('#3a2418'))
+        d.rectangle([t[0]+1, t[1]-7, t[0]+4, t[1]-4], fill=hx('#c0392b'))
+        p = R(P(i+.95, j+.45)); d.rectangle([p[0]-1, p[1]-4, p[0]+2, p[1]], fill=hx('#3b7fc4'), outline=hx('#22507e'))
+    return draw
+
+def plot(i, j):
+    """Empty house plot waiting for settlers: bare earth and a small sign."""
+    def draw():
+        poly([P(i+.2, j+.2), P(i+.8, j+.2), P(i+.8, j+.8), P(i+.2, j+.8)], hx('#a98a5e'), hx('#7a6040'))
+        noise_face(P(i+.2, j+.8), P(i+.8, j+.8), P(i+.8, j+.2), P(i+.2, j+.2), hx('#8f7350'), .15)
+        x, y = R(P(i+.5, j+.5))
+        d.line([(x, y), (x, y-9)], fill=hx('#5a3a22'))
+        d.rectangle([x-4, y-12, x+4, y-8], fill=hx('#d9c08a'), outline=hx('#6b4a2e'))
+    return draw
+
+def rubble(i, j, n=1):
+    """What is left after a fire."""
+    def draw():
+        poly([P(i+.05, j+.05), P(i+n-.05, j+.05), P(i+n-.05, j+n-.05), P(i+.05, j+n-.05)], hx('#3e3530'), hx('#231c18'))
+        for _ in range(int(40*n*n)):
+            a, b = i+random.uniform(.1, n-.1), j+random.uniform(.1, n-.1)
+            x, y = R(P(a, b))
+            c = random.choice((hx('#8a8070'), hx('#6b6258'), hx('#a49a88'), hx('#2a2220')))
+            d.rectangle([x-1, y-random.randint(1, 3), x+random.randint(0, 2), y], fill=c)
+        for _ in range(int(3*n)):
+            a, b = i+random.uniform(.2, n-.2), j+random.uniform(.2, n-.2)
+            p, q = R(P(a, b, 2)), R(P(a+.3, b-.1, 5))
+            d.line([p, q], fill=hx('#1a1210'), width=2)
+    return draw
+
+def with_fire(maker, n):
+    def mk(i, j):
+        inner = maker(i, j)
+        def draw():
+            before = img.copy(); inner(); burn(before, (i, j, n), 3 if n == 1 else None)
+        return draw
+    return mk
+
+def tp_cart(i, j):
+    a = trading_post(i, j); b = cart(i+2.35, j+.75, True)
+    return lambda: (a(), b())
+
+# ---------------------------------------------------------------- ground tiles
+def diamond(fill, noise=()):
+    def draw():
+        q = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)]
+        q = [(q[0][0], q[0][1]-1), (q[1][0]+1, q[1][1]), (q[2][0], q[2][1]+1), (q[3][0]-1, q[3][1])]  # 1px overlap
+        poly(q, hx(fill))
+        for col, amt in noise: noise_face(q[3], q[2], q[1], q[0], hx(col), amt)
+    return draw
+
+def main_road():
+    def draw():
+        diamond('#bdb4a0', (('#cfc7b4', .05),))()
+        for t in (1/3, 2/3):
+            ln(P(t, 0), P(t, 1), hx('#a39a86')); ln(P(0, t), P(1, t), hx('#a39a86'))
+        ln(P(0, 0), P(1, 0), hx('#8a8270')); ln(P(0, 1), P(1, 1), hx('#8a8270'))
+    return draw
+
+def bridge():
+    def draw():
+        diamond('#4a8fc4', (('#6fb0dd', .05),))()
+        poly([P(0, .08), P(1, .08), P(1, .92), P(0, .92)], hx('#9a6a3e'), hx('#4a2e1c'))
+        for k in range(1, 8): ln(P(k/8, .08), P(k/8, .92), hx('#7c5230'))
+        ln(P(0, .08, 3), P(1, .08, 3), hx('#5a3a22')); ln(P(0, .92, 3), P(1, .92, 3), hx('#5a3a22'))
+    return draw
+
+def water():
+    def draw():
+        diamond('#4a8fc4', (('#3a78ab', .08), ('#7cbbe3', .04)))()
+    return draw
+
+def tree(kind):
+    def draw_maker(i, j):
+        return {'olive': olive, 'pine': pine, 'cypress': cypress}[kind](i+.5, j+.5)
+    return draw_maker
+
+# ---------------------------------------------------------------- rendering
+def render(maker, w=1, seed=1, flat=False):
+    """Draw one sprite. Returns (PIL image at SCALE, anchor x, anchor y): the anchor is
+    where the top corner of the footprint, P(0, 0), sits in the image."""
+    global img, d, smask, sd, OX, OY
+    random.seed(seed)
+    Wd, Ht = 32*w + 96, 22*w + 130
+    OX, OY = Wd//2, 100
+    img = Image.new('RGBA', (Wd, Ht), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    smask = Image.new('L', (Wd, Ht), 0); sd = ImageDraw.Draw(smask)
+    fn = maker(0, 0) if not flat else maker()
+    shade = Image.new('RGBA', (Wd, Ht), (40, 34, 52, 92))
+    img = Image.composite(shade, img, smask); d = ImageDraw.Draw(img)
+    fn()
+    bb = img.getbbox()
+    img = img.crop(bb)
+    ax, ay = OX - bb[0], OY - bb[1]
+    return img.resize((img.width*SCALE, img.height*SCALE), Image.NEAREST), ax*SCALE, ay*SCALE
+
+SPRITES = {}
+def add(name, maker, w=1, seed=1, flat=False):
+    im, ax, ay = render(maker, w, seed, flat)
+    buf = io.BytesIO(); im.save(buf, 'PNG', optimize=True)
+    SPRITES[name] = {'src': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(), 'ax': ax, 'ay': ay}
+
+# ground
+for k in range(3): add('grass%d' % k, lambda: diamond('#93a65a', (('#86994f', .14), ('#a3b56a', .06))), flat=True, seed=10+k)
+for k in range(2): add('fertile%d' % k, lambda: diamond('#7c8a43', (('#6a5a34', .14), ('#8f7a4a', .05))), flat=True, seed=20+k)
+for k in range(2): add('road%d' % k, lambda: diamond('#c9a874', (('#b39260', .12),)), flat=True, seed=30+k)
+add('main', main_road, flat=True)
+add('bridge', bridge, flat=True)
+for k in range(2): add('water%d' % k, water, flat=True, seed=40+k)
+for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): add('tree%d' % k, tree(kind), seed=50+k)
+
+# buildings
+add('plot', plot)
+add('tent', tent); add('hovel', hovel); add('house', house)
+add('farm', farm, 3); add('market', market, 2); add('well', well)
+add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
+for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
+FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
+        'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2)}
+for name, (mk, n) in FIRE.items():
+    for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
+
+# walkers
+add('prefect', lambda i, j: person(i+.5, j+.5, '#c0392b', 'helmet'))
+add('settler', lambda i, j: person(i+.5, j+.5, '#8a6a4a', 'bundle'))
+add('cart', lambda i, j: cart(i+.5, j+.5))
+add('caravan', lambda i, j: cart(i+.5, j+.5, True))
+
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
+os.makedirs(os.path.dirname(out), exist_ok=True)
+with open(out, 'w') as f:
+    f.write('// Made by tools/make_sprites.py - do not edit by hand.\n')
+    f.write('// Each sprite: src (PNG image), ax/ay = where the top corner of its footprint sits.\n')
+    f.write('window.SPRITE_TILE = { w: %d, h: %d };\n' % (2*TW2*SCALE, 2*TH2*SCALE))
+    f.write('window.SPRITES = ' + json.dumps(SPRITES, indent=0) + ';\n')
+print('wrote', len(SPRITES), 'sprites,', os.path.getsize(out)//1024, 'KB')

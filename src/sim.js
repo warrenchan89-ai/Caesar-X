@@ -211,9 +211,16 @@
       return out.filter(([x, y]) => this.inside(x, y));
     }
 
-    // Connected road tiles next to the building: where its walkers start and end.
+    // Connected road tiles a building can use: where its walkers start and end.
+    // Houses can use a road up to houseRoadReach tiles away (like Caesar 3);
+    // other buildings need the road right beside them.
     accessTiles(b) {
-      return this.sideTiles(b).filter(([x, y]) => this.isRoad(x, y) && this.connected[this.idx(x, y)]);
+      if (b.type !== 'house') return this.sideTiles(b).filter(([x, y]) => this.isRoad(x, y) && this.connected[this.idx(x, y)]);
+      const r = this.cfg.houseRoadReach, out = [];
+      for (let y = b.y - r; y < b.y + b.h + r; y++) for (let x = b.x - r; x < b.x + b.w + r; x++) {
+        if (this.inside(x, y) && this.isRoad(x, y) && this.connected[this.idx(x, y)]) out.push([x, y]);
+      }
+      return out;
     }
 
     // Which roads join up with the main road, and which buildings touch them.
@@ -371,7 +378,7 @@
         const partners = new Set([...this.buildings.values()].filter(b => b.type === 'tradepost' && b.owner !== player).map(b => b.id));
         return { roads: new Map(), buildings, links: partners };
       }
-      const range = d.walker ? d.walkerRange : type === 'farm' ? d.cartRange : 0;
+      const range = d.walker ? d.walkerRange : type === 'farm' ? d.cartRange : type === 'market' ? d.serveRange : 0;
       if (!range) return null;
       const starts = this.sideTiles(fake).filter(([tx, ty]) => this.isRoad(tx, ty) && this.connected[this.idx(tx, ty)]);
       const roads = this.roadDistances(starts, range);
@@ -380,9 +387,14 @@
         const r = this.marketsInRange(fakeOwned, player, d.cartRange);
         return { roads: new Map(), linkRoads: r.roads, buildings: new Set(), links: new Set(r.markets.keys()) };
       }
-      const filter = d.walker === 'trader' ? (b => b.type === 'house') : (b => b.type !== 'rubble');
-      const buildings = this.buildingsNearRoads(roads.keys(), player, filter);
-      if (type !== 'market') return { roads, buildings };
+      if (type !== 'market') {
+        return { roads, buildings: this.buildingsNearRoads(roads.keys(), player, b => b.type !== 'rubble') };
+      }
+      // Houses that could walk to this market along the roads.
+      const buildings = new Set();
+      for (const h of this.buildings.values()) {
+        if (h.type === 'house' && h.owner === player && this.accessTiles(h).some(([tx, ty]) => roads.has(this.idx(tx, ty)))) buildings.add(h.id);
+      }
       // A market also links to other markets and farms within cart range.
       const r = this.marketsInRange(fakeOwned, player, d.linkRange);
       const links = new Set(r.markets.keys());
@@ -419,7 +431,7 @@
         visited: new Set([this.idx(x, y)]), dist: 0, returning: false, path: null,
       }, extra || {});
       this.walkers.set(wk.id, wk);
-      if (home && (kind === 'prefect' || kind === 'trader')) home.walkerId = wk.id;
+      if (home && kind === 'prefect') home.walkerId = wk.id;
       this.serviceAround(wk);
       return wk;
     }
@@ -510,24 +522,17 @@
       }
     }
 
-    // Prefects and market traders serve buildings near the road they walk.
+    // Prefects serve buildings near the road they walk.
     serviceAround(wk) {
-      if (wk.kind !== 'prefect' && wk.kind !== 'trader') return;
+      if (wk.kind !== 'prefect') return;
       const range = this.cfg.walkerServiceRange;
-      const market = wk.kind === 'trader' ? this.buildings.get(wk.home) : null;
       const seen = new Set();
       for (let dy = -range; dy <= range; dy++) for (let dx = -range; dx <= range; dx++) {
         const b = this.buildingAt(wk.x + dx, wk.y + dy);
         if (!b || seen.has(b.id) || b.owner !== wk.owner) continue;
         seen.add(b.id);
-        if (wk.kind === 'prefect') {
-          b.risk = 0;
-          if (b.burning) { b.burning = 0; this.burnDown(b, 'A prefect put out a fire'); }
-        } else if (b.type === 'house' && market && b.pop > 0) {
-          const want = b.pop * this.cfg.foodPerPersonPerMonth * this.cfg.houseFoodMonths - b.food;
-          const give = Math.max(0, Math.min(want, market.stock));
-          market.stock -= give; b.food += give;
-        }
+        b.risk = 0;
+        if (b.burning) { b.burning = 0; this.burnDown(b, 'A prefect put out a fire'); }
       }
     }
 
@@ -645,12 +650,32 @@
           if (best.path.length === 0) this.arrive(cart, mk);
         }
 
-        // 3. Families eat the food the market trader left them.
-        let fedPeople = 0;
+        // 3. Each family walks to its nearest working market by road (within
+        //    serveRange). When a market runs short, the closest houses eat first.
+        const serveRange = md.serveRange;
+        const working = markets.filter(mk => mk.staff > 0);
+        const reach = working.map(mk => ({ mk, dist: this.roadDistances(this.accessTiles(mk), serveRange) }));
+        const queues = new Map(working.map(mk => [mk.id, []]));
         for (const b of houses) {
-          const need = b.pop * cfg.foodPerPersonPerMonth;
-          b.fed = b.pop > 0 && b.food >= need;
-          if (b.fed) { b.food -= need; fedPeople += b.pop; }
+          b.fed = false; b.marketDist = null;
+          if (!b.road) continue;
+          let best = null;
+          for (const r of reach) {
+            for (const [x, y] of this.accessTiles(b)) {
+              const d = r.dist.get(this.idx(x, y));
+              if (d !== undefined && (!best || d < best.d)) best = { mk: r.mk, d };
+            }
+          }
+          if (!best) continue;
+          b.marketDist = best.d;
+          queues.get(best.mk.id).push(b);
+        }
+        let fedPeople = 0;
+        for (const mk of working) {
+          for (const b of queues.get(mk.id).sort((a, c) => a.marketDist - c.marketDist)) {
+            const need = b.pop * cfg.foodPerPersonPerMonth;
+            if (b.pop > 0 && mk.stock >= need) { mk.stock -= need; b.fed = true; fedPeople += b.pop; }
+          }
         }
         p.fedShare = pop > 0 ? fedPeople / pop : 0;
 

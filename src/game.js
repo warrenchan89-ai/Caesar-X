@@ -2,24 +2,44 @@
 //  CAESAR X - SCREEN, DRAWING AND CONTROLS
 // ---------------------------------------------------------------------
 //  Uses Phaser (a free game library) to draw the map and read the
-//  keyboard. All game rules live in sim.js; all numbers in config.js.
+//  keyboard. All game rules live in sim.js; all numbers in config.js;
+//  all pictures in assets/sprites.js (made by tools/make_sprites.py).
+//
+//  The map is drawn in a steep isometric view: each square tile shows
+//  as a diamond. Map x runs down-right on screen, map y runs down-left.
 // =====================================================================
 
 (function () {
   const CFG = window.CONFIG;
-  const T = CFG.map.tileSize;
-  const MAP_W = CFG.map.width * T;
-  const MAP_H = CFG.map.height * T;
+  const SPR = window.SPRITES;
+  const TW = window.SPRITE_TILE.w;   // diamond width in pixels
+  const TH = window.SPRITE_TILE.h;   // diamond height in pixels
+  const MW = CFG.map.width, MH = CFG.map.height;
+
+  const WIDTH = 1280;
   const TOP = 120;          // height of the top info bar
   const BOTTOM = 30;        // height of the bottom controls bar
-  const WIDTH = MAP_W;
-  const HEIGHT = TOP + MAP_H + BOTTOM;
+  const VIEW_H = 720;       // height of the map view
+  const HEIGHT = TOP + VIEW_H + BOTTOM;
+
+  // World (map) size in pixels, with room above for tall buildings.
+  const PAD = 160;
+  const OX = MH * TW / 2 + PAD;
+  const OY = PAD;
+  const WORLD_W = (MW + MH) * TW / 2 + PAD * 2;
+  const WORLD_H = (MW + MH) * TH / 2 + PAD * 2;
+
+  // Screen position of a map point (x, y), where (x, y) is a tile's top corner.
+  const iso = (x, y) => ({ x: OX + (x - y) * TW / 2, y: OY + (x + y) * TH / 2 });
+  const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
   const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear', 'tradepost'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade' };
+  const HOUSE_ART = ['tent', 'hovel', 'house'];
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
+  // On the diamond map: up = up-right, left = up-left, down = down-left, right = down-right.
   const CONTROLS = [
     {
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
@@ -38,42 +58,39 @@
   const color = hex => Phaser.Display.Color.HexStringToColor(hex).color;
   const PCOL = CFG.players.map(p => color(p.color));
   const PHEX = CFG.players.map(p => p.color);
+  const COLORS = { bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e', reach: 0xfff3a0 };
 
-  const COLORS = {
-    grass: [0x7da653, 0x79a24f, 0x82aa58, 0x7ba351],
-    fertile: [0x9c8a3e, 0x988639, 0xa08f44], fertileDot: 0x6f6a2a,
-    water: 0x3f7fb3, waterEdge: 0x5c98c6,
-    tree: 0x2f6b2f, treeDark: 0x24552a, trunk: 0x5a4127,
-    road: 0xcbb48c, roadEdge: 0xa8916b, roadCut: 0xc9a0a0,
-    main: 0xa9a299, mainEdge: 0x7c766d, bridge: 0x8a6a45,
-    tent: 0xe6d2a0, tentDark: 0xb89c62,
-    hutWall: 0xb07d4f, hutRoof: 0x7a5032,
-    villaWall: 0xf3ead8, villaRoof: 0xc0532f,
-    field: 0xd9c25a, fieldLine: 0xb69d3a, fieldIdle: 0xa9a27a,
-    stone: 0x9a968e, stoneDark: 0x6d6a64,
-    reach: 0xfff3a0,
-    bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e',
-  };
-  const WALKER_COL = { prefect: 0x2b4fd6, trader: 0xf2c14e, cart: 0x7a5032, migrant: 0xf4ecdc, caravan: 0x9b6a3c };
+  // A little hash so tile pictures vary but never flicker.
+  const pick = (x, y, n) => ((x * 73856093) ^ (y * 19349663)) >>> 0 % n;
+  const vary = (x, y, n) => (((x * 7 + y * 13) ^ (x * y)) >>> 0) % n;
 
   class MainScene extends Phaser.Scene {
     constructor() { super('main'); }
+
+    preload() {
+      // Pictures are built into the page (no files to fetch), so this works offline too.
+      this.load.imageLoadType = 'HTMLImageElement';
+      for (const [key, s] of Object.entries(SPR)) this.load.image(key, s.src);
+    }
 
     create() {
       this.mode = 'title'; // 'title' | 'play' | 'help' | 'end'
       this.speed = 1;
       this.paused = false;
+      this.autoCam = true;
       this.held = new Set();
-      this.newGame();
+      this.fireFrame = 0;
 
-      this.terrainG = this.add.graphics();
-      this.buildG = this.add.graphics();
-      this.reachG = this.add.graphics();
-      this.fxG = this.add.graphics();
-      this.walkerG = this.add.graphics();
-      this.cursorG = this.add.graphics();
-      this.leavers = this.add.layer();
-      this.drawTerrain();
+      // Two cameras: one for the map (zooms and moves), one for the info bars (fixed).
+      this.world = this.add.layer();
+      this.ui = this.add.layer();
+      this.cameras.main.setViewport(0, TOP, WIDTH, VIEW_H).setBackgroundColor('#20262a');
+      this.uiCam = this.cameras.add(0, 0, WIDTH, HEIGHT);
+      this.cameras.main.ignore(this.ui);
+      this.uiCam.ignore(this.world);
+      this.fitZoom = Math.min(WIDTH / WORLD_W, VIEW_H / WORLD_H);
+
+      this.newGame();
       this.makeHud();
       this.makeOverlay();
 
@@ -82,18 +99,37 @@
       // Stop the browser scrolling the page with the arrow keys and space.
       this.input.keyboard.addCapture('UP,DOWN,LEFT,RIGHT,SPACE,ENTER');
       this.game.events.on('blur', () => this.held.clear());
+      this.time.addEvent({ delay: 220, loop: true, callback: () => { this.fireFrame ^= 1; this.refreshFireFrames(); } });
 
       this.showOverlay('title');
-      this.redrawBuildings();
+      this.cameras.main.setZoom(this.fitZoom).centerOn(WORLD_W / 2, WORLD_H / 2);
     }
 
+    w(obj) { this.world.add(obj); return obj; }
+
     newGame() {
+      if (this.world) this.world.removeAll(true);
       this.sim = new Sim(CFG);
+      window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
       this.reachCache = [null, null];
       this.linkCache = [null, null];
       this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
-      if (this.leavers) this.leavers.removeAll(true);
+      this.sprites = new Map();     // building id -> image
+      this.walkerSprites = new Map(); // walker id -> image
+      this.roadImages = [];
+      this.roadVersionDrawn = -1;
+
+      this.drawTerrain();
+      this.ownerG = this.w(this.add.graphics()).setDepth(3);
+      this.reachG = this.w(this.add.graphics()).setDepth(4);
+      this.markG = this.w(this.add.graphics()).setDepth(900000);
+      this.topG = this.w(this.add.graphics()).setDepth(900001);
+      this.ghosts = [0, 1].map(() => this.w(this.add.image(0, 0, 'tent')).setAlpha(0.6).setVisible(false).setDepth(800000));
+      this.cursorTags = [0, 1].map(i => this.w(this.add.text(0, 0, 'P' + (i + 1), {
+        fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: PHEX[i],
+      }).setOrigin(0.5, 1).setPadding(5, 2, 5, 2).setDepth(900002)));
+      this.redrawBuildings();
     }
 
     // ------------------------------------------------------------ input
@@ -111,13 +147,14 @@
         return;
       }
       if (this.mode === 'end') {
-        if (code === 'KeyR') { this.newGame(); this.drawTerrain(); this.startPlay(); }
+        if (code === 'KeyR') { this.newGame(); this.startPlay(); }
         return;
       }
 
       if (code === 'KeyH') { this.showOverlay('help'); return; }
       if (code === 'KeyP') { this.paused = !this.paused; return; }
       if (code === 'KeyF') { this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 4 : 1; return; }
+      if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
 
       CONTROLS.forEach((c, i) => {
         const cur = this.cursors[i];
@@ -158,8 +195,8 @@
 
     moveCursor(i, dx, dy) {
       const cur = this.cursors[i];
-      cur.x = Phaser.Math.Clamp(cur.x + dx, 0, CFG.map.width - 1);
-      cur.y = Phaser.Math.Clamp(cur.y + dy, 0, CFG.map.height - 1);
+      cur.x = Phaser.Math.Clamp(cur.x + dx, 0, MW - 1);
+      cur.y = Phaser.Math.Clamp(cur.y + dy, 0, MH - 1);
       // Holding the build key while moving builds a line (great for roads).
       if (this.isHeld(CONTROLS[i].build)) this.useTool(i, false);
     }
@@ -195,7 +232,8 @@
 
     // ------------------------------------------------------------ loop
     update(time, delta) {
-      if (this.mode !== 'play') { this.drawCursors(); this.drawWalkers(); return; }
+      this.updateCamera(delta);
+      if (this.mode !== 'play') { this.drawWalkers(); return; }
       this.handleHeldKeys(time);
       if (!this.paused) {
         const dt = Math.min(0.25, delta / 1000) * this.speed;
@@ -206,195 +244,185 @@
         if (monthEnded || before !== this.sim.buildings.size) this.redrawBuildings();
         if (this.sim.state !== 'playing') this.showOverlay('end');
       }
-      this.drawFx(time);
       this.drawWalkers();
       this.drawCursors();
       this.updateHud();
     }
 
+    // One shared camera. Auto: glide and zoom to keep both cursors in view.
+    // Off (C key): show the whole map.
+    updateCamera(delta) {
+      const cam = this.cameras.main;
+      let zoom = this.fitZoom, cx = WORLD_W / 2, cy = WORLD_H / 2;
+      if (this.autoCam && this.mode === 'play') {
+        const a = isoC(this.cursors[0].x, this.cursors[0].y), b = isoC(this.cursors[1].x, this.cursors[1].y);
+        const m = CFG.camera.margin;
+        const bw = Math.abs(a.x - b.x) + m * 2, bh = Math.abs(a.y - b.y) + m * 2;
+        zoom = Phaser.Math.Clamp(Math.min(WIDTH / bw, VIEW_H / bh), Math.max(this.fitZoom, CFG.camera.minZoom), CFG.camera.maxZoom);
+        cx = (a.x + b.x) / 2; cy = (a.y + b.y) / 2 - 30;
+        // Don't wander off the edge of the world.
+        const hw = WIDTH / zoom / 2, hh = VIEW_H / zoom / 2;
+        cx = hw * 2 >= WORLD_W ? WORLD_W / 2 : Phaser.Math.Clamp(cx, hw, WORLD_W - hw);
+        cy = hh * 2 >= WORLD_H ? WORLD_H / 2 : Phaser.Math.Clamp(cy, hh, WORLD_H - hh);
+      }
+      const k = 1 - Math.pow(1 - CFG.camera.smoothing, delta / 16.7);
+      const z = cam.zoom + (zoom - cam.zoom) * k;
+      const mid = cam.midPoint;
+      cam.setZoom(z);
+      cam.centerOn(mid.x + (cx - mid.x) * k, mid.y + (cy - mid.y) * k);
+    }
+
     // People leaving (grey dots) and fire alerts.
     playEvents() {
       for (const ev of this.sim.events.splice(0)) {
-        const hx = ev.x * T + T / 2, hy = TOP + ev.y * T + T / 2;
-        if (ev.kind === 'fire') { this.floatAt(hx, hy - 12, ev.text, '#ff9a3c'); continue; }
-        if (ev.kind !== 'leave' || this.leavers.length > 60) continue;
-        const edges = [[0, hy], [MAP_W, hy], [hx, TOP], [hx, TOP + MAP_H]];
-        const e = edges.sort((a, b) => Phaser.Math.Distance.Between(a[0], a[1], hx, hy) - Phaser.Math.Distance.Between(b[0], b[1], hx, hy))[0];
-        const dot = this.add.circle(hx, hy, 3, 0x555555).setStrokeStyle(1, 0xffffff, 0.6);
-        this.leavers.add(dot);
-        const dist = Phaser.Math.Distance.Between(e[0], e[1], hx, hy);
-        this.tweens.add({ targets: dot, x: e[0], y: e[1], duration: Math.min(4000, 400 + dist * 6) / this.speed, onComplete: () => dot.destroy() });
+        const c = isoC(ev.x, ev.y);
+        if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
+        if (ev.kind !== 'leave' || this.leavers > 40) continue;
+        const edge = ev.x < MW / 2 ? iso(-2, ev.y + 0.5) : iso(MW + 2, ev.y + 0.5);
+        const dot = this.w(this.add.image(c.x, c.y, 'settler')).setOrigin(SPR.settler.ax / 16 / 2, 0.9).setTint(0x888888).setDepth(700000);
+        this.leavers = (this.leavers || 0) + 1;
+        this.tweens.add({
+          targets: dot, x: edge.x, y: edge.y, alpha: 0.2, duration: 3500 / this.speed,
+          onComplete: () => { dot.destroy(); this.leavers--; },
+        });
       }
     }
 
     // ------------------------------------------------------------ drawing
+    place(img, key, x, y) {
+      const s = SPR[key];
+      const p = iso(x, y);
+      img.setTexture(key).setPosition(p.x, p.y).setOrigin(s.ax / img.width, s.ay / img.height);
+      return img;
+    }
+
+    // Grass, soil, water and the main road never change, so they are drawn once.
     drawTerrain() {
-      const g = this.terrainG;
-      g.clear();
+      const rt = this.w(this.add.renderTexture(0, 0, WORLD_W, WORLD_H).setOrigin(0).setDepth(0));
       const { WATER, TREE, FERTILE } = Sim.TERRAIN;
-      for (let y = 0; y < CFG.map.height; y++) for (let x = 0; x < CFG.map.width; x++) {
-        const px = x * T, py = TOP + y * T;
-        const t = this.sim.terrainAt(x, y);
-        const i = this.sim.idx(x, y);
-        g.fillStyle(COLORS.grass[(x * 7 + y * 13) % 4]);
-        g.fillRect(px, py, T, T);
-        if (t === WATER || this.sim.bridge[i]) {
-          g.fillStyle(COLORS.water); g.fillRect(px, py, T, T);
-          if ((x + y * 3) % 5 === 0) { g.fillStyle(COLORS.waterEdge); g.fillRect(px + 4, py + 8, 8, 2); }
-        } else if (t === FERTILE) {
-          g.fillStyle(COLORS.fertile[(x * 5 + y * 11) % 3]); g.fillRect(px, py, T, T);
-          g.fillStyle(COLORS.fertileDot);
-          g.fillRect(px + 4, py + 5, 2, 2); g.fillRect(px + 13, py + 9, 2, 2); g.fillRect(px + 7, py + 14, 2, 2);
-        } else if (t === TREE) {
-          g.fillStyle(COLORS.trunk); g.fillRect(px + T / 2 - 1, py + T * 0.6, 3, T * 0.35);
-          g.fillStyle(COLORS.treeDark); g.fillCircle(px + T / 2 + 1, py + T * 0.45 + 1, T * 0.38);
-          g.fillStyle(COLORS.tree); g.fillCircle(px + T / 2, py + T * 0.42, T * 0.36);
+      const sim = this.sim;
+      rt.beginDraw();
+      for (let s = 0; s < MW + MH; s++) {
+        for (let x = 0; x < MW; x++) {
+          const y = s - x;
+          if (y < 0 || y >= MH) continue;
+          const t = sim.terrainAt(x, y), i = sim.idx(x, y);
+          let key;
+          const b = sim.buildingAt(x, y);
+          if (b && b.main) key = sim.bridge[i] ? 'bridge' : 'main';
+          else if (t === WATER) key = 'water' + vary(x, y, 2);
+          else if (t === FERTILE) key = 'fertile' + vary(x, y, 2);
+          else key = 'grass' + vary(x, y, 3);
+          const p = iso(x, y), sp = SPR[key];
+          rt.batchDraw(key, p.x - sp.ax, p.y - sp.ay);
         }
       }
+      rt.endDraw();
+      // Trees stand up, so they are sorted with the buildings.
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        if (sim.terrainAt(x, y) !== TREE) continue;
+        const img = this.w(this.add.image(0, 0, 'tree0'));
+        this.place(img, 'tree' + vary(x, y, 4), x, y).setDepth(10 + (x + y) * 10 + 4);
+      }
+    }
+
+    artFor(b) {
+      let base;
+      if (b.type === 'house') base = b.pop === 0 && b.level === 0 ? 'plot' : HOUSE_ART[b.level];
+      else if (b.type === 'rubble') return 'rubble' + Math.min(3, b.w);
+      else base = b.type;
+      if (b.burning) return (base === 'plot' ? 'tent' : base) + '_fire' + this.fireFrame;
+      return base;
     }
 
     redrawBuildings() {
-      const g = this.buildG;
-      g.clear();
-      for (const b of this.sim.buildings.values()) {
-        const px = b.x * T, py = TOP + b.y * T, pw = b.w * T, ph = b.h * T;
-        if (b.type === 'road') { this.drawRoad(g, b, px, py); continue; }
-        const own = PCOL[b.owner];
-        if (b.type === 'rubble') {
-          g.fillStyle(0x4a443d); g.fillRect(px + 1, py + 1, pw - 2, ph - 2);
-          g.fillStyle(0x7a7065);
-          for (let k = 0; k < b.w * b.h * 3; k++) g.fillRect(px + ((k * 7) % (pw - 4)) + 1, py + ((k * 11) % (ph - 4)) + 1, 3, 3);
-          continue;
+      const sim = this.sim;
+      // Roads: redraw only when the road network changed.
+      if (this.roadVersionDrawn !== sim.roadVersion + ':' + sim.buildings.size) {
+        this.roadVersionDrawn = sim.roadVersion + ':' + sim.buildings.size;
+        this.roadImages.forEach(r => r.destroy());
+        this.roadImages = [];
+        for (const b of sim.buildings.values()) {
+          if (b.type !== 'road' || b.main) continue;
+          const img = this.w(this.add.image(0, 0, 'road0'));
+          this.place(img, 'road' + vary(b.x, b.y, 2), b.x, b.y).setDepth(2);
+          if (!b.road) img.setTint(0xff9090);
+          this.roadImages.push(img);
         }
-        if (b.type === 'house') this.drawHouse(g, b, px, py);
-        if (b.type === 'farm') {
-          g.fillStyle(b.staff > 0 ? COLORS.field : COLORS.fieldIdle); g.fillRect(px + 1, py + 1, pw - 2, ph - 2);
-          g.fillStyle(COLORS.fieldLine);
-          for (let r = 1; r < b.h * 3; r++) g.fillRect(px + 3, py + r * (ph / (b.h * 3)), pw - 6, 1.5);
-          g.fillStyle(0x8a5a35); g.fillRect(px + 3, py + 3, 10, 8); // farmhouse
-          g.fillStyle(0x5e3b22); g.fillTriangle(px + 2, py + 4, px + 8, py - 1, px + 14, py + 4);
-        }
-        if (b.type === 'market') {
-          g.fillStyle(0xe8dcc0); g.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-          for (let s = 0; s < 6; s++) {
-            g.fillStyle(s % 2 ? 0xffffff : own);
-            g.fillRect(px + 2 + s * ((pw - 4) / 6), py + 2, (pw - 4) / 6, ph * 0.38);
-          }
-          g.fillStyle(0xc49a3a); g.fillCircle(px + pw * 0.35, py + ph * 0.7, 4);
-          g.fillStyle(0x7fae4a); g.fillCircle(px + pw * 0.65, py + ph * 0.7, 4);
-          // Food in store: a little wheat bar along the bottom.
-          const full = Math.min(1, b.stock / (CFG.marketReserve * 1.5));
-          g.fillStyle(0x000000, 0.55); g.fillRect(px + 3, py + ph - 6, pw - 6, 4);
-          if (full > 0) { g.fillStyle(0xffd23f); g.fillRect(px + 3, py + ph - 6, (pw - 6) * full, 4); }
-        }
-        if (b.type === 'tradepost') {
-          g.fillStyle(0xd8c7a0); g.fillRect(px + 2, py + 6, pw - 4, ph - 8);
-          g.fillStyle(0x8a5a35); g.fillRect(px + 2, py + 2, pw - 4, 6);
-          g.fillStyle(0x9b6a3c); g.fillRect(px + 5, py + ph - 14, 9, 9); g.fillRect(px + 17, py + ph - 12, 8, 7);
-          g.lineStyle(1, 0x5e3b22); g.strokeRect(px + 5, py + ph - 14, 9, 9);
-          g.fillStyle(0x5e3b22); g.fillRect(px + pw - 9, py - 4, 2, 12);
-          g.fillStyle(own); g.fillTriangle(px + pw - 7, py - 4, px + pw - 1, py - 1, px + pw - 7, py + 2);
-        }
-        if (b.type === 'prefecture') {
-          g.fillStyle(0xd9d2c3); g.fillRect(px + 2, py + 6, T - 4, T - 8);
-          g.fillStyle(0x2b4fd6); g.fillTriangle(px + 1, py + 7, px + T / 2, py + 1, px + T - 1, py + 7);
-          g.fillStyle(0x2b4fd6); g.fillRect(px + T / 2 - 2, py + T - 7, 4, 5);
-        }
-        if (b.type === 'well') {
-          g.fillStyle(COLORS.stoneDark); g.fillCircle(px + T / 2, py + T / 2, T * 0.42);
-          g.fillStyle(COLORS.stone); g.fillCircle(px + T / 2, py + T / 2, T * 0.36);
-          g.fillStyle(COLORS.water); g.fillCircle(px + T / 2, py + T / 2, T * 0.2);
-        }
-        // Owner outline on everything except roads.
-        g.lineStyle(2, own, 0.9); g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-        // Red warning corner when the building is not joined to the main road (wells don't need one).
-        if (!b.road && b.type !== 'well') { g.fillStyle(0xe02020); g.fillTriangle(px + pw - 9, py + 1, px + pw - 1, py + 1, px + pw - 1, py + 9); }
-        // Orange dot = high fire risk.
-        if (b.risk > 60 && !b.burning) { g.fillStyle(0xff8c1a); g.fillCircle(px + pw - 4, py + ph - 4, 2.6); }
       }
+      // Buildings: one picture each, kept in step with the simulation.
+      const seen = new Set();
+      for (const b of sim.buildings.values()) {
+        if (b.type === 'road') continue;
+        seen.add(b.id);
+        let img = this.sprites.get(b.id);
+        if (!img) { img = this.w(this.add.image(0, 0, 'plot')); this.sprites.set(b.id, img); }
+        const key = this.artFor(b);
+        if (img.texture.key !== key || img.x === 0) this.place(img, key, b.x, b.y);
+        img.setDepth(10 + (b.x + b.w - 1 + b.y + b.h - 1) * 10 + 5);
+      }
+      for (const [id, img] of this.sprites) if (!seen.has(id)) { img.destroy(); this.sprites.delete(id); }
+      this.drawMarks();
     }
 
-    drawRoad(g, b, px, py) {
-      if (b.main) {
-        g.fillStyle(this.sim.bridge[this.sim.idx(b.x, b.y)] ? COLORS.bridge : COLORS.mainEdge); g.fillRect(px, py, T, T);
-        g.fillStyle(COLORS.main); g.fillRect(px, py + 2, T, T - 4);
-        g.fillStyle(COLORS.mainEdge); g.fillRect(px + (b.x % 2 ? 2 : 10), py + 6, 7, 1); g.fillRect(px + (b.x % 2 ? 10 : 2), py + 12, 7, 1);
-        return;
-      }
-      g.fillStyle(COLORS.roadEdge); g.fillRect(px, py, T, T);
-      g.fillStyle(b.road ? COLORS.road : COLORS.roadCut); g.fillRect(px + 1, py + 1, T - 2, T - 2);
-      g.fillStyle(PCOL[b.owner], 0.55); g.fillRect(px + T / 2 - 2, py + T / 2 - 2, 4, 4);
-    }
-
-    drawHouse(g, b, px, py) {
-      if (b.pop === 0 && b.level === 0) {
-        g.fillStyle(0xcdbb90, 0.7); g.fillRect(px + 4, py + 4, T - 8, T - 8); // empty plot
-      } else if (b.level === 0) {
-        g.fillStyle(COLORS.tentDark); g.fillTriangle(px + 2, py + T - 3, px + T / 2, py + 3, px + T - 2, py + T - 3);
-        g.fillStyle(COLORS.tent); g.fillTriangle(px + 4, py + T - 3, px + T / 2, py + 5, px + T - 4, py + T - 3);
-      } else if (b.level === 1) {
-        g.fillStyle(COLORS.hutWall); g.fillRect(px + 3, py + 7, T - 6, T - 9);
-        g.fillStyle(COLORS.hutRoof); g.fillRect(px + 2, py + 3, T - 4, 6);
-      } else {
-        g.fillStyle(COLORS.villaWall); g.fillRect(px + 2, py + 8, T - 4, T - 10);
-        g.fillStyle(COLORS.villaRoof); g.fillTriangle(px + 1, py + 9, px + T / 2, py + 1, px + T - 1, py + 9);
-        g.fillStyle(0x6b4a2e); g.fillRect(px + T / 2 - 2, py + T - 7, 4, 5);
-      }
-      // Little needs dots: blue = has water, yellow = has food.
-      if (b.water) { g.fillStyle(0x4fb3ff); g.fillCircle(px + 4, py + 4, 2.2); }
-      if (b.fed) { g.fillStyle(0xffd23f); g.fillCircle(px + 9, py + 4, 2.2); }
-    }
-
-    // Flickering flames on burning buildings.
-    drawFx(time) {
-      const g = this.fxG;
-      g.clear();
+    refreshFireFrames() {
+      if (!this.sim) return;
       for (const b of this.sim.buildings.values()) {
         if (!b.burning) continue;
-        const px = b.x * T, py = TOP + b.y * T;
-        g.fillStyle(0x000000, 0.35); g.fillRect(px, py, b.w * T, b.h * T);
-        for (let k = 0; k < b.w * b.h * 2; k++) {
-          const fx = px + 4 + ((k * 13) % (b.w * T - 8));
-          const fy = py + T - 4 + Math.floor(k / 2) % b.h * T;
-          const h = 8 + 5 * Math.sin(time / 90 + k * 1.7);
-          g.fillStyle(0xff5a1f); g.fillTriangle(fx - 4, fy, fx, fy - h, fx + 4, fy);
-          g.fillStyle(0xffd23f); g.fillTriangle(fx - 2, fy, fx, fy - h * 0.55, fx + 2, fy);
+        const img = this.sprites.get(b.id);
+        if (img) this.place(img, this.artFor(b), b.x, b.y);
+      }
+    }
+
+    diamondPts(x, y, w = 1, h = 1, inset = 0) {
+      return [iso(x + inset, y + inset), iso(x + w - inset, y + inset), iso(x + w - inset, y + h - inset), iso(x + inset, y + h - inset)];
+    }
+
+    // Owner outlines on the ground, plus little signs above buildings.
+    drawMarks() {
+      const g = this.ownerG, m = this.markG;
+      g.clear(); m.clear();
+      for (const b of this.sim.buildings.values()) {
+        if (b.type === 'road' || b.owner < 0) continue;
+        g.lineStyle(3, PCOL[b.owner], 0.75);
+        g.strokePoints(this.diamondPts(b.x, b.y, b.w, b.h, 0.04), true);
+        const c = isoC(b.x, b.y, b.w, b.h);
+        const top = c.y - 34 - 22 * Math.max(b.w, b.h);
+        if (b.type === 'house' && (b.water || b.fed)) {
+          if (b.water) { m.fillStyle(0x4fb3ff); m.fillCircle(c.x - 7, top, 5); m.lineStyle(1, 0x000000, 0.6); m.strokeCircle(c.x - 7, top, 5); }
+          if (b.fed) { m.fillStyle(0xffd23f); m.fillCircle(c.x + 7, top, 5); m.lineStyle(1, 0x000000, 0.6); m.strokeCircle(c.x + 7, top, 5); }
+        }
+        if (!b.road && b.type !== 'well' && b.type !== 'rubble') {
+          m.fillStyle(0xe02020); m.fillCircle(c.x, top - 14, 9);
+          m.fillStyle(0xffffff); m.fillRect(c.x - 1.5, top - 20, 3, 8); m.fillRect(c.x - 1.5, top - 10, 3, 3);
+        }
+        if (b.risk > 60 && !b.burning) {
+          m.fillStyle(0xff8c1a); m.fillTriangle(c.x + 14, top - 6, c.x + 19, top - 18, c.x + 24, top - 6);
+        }
+        if (b.type === 'market') {
+          const full = Math.min(1, b.stock / (CFG.marketReserve * 1.5));
+          m.fillStyle(0x000000, 0.6); m.fillRect(c.x - 30, top + 6, 60, 8);
+          if (full > 0) { m.fillStyle(0xffd23f); m.fillRect(c.x - 29, top + 7, 58 * full, 6); }
         }
       }
     }
 
     // Walkers glide between road tiles.
     drawWalkers() {
-      const g = this.walkerG;
-      g.clear();
       const t = Math.min(1, this.sim.stepClock / CFG.walkerStepSeconds);
-      for (const w of this.sim.walkers.values()) {
-        const x = (w.px + (w.x - w.px) * t) * T + T / 2;
-        const y = TOP + (w.py + (w.y - w.py) * t) * T + T / 2;
-        if (w.kind === 'cart') {
-          g.fillStyle(0x000000, 0.3); g.fillRect(x - 5, y - 3, 11, 8);
-          g.fillStyle(WALKER_COL.cart); g.fillRect(x - 6, y - 5, 11, 7);
-          g.fillStyle(COLORS.field); g.fillRect(x - 5, y - 7, 9, 3);
-          continue;
-        }
-        if (w.kind === 'caravan') {
-          g.fillStyle(0x000000, 0.3); g.fillEllipse(x + 1, y + 3, 16, 6);
-          g.fillStyle(WALKER_COL.caravan); g.fillEllipse(x, y, 14, 8); g.fillCircle(x + 7, y - 4, 3);
-          g.fillStyle(PCOL[0]); g.fillRect(x - 5, y - 6, 4, 4);
-          g.fillStyle(PCOL[1]); g.fillRect(x - 1, y - 6, 4, 4);
-          continue;
-        }
-        if (w.kind === 'migrant') {
-          for (let k = 0; k < Math.min(3, w.count); k++) {
-            g.fillStyle(0x000000, 0.35); g.fillCircle(x - 4 + k * 4, y + 1, 3);
-            g.fillStyle(WALKER_COL.migrant); g.fillCircle(x - 4 + k * 4, y - 1, 2.6);
-          }
-          continue;
-        }
-        g.fillStyle(0x000000, 0.35); g.fillCircle(x + 1, y + 2, 4.5);
-        g.fillStyle(PCOL[w.owner]); g.fillCircle(x, y, 4.5);
-        g.fillStyle(WALKER_COL[w.kind]); g.fillCircle(x, y - 1, 2.4);
+      const seen = new Set();
+      for (const wk of this.sim.walkers.values()) {
+        seen.add(wk.id);
+        const key = wk.kind === 'migrant' ? 'settler' : wk.kind;
+        let img = this.walkerSprites.get(wk.id);
+        if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
+        const x = wk.px + (wk.x - wk.px) * t, y = wk.py + (wk.y - wk.py) * t;
+        this.place(img, key, x, y);
+        const dx = (wk.x - wk.px) - (wk.y - wk.py);
+        if (dx !== 0) img.setFlipX(dx < 0);
+        img.setDepth(10 + (x + y) * 10 + 7);
       }
+      for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
     }
 
     // What the selected building would reach, following the roads.
@@ -408,100 +436,111 @@
       return reach;
     }
 
-    // The player's existing food links: farm -> market (green), market <-> market (gold).
-    // Gold-dotted roads = within cart range of one of your markets (a good spot for a new farm or market).
-    drawSupplyNetwork(g, i, showArea) {
+    fillTile(g, idx) {
+      g.fillPoints(this.diamondPts(idx % MW, Math.floor(idx / MW), 1, 1, 0.06), true);
+    }
+
+    drawCursors() {
+      const g = this.topG, rg = this.reachG;
+      g.clear(); rg.clear();
+      if (this.mode === 'title') return;
+      this.cursors.forEach((cur, i) => {
+        const f = this.footprint(i);
+        const col = PCOL[i];
+        const d = CFG.buildings[f.type];
+        const reach = this.reachFor(i, f);
+        // Ground-level preview: well square, gold-dotted supply roads, walker roads.
+        if (f.type === 'well') {
+          rg.fillStyle(col, 0.22);
+          rg.fillPoints(this.diamondPts(f.x - d.radius, f.y - d.radius, f.w + 2 * d.radius, f.h + 2 * d.radius), true);
+        }
+        if (reach && reach.linkRoads) {
+          rg.fillStyle(0xffffff, 0.18);
+          for (const idx of reach.linkRoads.keys()) this.fillTile(rg, idx);
+        }
+        if (['farm', 'market', 'tradepost'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, f.type !== 'tradepost');
+        if (reach) {
+          rg.fillStyle(col, 0.4);
+          for (const idx of reach.roads.keys()) this.fillTile(rg, idx);
+          for (const id of reach.buildings) {
+            const b = this.sim.buildings.get(id);
+            if (!b) continue;
+            g.fillStyle(COLORS.reach, 0.3); g.fillPoints(this.diamondPts(b.x, b.y, b.w, b.h), true);
+            g.lineStyle(3, COLORS.reach, 0.95); g.strokePoints(this.diamondPts(b.x, b.y, b.w, b.h), true);
+          }
+        }
+        if (reach && reach.links) {
+          const a = isoC(f.x, f.y, f.w, f.h);
+          for (const id of reach.links) {
+            const b = this.sim.buildings.get(id);
+            if (!b) continue;
+            const c = isoC(b.x, b.y, b.w, b.h);
+            g.lineStyle(5, b.type === 'farm' ? 0x9be07a : b.type === 'tradepost' ? 0xffffff : 0xffd23f, 0.95);
+            g.lineBetween(a.x, a.y, c.x, c.y);
+            g.lineStyle(3, 0xffffff, 0.9); g.strokeCircle(c.x, c.y, 12);
+          }
+        }
+        // The building itself, see-through: green if it fits, red if not.
+        const ghost = this.ghosts[i];
+        if (f.type === 'clear') {
+          ghost.setVisible(false);
+          const b = this.sim.buildingAt(cur.x, cur.y);
+          const c = isoC(cur.x, cur.y);
+          g.lineStyle(5, b && b.owner === i ? 0xff5050 : 0x777777, 1);
+          g.lineBetween(c.x - 14, c.y - 9, c.x + 14, c.y + 9); g.lineBetween(c.x + 14, c.y - 9, c.x - 14, c.y + 9);
+        } else {
+          const ok = this.sim.canPlace(i, f.type, f.x, f.y).ok;
+          const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road0' : f.type;
+          this.place(ghost, key, f.x, f.y).setVisible(true).setTint(ok ? 0xb0ffb0 : 0xff8080)
+            .setDepth(10 + (f.x + f.w - 1 + f.y + f.h - 1) * 10 + 8);
+          g.fillStyle(ok ? 0x7dff7d : 0xff4d4d, 0.25);
+          g.fillPoints(this.diamondPts(f.x, f.y, f.w, f.h), true);
+        }
+        // Player-coloured frame that gently pulses.
+        const pulse = 0.65 + 0.35 * Math.sin(this.time.now / 180 + i * 2);
+        g.lineStyle(5, col, pulse); g.strokePoints(this.diamondPts(f.x, f.y, f.w, f.h), true);
+        g.lineStyle(2, 0xffffff, pulse); g.strokePoints(this.diamondPts(f.x - 0.12, f.y - 0.12, f.w + 0.24, f.h + 0.24), true);
+        const top = iso(f.x, f.y);
+        this.cursorTags[i].setPosition(top.x, top.y - 70);
+      });
+    }
+
+    // The player's food links: farm -> market (green), market <-> market (gold),
+    // and gold dots on roads within cart range of their markets.
+    drawSupplyNetwork(ground, lines, i, showArea) {
       const key = this.sim.roadVersion + ',' + this.sim.buildings.size;
       if (!this.linkCache[i] || this.linkCache[i].key !== key) {
         this.linkCache[i] = { key, links: this.sim.supplyLinks(i), area: this.sim.supplyArea(i) };
       }
       if (showArea) {
-        g.fillStyle(0xffd23f, 0.85);
-        for (const idx of this.linkCache[i].area.keys()) g.fillCircle((idx % CFG.map.width) * T + T / 2, TOP + Math.floor(idx / CFG.map.width) * T + T / 2, 2.5);
+        ground.fillStyle(0xffd23f, 0.9);
+        for (const idx of this.linkCache[i].area.keys()) {
+          const c = isoC(idx % MW, Math.floor(idx / MW));
+          ground.fillEllipse(c.x, c.y, 10, 7);
+        }
       }
       for (const l of this.linkCache[i].links) {
         const a = this.sim.buildings.get(l.from), b = this.sim.buildings.get(l.to);
         if (!a || !b) continue;
-        g.lineStyle(2, l.kind === 'farm' ? 0x9be07a : 0xffd23f, 0.6);
-        g.lineBetween(a.x * T + a.w * T / 2, TOP + a.y * T + a.h * T / 2, b.x * T + b.w * T / 2, TOP + b.y * T + b.h * T / 2);
+        const p = isoC(a.x, a.y, a.w, a.h), q = isoC(b.x, b.y, b.w, b.h);
+        lines.lineStyle(4, l.kind === 'farm' ? 0x9be07a : 0xffd23f, 0.65);
+        lines.lineBetween(p.x, p.y, q.x, q.y);
       }
     }
 
-    drawCursors() {
-      const g = this.cursorG, rg = this.reachG;
-      g.clear(); rg.clear();
-      if (this.mode === 'title') return;
-      this.cursors.forEach((cur, i) => {
-        const f = this.footprint(i);
-        const px = f.x * T, py = TOP + f.y * T;
-        const col = PCOL[i];
-        const d = CFG.buildings[f.type];
-        // Reach preview: roads the walker could walk, and buildings it would serve.
-        const reach = this.reachFor(i, f);
-        if (f.type === 'well') {
-          const r = d.radius;
-          rg.fillStyle(col, 0.14);
-          rg.fillRect(px - r * T, py - r * T, (f.w + r * 2) * T, (f.h + r * 2) * T);
-        }
-        if (reach && reach.linkRoads) {
-          // Roads within cart range: how far apart farms and markets can be.
-          rg.fillStyle(0xffffff, 0.16);
-          for (const idx of reach.linkRoads.keys()) rg.fillRect((idx % CFG.map.width) * T, TOP + Math.floor(idx / CFG.map.width) * T, T, T);
-        }
-        if (['farm', 'market', 'tradepost'].includes(f.type)) this.drawSupplyNetwork(rg, i, f.type !== 'tradepost');
-        if (reach && reach.links) {
-          const cx = px + (f.w * T) / 2, cy = py + (f.h * T) / 2;
-          for (const id of reach.links) {
-            const b = this.sim.buildings.get(id);
-            if (!b) continue;
-            const bx = b.x * T + (b.w * T) / 2, by = TOP + b.y * T + (b.h * T) / 2;
-            rg.lineStyle(3, b.type === 'farm' ? 0x9be07a : b.type === 'tradepost' ? 0xffffff : 0xffd23f, 0.95);
-            rg.lineBetween(cx, cy, bx, by);
-            rg.lineStyle(2, 0xffffff, 0.9); rg.strokeCircle(bx, by, 7);
-          }
-        }
-        if (reach) {
-          rg.fillStyle(col, 0.33);
-          for (const idx of reach.roads.keys()) rg.fillRect((idx % CFG.map.width) * T, TOP + Math.floor(idx / CFG.map.width) * T, T, T);
-          for (const id of reach.buildings) {
-            const b = this.sim.buildings.get(id);
-            if (!b) continue;
-            rg.fillStyle(COLORS.reach, 0.45); rg.fillRect(b.x * T, TOP + b.y * T, b.w * T, b.h * T);
-            rg.lineStyle(2, COLORS.reach, 0.95); rg.strokeRect(b.x * T + 1, TOP + b.y * T + 1, b.w * T - 2, b.h * T - 2);
-          }
-        }
-        if (f.type === 'clear') {
-          const b = this.sim.buildingAt(cur.x, cur.y);
-          const ok = b && b.owner === i;
-          g.lineStyle(3, ok ? 0xff5050 : 0x777777, 1);
-          g.lineBetween(cur.x * T + 4, TOP + cur.y * T + 4, cur.x * T + T - 4, TOP + cur.y * T + T - 4);
-          g.lineBetween(cur.x * T + T - 4, TOP + cur.y * T + 4, cur.x * T + 4, TOP + cur.y * T + T - 4);
-        } else {
-          const ok = this.sim.canPlace(i, f.type, f.x, f.y).ok;
-          g.fillStyle(ok ? 0x7dff7d : 0xff4d4d, 0.35);
-          g.fillRect(px, py, f.w * T, f.h * T);
-        }
-        // Player-coloured frame that gently pulses.
-        const pulse = 0.65 + 0.35 * Math.sin(this.time.now / 180 + i * 2);
-        g.lineStyle(3, col, pulse);
-        g.strokeRect(px - 2, py - 2, f.w * T + 4, f.h * T + 4);
-        g.lineStyle(1, 0xffffff, pulse);
-        g.strokeRect(px - 4, py - 4, f.w * T + 8, f.h * T + 8);
-        this.cursorTags[i].setPosition(px + (f.w * T) / 2, py - 6);
-      });
-    }
+    // ------------------------------------------------------------ HUD (fixed on screen)
+    u(obj) { this.ui.add(obj); return obj; }
 
-    // ------------------------------------------------------------ HUD
     makeHud() {
-      const g = this.add.graphics();
+      const g = this.u(this.add.graphics());
       g.fillStyle(COLORS.bar); g.fillRect(0, 0, WIDTH, TOP);
-      g.fillRect(0, TOP + MAP_H, WIDTH, BOTTOM);
+      g.fillRect(0, TOP + VIEW_H, WIDTH, BOTTOM);
       g.lineStyle(2, COLORS.barLine); g.lineBetween(0, TOP - 1, WIDTH, TOP - 1);
-      g.lineBetween(0, TOP + MAP_H + 1, WIDTH, TOP + MAP_H + 1);
+      g.lineBetween(0, TOP + VIEW_H + 1, WIDTH, TOP + VIEW_H + 1);
       g.lineStyle(1, COLORS.barLine); g.lineBetween(460, 8, 460, TOP - 8); g.lineBetween(820, 8, 820, TOP - 8);
 
       const txt = (x, y, s, size, col, origin = 0) =>
-        this.add.text(x, y, s, { fontFamily: FONT, fontSize: size + 'px', color: col }).setOrigin(origin, 0);
+        this.u(this.add.text(x, y, s, { fontFamily: FONT, fontSize: size + 'px', color: col }).setOrigin(origin, 0));
 
       this.panels = [0, 1].map(i => {
         const x = i === 0 ? 14 : 834;
@@ -521,16 +560,12 @@
         pop: txt(640, 32, '', 19, COLORS.ink, 0.5).setFontStyle('bold'),
         status: txt(640, 92, '', 12, COLORS.dim, 0.5),
       };
-      this.progressG = this.add.graphics();
+      this.progressG = this.u(this.add.graphics());
 
-      txt(WIDTH / 2, TOP + MAP_H + 7,
-        'P1: WASD move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax      ' +
-        'P2: Arrows move · ,/. or Num1-8 tool · Enter/Num0 build · [ ] or Num-/+ tax      ' +
-        'H help · P pause · F speed', 12, COLORS.dim, 0.5);
-
-      this.cursorTags = [0, 1].map(i => this.add.text(0, 0, 'P' + (i + 1), {
-        fontFamily: FONT, fontSize: '12px', color: '#fff', backgroundColor: PHEX[i],
-      }).setOrigin(0.5, 1).setPadding(3, 1, 3, 1).setDepth(5));
+      txt(WIDTH / 2, TOP + VIEW_H + 7,
+        'P1: W↗ A↖ S↙ D↘ move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax     ' +
+        'P2: arrows move · ,/. or Num1-8 tool · Enter/Num0 build · [ ] tax     ' +
+        'H help · P pause · F speed · C camera', 12, COLORS.dim, 0.5);
     }
 
     updateHud() {
@@ -570,6 +605,7 @@
       const status = [];
       if (this.paused) status.push('PAUSED (P)');
       if (this.speed > 1) status.push('Speed x' + this.speed + ' (F)');
+      if (!this.autoCam) status.push('Camera: whole map (C)');
       const fires = [...sim.buildings.values()].filter(b => b.burning).length;
       if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
@@ -588,10 +624,10 @@
         if (t === Sim.TERRAIN.TREE) return 'Trees - cannot build here';
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : '';
         const hints = {
-          house: 'House: needs a road that joins the main road. Settlers walk in along it',
+          house: 'House: needs a road within 2 tiles that joins the main road',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
           farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market',
-          market: 'Market: feeds yellow houses. Gold-dotted roads = linked to your other markets',
+          market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
           clear: 'Clear: remove one of your own buildings or rubble',
@@ -610,10 +646,11 @@
         let need;
         if (!b.road) need = 'needs a road joined to the main road';
         else if (!b.water) need = 'needs water (well) to grow';
-        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a villa' : 'needs food (market trader) to grow';
+        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a house' : 'needs food (market by road) to grow';
         else need = 'top level!';
+        const mkt = b.marketDist != null ? ' (market ' + b.marketDist + ' tiles)' : b.road ? ' (no market in reach)' : '';
         return L.name + whose + ' ' + b.pop + '/' + L.capacity + ' · water ' + (b.water ? 'yes' : 'no') +
-          ' · food ' + (b.fed ? 'yes' : 'no') + ' · ' + need + fire;
+          ' · food ' + (b.fed ? 'yes' : 'no') + mkt + ' · ' + need + fire;
       }
       const d = CFG.buildings[b.type];
       let extra = '';
@@ -635,20 +672,21 @@
     }
 
     float(i, msg, col) {
-      const cur = this.cursors[i];
-      this.floatAt(cur.x * T + T / 2, TOP + cur.y * T - 14, msg, col);
+      const f = this.footprint(i);
+      const p = iso(f.x, f.y);
+      this.floatAt(p.x, p.y - 80, msg, col);
     }
 
     floatAt(x, y, msg, col) {
-      const t = this.add.text(x, y, msg, {
-        fontFamily: FONT, fontSize: '13px', color: col, stroke: '#000', strokeThickness: 3,
-      }).setOrigin(0.5, 1).setDepth(10);
-      this.tweens.add({ targets: t, y: t.y - 22, alpha: 0, duration: 1400, onComplete: () => t.destroy() });
+      const t = this.w(this.add.text(x, y, msg, {
+        fontFamily: FONT, fontSize: '24px', color: col, stroke: '#000', strokeThickness: 5,
+      }).setOrigin(0.5, 1).setDepth(900003));
+      this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 1400, onComplete: () => t.destroy() });
     }
 
     // ------------------------------------------------------------ overlays
     makeOverlay() {
-      this.overlay = this.add.container(0, 0).setDepth(20);
+      this.overlay = this.u(this.add.container(0, 0));
       const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x120f0c, 0.85).setOrigin(0);
       this.ovTitle = this.add.text(WIDTH / 2, 40, '', { fontFamily: 'Georgia, serif', fontSize: '56px', color: '#f2c14e' }).setOrigin(0.5, 0);
       this.ovSub = this.add.text(WIDTH / 2, 110, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
@@ -666,23 +704,22 @@
       const howTo =
         'GOAL      Grow both cities to ' + CFG.winPopulation + ' people in total. You win or lose together.\n' +
         '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
-        'ROADS     The grey main road crosses the map. Settlers walk in along it.\n' +
+        'ROADS     The stone main road crosses the map. Settlers walk in along it.\n' +
         '               Your roads must join it, or nothing on them works (pink road = not joined).\n\n' +
-        'GROW      Houses next to a road fill with settlers when mood is 50+.\n' +
-        '               Wells (water, square reach) turn tents into huts.\n' +
-        '               Farms (fertile brown soil only) send carts of food to a market by road.\n' +
-        '               Market traders walk the roads leaving food at houses: huts become villas.\n' +
-        '               Farms, markets and prefectures give jobs. No jobs = unhappy people.\n\n' +
-        'FIRE        Buildings slowly heat up (orange dot) and catch fire. Prefects walking past\n' +
+        'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+.\n' +
+        '               Wells (water, square reach) turn tents into hovels.\n' +
+        '               Farms (dark fertile soil only) send carts of food to a market by road.\n' +
+        '               Families fetch food from their nearest market by road: hovels become houses.\n' +
+        '               If a market runs short, the houses closest to it eat first.\n' +
+        '               Farms, markets, prefectures and trading posts give jobs. No jobs = unhappy people.\n\n' +
+        'FIRE        Buildings slowly heat up (orange flame sign) and catch fire. Prefects walking past\n' +
         '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
-        '               so a chain of markets carries food far from the farms (green lines).\n' +
-        '               When placing a farm or market, gold dots on roads show what is in reach.\n\n' +
+        '               so a chain of markets carries food far from the farms (green lines).\n\n' +
         'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
-        'PREVIEW  Shaded roads show where a walker can go; yellow buildings are the ones it would reach.\n\n' +
-        'PLAYER 1   WASD move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move · , . or Numpad 1-8 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
-        'BOTH         Hold build while moving to draw roads · H help · P pause · F speed';
+        'PLAYER 1   W↗ A↖ S↙ D↘ move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 1-8 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'BOTH         Hold build while moving to draw roads · H help · P pause · F speed · C camera follow on/off';
       if (kind === 'title') {
         this.ovTitle.setText('CAESAR X');
         this.ovSub.setText('Two governors. One map. Build Rome together.');
