@@ -1,13 +1,18 @@
 // =====================================================================
 //  CAESAR X - CITY SIMULATION (the rules of the game)
 // ---------------------------------------------------------------------
-//  This file knows nothing about drawing or keys. It only keeps track
-//  of the map, buildings, people and money, and runs one "month" at a
-//  time. game.js draws whatever this file says is true.
+//  This file knows nothing about drawing or keys. It keeps track of the
+//  map, roads, buildings, walkers, people and money. Time moves in two
+//  beats:
+//    - walker steps (fast): walkers move one road tile at a time
+//    - months (slow): food, taxes, fire risk, mood and settlers
+//  game.js draws whatever this file says is true.
 // =====================================================================
 
 (function () {
-  const GRASS = 0, WATER = 1, TREE = 2;
+  const GRASS = 0, WATER = 1, TREE = 2, FERTILE = 3;
+  const PUBLIC = -1; // owner of the main road
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
   // Small repeatable random number generator, so the same seed = same map.
   function makeRandom(seed) {
@@ -33,33 +38,31 @@
       this.cfg = config;
       this.w = config.map.width;
       this.h = config.map.height;
+      this.rnd = makeRandom(config.map.seed * 977 + 13);
       this.terrain = new Uint8Array(this.w * this.h);
+      this.bridge = new Uint8Array(this.w * this.h);      // main road over water
       this.grid = new Int32Array(this.w * this.h).fill(-1); // building id on each tile
+      this.connected = new Uint8Array(this.w * this.h);   // road tile joined to the main road
       this.buildings = new Map();
+      this.walkers = new Map();
       this.nextId = 1;
       this.month = 0;
+      this.stepCount = 0;
+      this.stepClock = 0;
+      this.monthClock = 0;
       this.state = 'playing'; // 'playing' | 'won' | 'lost'
       this.brokeMonths = 0;
-      this.events = [];       // things game.js may want to animate
+      this.events = [];       // things game.js may want to animate or announce
       this.players = config.players.map((p, i) => ({
-        index: i,
-        name: p.name,
-        money: config.startMoney,
-        tax: config.defaultTax,
-        mood: config.mood.start,
-        food: 0,
-        pop: 0,
-        workforce: 0,
-        jobs: 0,
-        employed: 0,
-        fedShare: 0,
-        income: 0,      // last month: tax + food sales - wages
-        taxIncome: 0,
-        foodSales: 0,
-        wages: 0,
-        moodReason: '',
+        index: i, name: p.name, money: config.startMoney, tax: config.defaultTax,
+        mood: config.mood.start, food: 0, pop: 0, workforce: 0, jobs: 0, employed: 0,
+        fedShare: 0, income: 0, taxIncome: 0, foodSales: 0, wages: 0, moodReason: '',
       }));
+      this.mainRoadY = Math.floor(this.h / 2);
       this.generateMap(config.map.seed);
+      this.layMainRoad();
+      this.refreshAccess();
+      this.totalPop = 0;
     }
 
     // ------------------------------------------------ map
@@ -71,44 +74,66 @@
       const id = this.grid[this.idx(x, y)];
       return id < 0 ? null : this.buildings.get(id);
     }
+    isRoad(x, y) { const b = this.buildingAt(x, y); return !!b && b.type === 'road'; }
+    def(type) { return this.cfg.buildings[type]; }
 
     generateMap(seed) {
       const rnd = makeRandom(seed);
       const { w, h } = this;
+      const blob = (cx, cy, rad, kind, chance, keepOut) => {
+        for (let y = Math.floor(cy - rad - 1); y <= cy + rad + 1; y++) {
+          for (let x = Math.floor(cx - rad - 1); x <= cx + rad + 1; x++) {
+            if (!this.inside(x, y) || this.terrain[this.idx(x, y)] !== GRASS) continue;
+            if (keepOut && keepOut(x, y)) continue;
+            if (Math.hypot(x - cx, y - cy) < rad && rnd() < chance) this.terrain[this.idx(x, y)] = kind;
+          }
+        }
+      };
       // A river running top to bottom through the middle, with two fords.
       let rx = Math.floor(w / 2) + Math.floor(rnd() * 5) - 2;
-      const fords = [Math.floor(h * 0.25 + rnd() * 3), Math.floor(h * 0.7 + rnd() * 3)];
+      const fords = [Math.floor(h * 0.2 + rnd() * 3), Math.floor(h * 0.8 + rnd() * 3)];
       for (let y = 0; y < h; y++) {
         const r = rnd();
         if (r < 0.3) rx -= 1; else if (r > 0.7) rx += 1;
-        rx = Math.max(Math.floor(w * 0.42), Math.min(Math.floor(w * 0.58), rx));
+        rx = Math.max(Math.floor(w * 0.44), Math.min(Math.floor(w * 0.54), rx));
         if (fords.includes(y)) continue;
         for (let dx = 0; dx < 2; dx++) this.terrain[this.idx(rx + dx, y)] = WATER;
       }
       // A small lake on each side.
       for (const cx of [Math.floor(w * 0.2), Math.floor(w * 0.8)]) {
-        const cy = rnd() < 0.5 ? Math.floor(h * 0.2) : Math.floor(h * 0.8);
-        const rad = 2 + rnd() * 1.5;
-        for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) {
-          if (this.inside(x, y) && Math.hypot(x - cx, (y - cy) * 1.3) < rad) this.terrain[this.idx(x, y)] = WATER;
+        const cy = rnd() < 0.5 ? Math.floor(h * 0.18) : Math.floor(h * 0.82);
+        blob(cx, cy, 2.5 + rnd() * 1.5, WATER, 1);
+      }
+      // Fertile soil (farms only grow here): a few patches on each side.
+      const per = this.cfg.map.fertilePatches;
+      for (let side = 0; side < 2; side++) {
+        for (let k = 0; k < per; k++) {
+          const cx = side === 0 ? 3 + rnd() * (w * 0.4 - 6) : w * 0.6 + 3 + rnd() * (w * 0.4 - 6);
+          const cy = 3 + rnd() * (h - 6);
+          blob(cx, cy, 2.6 + rnd() * 2, FERTILE, 0.95, (x, y) => Math.abs(y - this.mainRoadY) < 1);
         }
       }
       // Patches of trees, kept away from the players' suggested start points.
       const starts = this.cfg.players.map(p => ({ x: p.startX, y: p.startY }));
       for (let f = 0; f < this.cfg.map.forests; f++) {
-        const cx = Math.floor(rnd() * w), cy = Math.floor(rnd() * h);
-        const rad = 2 + rnd() * 2.5;
-        for (let y = cy - 5; y <= cy + 5; y++) for (let x = cx - 5; x <= cx + 5; x++) {
-          if (!this.inside(x, y) || this.terrain[this.idx(x, y)] !== GRASS) continue;
-          if (starts.some(s => Math.abs(s.x - x) < 6 && Math.abs(s.y - y) < 6)) continue;
-          if (Math.hypot(x - cx, y - cy) < rad && rnd() < 0.75) this.terrain[this.idx(x, y)] = TREE;
-        }
+        blob(Math.floor(rnd() * w), Math.floor(rnd() * h), 2 + rnd() * 2.5, TREE, 0.75,
+          (x, y) => starts.some(s => Math.abs(s.x - x) < 6 && Math.abs(s.y - y) < 6));
+      }
+    }
+
+    // The main road runs across the whole map. Settlers arrive along it.
+    layMainRoad() {
+      const y = this.mainRoadY;
+      for (let x = 0; x < this.w; x++) {
+        const i = this.idx(x, y);
+        if (this.terrain[i] === WATER) this.bridge[i] = 1;
+        this.terrain[i] = GRASS;
+        const b = this.addBuilding('road', PUBLIC, x, y);
+        b.main = true;
       }
     }
 
     // ------------------------------------------------ building
-    def(type) { return this.cfg.buildings[type]; }
-
     canPlace(player, type, x, y) {
       const d = this.def(type);
       if (!d) return { ok: false, reason: 'Unknown building' };
@@ -118,24 +143,38 @@
         const t = this.terrainAt(tx, ty);
         if (t === WATER) return { ok: false, reason: 'Water' };
         if (t === TREE) return { ok: false, reason: 'Trees' };
-        if (this.grid[this.idx(tx, ty)] >= 0) return { ok: false, reason: 'Occupied' };
+        const b = this.buildingAt(tx, ty);
+        if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
+        if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
       }
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
       return { ok: true };
     }
 
+    addBuilding(type, owner, x, y, w, h) {
+      const d = this.def(type) || { w: w || 1, h: h || 1 };
+      const b = {
+        id: this.nextId++, type, owner, x, y, w: w || d.w, h: h || d.h,
+        level: 0, pop: 0, incoming: 0, water: false, fed: false, food: 0,
+        road: false, workers: 0, staff: 0, risk: 0, burning: 0,
+        stock: 0, cartOut: false, noMarket: false, walkerId: 0, cooldown: 0,
+      };
+      this.buildings.set(b.id, b);
+      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.grid[this.idx(x + i, y + j)] = b.id;
+      return b;
+    }
+
+    removeBuilding(b) {
+      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.grid[this.idx(b.x + i, b.y + j)] = -1;
+      this.buildings.delete(b.id);
+    }
+
     place(player, type, x, y) {
       const check = this.canPlace(player, type, x, y);
       if (!check.ok) return check;
-      const d = this.def(type);
-      const b = {
-        id: this.nextId++, type, owner: player, x, y, w: d.w, h: d.h,
-        level: 0, pop: 0, water: false, fed: false, served: false, road: false,
-        workers: 0, staff: 0,
-      };
-      this.buildings.set(b.id, b);
-      for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) this.grid[this.idx(x + i, y + j)] = b.id;
-      this.players[player].money -= d.cost;
+      const b = this.addBuilding(type, player, x, y);
+      b.risk = this.rnd() * 20; // so fires don't all start at once
+      this.players[player].money -= this.def(type).cost;
       this.refreshAccess();
       return { ok: true, building: b };
     }
@@ -143,37 +182,327 @@
     demolish(player, x, y) {
       const b = this.buildingAt(x, y);
       if (!b) return { ok: false, reason: 'Nothing here' };
-      if (b.owner !== player) return { ok: false, reason: "Not your building" };
-      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.grid[this.idx(b.x + i, b.y + j)] = -1;
-      this.buildings.delete(b.id);
+      if (b.owner === PUBLIC) return { ok: false, reason: 'The main road stays' };
+      if (b.owner !== player) return { ok: false, reason: 'Not your building' };
+      this.removeBuilding(b);
       if (b.pop > 0) this.events.push({ kind: 'leave', player, x: b.x, y: b.y, count: b.pop });
       this.refreshAccess();
       this.updateTotals();
       return { ok: true, building: b };
     }
 
-    // Does a road owned by the same player touch this building's edge?
-    touchesRoad(b) {
-      for (let j = -1; j <= b.h; j++) for (let i = -1; i <= b.w; i++) {
-        const edge = (i === -1 || i === b.w) !== (j === -1 || j === b.h); // sides only, no corners
-        if (!edge) continue;
-        const n = this.buildingAt(b.x + i, b.y + j);
-        if (n && n.type === 'road' && n.owner === b.owner) return true;
-      }
-      return false;
+    // ------------------------------------------------ roads
+    // Tiles touching a building's sides (not corners).
+    sideTiles(b) {
+      const out = [];
+      for (let i = 0; i < b.w; i++) { out.push([b.x + i, b.y - 1], [b.x + i, b.y + b.h]); }
+      for (let j = 0; j < b.h; j++) { out.push([b.x - 1, b.y + j], [b.x + b.w, b.y + j]); }
+      return out.filter(([x, y]) => this.inside(x, y));
     }
 
-    // Work out road, water and market cover for every building.
+    // Connected road tiles next to the building: where its walkers start and end.
+    accessTiles(b) {
+      return this.sideTiles(b).filter(([x, y]) => this.isRoad(x, y) && this.connected[this.idx(x, y)]);
+    }
+
+    // Which roads join up with the main road, and which buildings touch them.
     refreshAccess() {
-      const all = [...this.buildings.values()];
-      for (const b of all) b.road = b.type === 'road' ? true : this.touchesRoad(b);
-      const wells = all.filter(b => b.type === 'well');
-      const markets = all.filter(b => b.type === 'market' && b.road && b.workers > 0);
-      for (const b of all) {
-        if (b.type !== 'house') continue;
-        b.water = wells.some(wl => wl.owner === b.owner && rectGap(wl, b) <= this.def('well').radius);
-        b.served = markets.some(m => m.owner === b.owner && rectGap(m, b) <= this.def('market').radius);
+      this.connected.fill(0);
+      const queue = [];
+      for (let x = 0; x < this.w; x++) { const i = this.idx(x, this.mainRoadY); this.connected[i] = 1; queue.push(i); }
+      while (queue.length) {
+        const i = queue.pop();
+        const x = i % this.w, y = (i / this.w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          if (!this.inside(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (!this.connected[ni] && this.isRoad(nx, ny)) { this.connected[ni] = 1; queue.push(ni); }
+        }
       }
+      for (const b of this.buildings.values()) {
+        if (b.type === 'road') { b.road = !!this.connected[this.idx(b.x, b.y)]; continue; }
+        b.road = this.accessTiles(b).length > 0;
+      }
+      this.roadVersion = (this.roadVersion || 0) + 1;
+      this.refreshWater();
+    }
+
+    refreshWater() {
+      const r = this.def('well').radius;
+      const wells = [...this.buildings.values()].filter(b => b.type === 'well');
+      for (const b of this.buildings.values()) {
+        if (b.type === 'house') b.water = wells.some(wl => wl.owner === b.owner && rectGap(wl, b) <= r);
+      }
+    }
+
+    // Walking distance along roads from start tiles, up to maxDist.
+    // Returns a Map of tile index -> distance.
+    roadDistances(starts, maxDist) {
+      const dist = new Map();
+      const queue = [];
+      for (const [x, y] of starts) {
+        const i = this.idx(x, y);
+        if (!dist.has(i)) { dist.set(i, 0); queue.push(i); }
+      }
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q], d = dist.get(i);
+        if (d >= maxDist) continue;
+        const x = i % this.w, y = (i / this.w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          if (!this.inside(nx, ny) || !this.isRoad(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (!dist.has(ni)) { dist.set(ni, d + 1); queue.push(ni); }
+        }
+      }
+      return dist;
+    }
+
+    // Shortest road path from (x, y) to any of the goal tiles. Returns [[x,y],...] or null.
+    roadPath(x, y, goals) {
+      const goalSet = new Set(goals.map(([gx, gy]) => this.idx(gx, gy)));
+      const start = this.idx(x, y);
+      const prev = new Map([[start, -1]]);
+      const queue = [start];
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q];
+        if (goalSet.has(i)) {
+          const path = [];
+          for (let c = i; c !== start; c = prev.get(c)) path.push([c % this.w, (c / this.w) | 0]);
+          return path.reverse();
+        }
+        const cx = i % this.w, cy = (i / this.w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = cx + dx, ny = cy + dy;
+          if (!this.inside(nx, ny) || !this.isRoad(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (!prev.has(ni)) { prev.set(ni, i); queue.push(ni); }
+        }
+      }
+      return null;
+    }
+
+    // Buildings within service range of a set of road tiles.
+    buildingsNearRoads(tiles, owner, filter) {
+      const range = this.cfg.walkerServiceRange;
+      const out = new Set();
+      for (const i of tiles) {
+        const x = i % this.w, y = (i / this.w) | 0;
+        for (let dy = -range; dy <= range; dy++) for (let dx = -range; dx <= range; dx++) {
+          const b = this.buildingAt(x + dx, y + dy);
+          if (b && b.owner === owner && b.type !== 'road' && (!filter || filter(b))) out.add(b.id);
+        }
+      }
+      return out;
+    }
+
+    // What a building WOULD reach if placed here (for the placement preview).
+    // For walkers this is the most they could ever reach in one trip.
+    previewReach(player, type, x, y) {
+      const d = this.def(type);
+      if (!d) return null;
+      const fake = { x, y, w: d.w, h: d.h };
+      if (type === 'well') {
+        const houses = new Set();
+        for (const b of this.buildings.values()) {
+          if (b.type === 'house' && b.owner === player && rectGap(b, fake) <= d.radius) houses.add(b.id);
+        }
+        return { roads: new Map(), buildings: houses };
+      }
+      const range = d.walker ? d.walkerRange : type === 'farm' ? d.cartRange : 0;
+      if (!range) return null;
+      const starts = this.sideTiles(fake).filter(([tx, ty]) => this.isRoad(tx, ty) && this.connected[this.idx(tx, ty)]);
+      const roads = this.roadDistances(starts, range);
+      let buildings;
+      if (type === 'farm') {
+        buildings = new Set();
+        for (const b of this.buildings.values()) {
+          if (b.type === 'market' && b.owner === player && this.accessTiles(b).some(([tx, ty]) => roads.has(this.idx(tx, ty)))) buildings.add(b.id);
+        }
+      } else {
+        const filter = d.walker === 'trader' ? (b => b.type === 'house') : (b => b.type !== 'rubble');
+        buildings = this.buildingsNearRoads(roads.keys(), player, filter);
+      }
+      return { roads, buildings };
+    }
+
+    // ------------------------------------------------ time
+    // Called by game.js with the seconds that passed. Returns true when a month ended.
+    advance(seconds) {
+      if (this.state !== 'playing') return false;
+      let monthEnded = false;
+      this.stepClock += seconds;
+      while (this.stepClock >= this.cfg.walkerStepSeconds) {
+        this.stepClock -= this.cfg.walkerStepSeconds;
+        this.stepWalkers();
+      }
+      this.monthClock += seconds;
+      if (this.monthClock >= this.cfg.secondsPerMonth) {
+        this.monthClock -= this.cfg.secondsPerMonth;
+        this.tickMonth();
+        monthEnded = true;
+      }
+      return monthEnded;
+    }
+
+    // ------------------------------------------------ walkers
+    spawnWalker(kind, owner, home, x, y, extra) {
+      const wk = Object.assign({
+        id: this.nextId++, kind, owner, home: home ? home.id : 0, x, y, px: x, py: y,
+        visited: new Set([this.idx(x, y)]), dist: 0, returning: false, path: null,
+      }, extra || {});
+      this.walkers.set(wk.id, wk);
+      if (home && (kind === 'prefect' || kind === 'trader')) home.walkerId = wk.id;
+      this.serviceAround(wk);
+      return wk;
+    }
+
+    stepWalkers() {
+      this.stepCount++;
+      // Working buildings send out a new roaming walker when theirs is home.
+      for (const b of this.buildings.values()) {
+        const d = this.def(b.type);
+        if (!d || !d.walker || !b.road || b.staff <= 0 || b.burning) continue;
+        if (b.walkerId && this.walkers.has(b.walkerId)) continue;
+        if (b.cooldown > 0) { b.cooldown--; continue; }
+        const tiles = this.accessTiles(b);
+        const [sx, sy] = tiles[Math.floor(this.rnd() * tiles.length)];
+        this.spawnWalker(d.walker, b.owner, b, sx, sy, { maxDist: d.walkerRange });
+      }
+      for (const wk of [...this.walkers.values()]) {
+        const home = this.buildings.get(wk.home);
+        if (wk.kind !== 'migrant' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
+        const moves = wk.kind === 'migrant' ? this.cfg.migrantSpeed : 1;
+        wk.px = wk.x; wk.py = wk.y;
+        for (let m = 0; m < moves && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
+      }
+    }
+
+    moveWalker(wk, home) {
+      // Walkers with a route (carts, settlers, walkers going home).
+      if (wk.path) {
+        const next = wk.path.shift();
+        if (next && this.isRoad(next[0], next[1])) { wk.x = next[0]; wk.y = next[1]; this.serviceAround(wk); }
+        else if (next) { wk.path = null; wk.lost = (wk.lost || 0) + 1; } // road was removed: re-plan
+        if (wk.path && wk.path.length === 0) this.arrive(wk, home);
+        else if (!wk.path) this.replan(wk, home);
+        return;
+      }
+      // Roaming: pick a road at random, preferring roads not walked yet this trip.
+      const options = DIRS.map(([dx, dy]) => [wk.x + dx, wk.y + dy])
+        .filter(([x, y]) => this.inside(x, y) && this.isRoad(x, y));
+      if (!options.length) { this.arrive(wk, home); return; }
+      const fresh = options.filter(([x, y]) => !wk.visited.has(this.idx(x, y)));
+      const notBack = options.filter(([x, y]) => x !== wk.lastX || y !== wk.lastY);
+      const pool = fresh.length ? fresh : notBack.length ? notBack : options;
+      const [nx, ny] = pool[Math.floor(this.rnd() * pool.length)];
+      wk.lastX = wk.x; wk.lastY = wk.y;
+      wk.x = nx; wk.y = ny;
+      wk.visited.add(this.idx(nx, ny));
+      wk.dist++;
+      this.serviceAround(wk);
+      if (wk.dist >= wk.maxDist) {
+        wk.returning = true;
+        this.replan(wk, home);
+      }
+    }
+
+    replan(wk, home) {
+      let goals = [];
+      if (wk.kind === 'migrant' || wk.kind === 'cart') {
+        const t = this.buildings.get(wk.target);
+        if (t) goals = this.accessTiles(t);
+      } else if (home) goals = this.accessTiles(home);
+      wk.path = goals.length && (wk.lost || 0) < 5 ? this.roadPath(wk.x, wk.y, goals) : null;
+      if (!wk.path) this.arrive(wk, home, true);
+      else if (wk.path.length === 0) this.arrive(wk, home);
+    }
+
+    arrive(wk, home, failed) {
+      this.walkers.delete(wk.id);
+      if (wk.kind === 'migrant') {
+        const h = this.buildings.get(wk.target);
+        if (h && h.type === 'house') {
+          h.incoming = Math.max(0, h.incoming - wk.count);
+          if (!failed) {
+            const room = this.cfg.houseLevels[h.level].capacity - h.pop;
+            h.pop += Math.max(0, Math.min(room, wk.count));
+            this.updateTotals();
+          }
+        }
+      } else if (wk.kind === 'cart') {
+        const farm = this.buildings.get(wk.home);
+        if (farm) farm.cartOut = false;
+        const m = this.buildings.get(wk.target);
+        if (m && m.type === 'market' && !failed) m.stock += wk.load;
+      } else if (home) {
+        home.walkerId = 0;
+        home.cooldown = this.cfg.walkerRestSteps;
+      }
+    }
+
+    // Prefects and market traders serve buildings near the road they walk.
+    serviceAround(wk) {
+      if (wk.kind !== 'prefect' && wk.kind !== 'trader') return;
+      const range = this.cfg.walkerServiceRange;
+      const market = wk.kind === 'trader' ? this.buildings.get(wk.home) : null;
+      const seen = new Set();
+      for (let dy = -range; dy <= range; dy++) for (let dx = -range; dx <= range; dx++) {
+        const b = this.buildingAt(wk.x + dx, wk.y + dy);
+        if (!b || seen.has(b.id) || b.owner !== wk.owner) continue;
+        seen.add(b.id);
+        if (wk.kind === 'prefect') {
+          b.risk = 0;
+          if (b.burning) { b.burning = 0; this.burnDown(b, 'A prefect put out a fire'); }
+        } else if (b.type === 'house' && market && b.pop > 0) {
+          const want = b.pop * this.cfg.foodPerPersonPerMonth * this.cfg.houseFoodMonths - b.food;
+          const give = Math.max(0, Math.min(want, market.stock));
+          market.stock -= give; b.food += give;
+        }
+      }
+    }
+
+    // ------------------------------------------------ fire
+    burnDown(b, why) {
+      if (b.pop > 0) this.events.push({ kind: 'leave', player: b.owner, x: b.x, y: b.y, count: b.pop });
+      this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: why || 'A fire destroyed a building' });
+      const { owner, x, y, w, h } = b;
+      this.removeBuilding(b);
+      this.addBuilding('rubble', owner, x, y, w, h);
+      this.refreshAccess();
+      this.updateTotals();
+    }
+
+    tickFire() {
+      const cfg = this.cfg;
+      for (const b of [...this.buildings.values()]) {
+        if (!this.buildings.has(b.id)) continue;
+        const d = this.def(b.type);
+        if (b.burning) {
+          b.burning--;
+          // Fire makes the neighbours more likely to catch.
+          for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
+          if (b.burning <= 0) this.burnDown(b);
+          continue;
+        }
+        if (!d || !d.fireRate) continue;
+        const levelBoost = b.type === 'house' ? cfg.houseLevels[b.level].fireRateFactor : 1;
+        b.risk += d.fireRate * levelBoost * (0.5 + this.rnd());
+        if (b.risk >= 100) {
+          b.burning = cfg.fire.burnMonths;
+          this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: 'Fire! A prefect can put it out' });
+        }
+      }
+    }
+
+    neighbours(b) {
+      const out = new Set();
+      for (let j = -1; j <= b.h; j++) for (let i = -1; i <= b.w; i++) {
+        const n = this.buildingAt(b.x + i, b.y + j);
+        if (n && n.id !== b.id) out.add(n);
+      }
+      return out;
     }
 
     // ------------------------------------------------ one month
@@ -181,44 +510,67 @@
       if (this.state !== 'playing') return;
       this.month++;
       const cfg = this.cfg;
+      this.tickFire();
+      this.refreshAccess();
       for (const p of this.players) {
         const mine = [...this.buildings.values()].filter(b => b.owner === p.index);
         const houses = mine.filter(b => b.type === 'house');
-        const jobsites = mine.filter(b => this.def(b.type).workers);
+        const jobsites = mine.filter(b => (this.def(b.type) || {}).workers);
 
-        // 1. Jobs: workers are shared out evenly, so every building with a
-        //    road gets the same share of the staff it needs.
-        this.refreshAccess();
+        // 1. Jobs: workers are shared out evenly between working buildings.
         const pop = houses.reduce((s, b) => s + b.pop, 0);
         p.workforce = Math.floor(pop * cfg.workerShare);
-        p.jobs = jobsites.filter(b => b.road).reduce((s, b) => s + this.def(b.type).workers, 0);
+        p.jobs = jobsites.filter(b => b.road && !b.burning).reduce((s, b) => s + this.def(b.type).workers, 0);
         const share = p.jobs > 0 ? Math.min(1, p.workforce / p.jobs) : 0;
         for (const b of jobsites) {
-          b.staff = b.road ? share : 0;
+          b.staff = b.road && !b.burning ? share : 0;
           b.workers = this.def(b.type).workers * b.staff;
         }
         p.employed = Math.min(p.workforce, p.jobs);
-        this.refreshAccess(); // markets may have gained or lost staff
 
-        // 2. Farms grow food into the city store.
-        for (const b of jobsites) if (b.type === 'farm') p.food += this.def('farm').foodPerMonth * b.staff;
+        // 2. Farms grow food; a cart takes each load to the nearest market by road.
+        const markets = mine.filter(b => b.type === 'market' && b.road && !b.burning);
+        const marketGoals = markets.flatMap(m => this.accessTiles(m));
+        for (const f of jobsites) {
+          if (f.type !== 'farm') continue;
+          const d = this.def('farm');
+          f.stock = Math.min(d.cartLoad * 2, f.stock + d.foodPerMonth * f.staff);
+          f.noMarket = false;
+          if (!f.road || f.burning) continue;
+          let best = null;
+          for (const [sx, sy] of this.accessTiles(f)) {
+            const path = marketGoals.length ? this.roadPath(sx, sy, marketGoals) : null;
+            if (path && path.length <= d.cartRange && (!best || path.length < best.path.length)) best = { sx, sy, path };
+          }
+          if (!best) { f.noMarket = true; continue; }
+          if (f.cartOut || f.stock < d.cartLoad) continue;
+          const end = best.path.length ? best.path[best.path.length - 1] : [best.sx, best.sy];
+          const target = markets.find(m => this.accessTiles(m).some(([x, y]) => x === end[0] && y === end[1]));
+          f.stock -= d.cartLoad;
+          f.cartOut = true;
+          const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path, target: target.id, load: d.cartLoad });
+          if (best.path.length === 0) this.arrive(cart, f);
+        }
 
-        // 3. Houses near a working market eat from the store.
+        // 3. Families eat the food the market trader left them.
         let fedPeople = 0;
         for (const b of houses) {
-          b.fed = false;
-          if (!b.served || b.pop === 0) continue;
           const need = b.pop * cfg.foodPerPersonPerMonth;
-          if (p.food >= need) { p.food -= need; b.fed = true; fedPeople += b.pop; }
+          b.fed = b.pop > 0 && b.food >= need;
+          if (b.fed) { b.food -= need; fedPeople += b.pop; }
         }
         p.fedShare = pop > 0 ? fedPeople / pop : 0;
 
-        // 4. Spare food is sold automatically.
+        // 4. Spare food in markets is sold automatically.
         p.foodSales = 0;
-        if (p.food > cfg.foodReserve) {
-          const sold = Math.floor(p.food - cfg.foodReserve);
-          p.food -= sold;
-          p.foodSales = sold * cfg.foodSellPrice;
+        p.food = 0;
+        for (const m of mine.filter(b => b.type === 'market')) {
+          if (m.stock > cfg.marketReserve) {
+            const sold = Math.floor(m.stock - cfg.marketReserve);
+            m.stock -= sold;
+            p.foodSales += sold * cfg.foodSellPrice;
+          }
+          p.food += m.stock;
         }
 
         // 5. Taxes in, wages out.
@@ -234,8 +586,8 @@
         // 6. Houses go up or down one level to match what they have.
         for (const b of houses) {
           let target = 0;
-          if (b.road && b.water) target = 1;
-          if (b.road && b.water && b.fed) target = 2;
+          if (b.water) target = 1;
+          if (b.water && b.fed) target = 2;
           if (target > b.level) b.level++;
           else if (target < b.level) b.level--;
           const cap = b.road ? cfg.houseLevels[b.level].capacity : 0;
@@ -247,7 +599,6 @@
 
         // 7. Mood moves toward a target set by jobs, food and taxes.
         const m = cfg.mood;
-        // Tiny villages are not punished: count at least graceWorkers workers.
         const unemployment = (p.workforce - p.employed) / Math.max(p.workforce, m.graceWorkers, 1);
         const jobsScore = m.jobsBonus - (m.jobsBonus + m.unemploymentPenalty) * unemployment;
         const foodScore = m.foodBonus * p.fedShare;
@@ -255,22 +606,21 @@
         const target = Math.max(0, Math.min(100, m.base + jobsScore + foodScore + taxScore));
         p.mood += (target - p.mood) * m.changeSpeed;
         const worst = [
-          [jobsScore - m.jobsBonus, 'needs jobs (build farms or markets)'],
-          [foodScore - m.foodBonus, 'needs food (farm + market near houses)'],
+          [jobsScore - m.jobsBonus, 'needs jobs (farms, markets, prefectures)'],
+          [foodScore - m.foodBonus, 'needs food (farm + market)'],
           [taxScore, 'taxes too high'],
         ].sort((a, b) => a[0] - b[0])[0];
         p.moodReason = worst[0] < -2 ? worst[1] : 'happy';
 
-        // 8. Settlers arrive or leave.
-        const open = houses.filter(b => b.road && b.pop < cfg.houseLevels[b.level].capacity);
+        // 8. Settlers walk in along the main road, or people leave.
+        const open = houses.filter(b => b.road && b.pop + b.incoming < cfg.houseLevels[b.level].capacity);
         if (p.mood >= cfg.moodToArrive && open.length) {
           let n = cfg.arrivalsBase + Math.floor((p.mood - cfg.moodToArrive) / cfg.arrivalsPerMoodPoints);
           for (const b of open) {
             if (n <= 0) break;
-            const room = cfg.houseLevels[b.level].capacity - b.pop;
-            const add = Math.min(room, n);
-            b.pop += add; n -= add;
-            this.events.push({ kind: 'arrive', player: p.index, x: b.x, y: b.y, count: add });
+            const room = cfg.houseLevels[b.level].capacity - b.pop - b.incoming;
+            const group = Math.min(room, n, cfg.migrantGroup);
+            if (this.sendSettlers(p.index, b, group)) n -= group;
           }
         } else if (p.mood < cfg.moodToLeave) {
           let n = Math.ceil(pop * cfg.leaveShare);
@@ -286,9 +636,25 @@
       this.updateTotals();
 
       // 9. Win or lose (both players share the result).
-      if (this.totalPop >= this.cfg.winPopulation) this.state = 'won';
+      if (this.totalPop >= cfg.winPopulation) this.state = 'won';
       if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
-      if (this.brokeMonths >= this.cfg.brokeMonthsToLose) this.state = 'lost';
+      if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
+    }
+
+    // A group of settlers enters from the nearest end of the main road.
+    sendSettlers(player, house, count) {
+      const goals = this.accessTiles(house);
+      if (!goals.length || count <= 0) return false;
+      let best = null;
+      for (const x of [0, this.w - 1]) {
+        const path = this.roadPath(x, this.mainRoadY, goals);
+        if (path && (!best || path.length < best.path.length)) best = { x, path };
+      }
+      if (!best) return false;
+      house.incoming += count;
+      const wk = this.spawnWalker('migrant', player, null, best.x, this.mainRoadY, { path: best.path, target: house.id, count });
+      if (best.path.length === 0) this.arrive(wk, null);
+      return true;
     }
 
     updateTotals() {
@@ -304,7 +670,8 @@
     }
   }
 
-  Sim.TERRAIN = { GRASS, WATER, TREE };
+  Sim.TERRAIN = { GRASS, WATER, TREE, FERTILE };
+  Sim.PUBLIC = PUBLIC;
   Sim.rectGap = rectGap;
   if (typeof module !== 'undefined') module.exports = Sim; else window.Sim = Sim;
 })();

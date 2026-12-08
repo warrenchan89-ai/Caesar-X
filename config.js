@@ -19,11 +19,13 @@ window.CONFIG = {
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
     forests: 7,        // how many patches of trees
+    fertilePatches: 4, // patches of fertile soil on each side of the river (farms only grow there)
   },
 
   // ---------------- TIME ----------------
   // One "month" is one tick of the city simulation.
   secondsPerMonth: 3,
+  walkerStepSeconds: 0.25, // walkers move one road tile this often
 
   // ---------------- WIN AND LOSE ----------------
   winPopulation: 1000,      // both cities added together
@@ -36,30 +38,49 @@ window.CONFIG = {
   maxTax: 20,
   wagePerWorker: 0.3,       // denarii per worker per month (paid by the city)
   foodSellPrice: 1,         // denarii for each unit of spare food sold
-  foodReserve: 40,          // food kept in store before the rest is sold
+  marketReserve: 40,        // food each market keeps before the rest is sold
 
   // ---------------- BUILDINGS ----------------
   //  cost    = denarii to place it
   //  w, h    = size in tiles
   //  workers = jobs it gives (it works at full speed only when full)
-  //  radius  = how far (in tiles) it reaches houses
+  //  fireRate    = fire risk added each month (fire starts at 100)
+  //  walkerRange = how many road tiles its walker roams before heading home
+  //  radius      = (well only) how far in tiles it reaches, in a square, no road needed
   buildings: {
-    house:  { name: 'House',  cost: 10, w: 1, h: 1 },
-    road:   { name: 'Road',   cost: 2,  w: 1, h: 1 },
-    farm:   { name: 'Farm',   cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15 },
-    market: { name: 'Market', cost: 40, w: 2, h: 2, workers: 8,  radius: 6 },
-    well:   { name: 'Well',   cost: 5,  w: 1, h: 1, radius: 2 },
+    house:      { name: 'House',      cost: 10, w: 1, h: 1, fireRate: 2 },
+    road:       { name: 'Road',       cost: 2,  w: 1, h: 1 },
+    farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
+                  needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
+    market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
+                  walker: 'trader', walkerRange: 30 },
+    prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
+                  walker: 'prefect', walkerRange: 30 },
+    well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },
+  },
+
+  // ---------------- WALKERS ----------------
+  walkerServiceRange: 2,   // walkers serve buildings up to this many tiles from the road they walk
+  walkerRestSteps: 12,     // steps a walker rests at home before going out again
+  migrantSpeed: 2,         // settlers walk this many tiles per step (faster than workers)
+  migrantGroup: 5,         // most settlers walking together in one group
+  houseFoodMonths: 4,      // months of food a market trader leaves at each house
+
+  // ---------------- FIRE ----------------
+  fire: {
+    burnMonths: 2,         // months a fire burns before the building is rubble
+    spreadRisk: 25,        // fire risk added to neighbours each month while burning
   },
 
   // ---------------- HOUSES ----------------
   //  Level 1 needs a road. Level 2 also needs water (a well).
-  //  Level 3 also needs food (a working market with food in store).
+  //  Level 3 also needs food (left by a market trader walking past).
   houseLevels: [
-    { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10 },
-    { name: 'Hut',   capacity: 10, taxPerPerson: 0.15 },
-    { name: 'Villa', capacity: 20, taxPerPerson: 0.20 },
+    { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10, fireRateFactor: 1.5 },
+    { name: 'Hut',   capacity: 10, taxPerPerson: 0.15, fireRateFactor: 1.0 },
+    { name: 'Villa', capacity: 20, taxPerPerson: 0.20, fireRateFactor: 0.8 },
   ],
-  foodPerPersonPerMonth: 0.1,  // food eaten by each person in a house served by a market
+  foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)
 
   // ---------------- MOOD AND MIGRATION ----------------
@@ -77,13 +98,13 @@ window.CONFIG = {
   },
   moodToArrive: 50,
   moodToLeave: 30,
-  arrivalsBase: 2,           // settlers per month when mood is just good enough
-  arrivalsPerMoodPoints: 5,  // +1 settler per month for every this many mood points above moodToArrive
+  arrivalsBase: 6,           // settlers per month when mood is just good enough
+  arrivalsPerMoodPoints: 3,  // +1 settler per month for every this many mood points above moodToArrive
   leaveShare: 0.03,          // share of people who leave each month when mood is too low
 
   // ---------------- PLAYERS ----------------
   players: [
-    { name: 'Player 1', color: '#e0523f', startX: 12, startY: 18 },
-    { name: 'Player 2', color: '#3f86e0', startX: 51, startY: 18 },
+    { name: 'Player 1', color: '#e0523f', startX: 12, startY: 15 },
+    { name: 'Player 2', color: '#3f86e0', startX: 51, startY: 15 },
   ],
 };

@@ -15,8 +15,8 @@
   const WIDTH = MAP_W;
   const HEIGHT = TOP + MAP_H + BOTTOM;
 
-  const TOOLS = ['house', 'road', 'farm', 'market', 'well', 'clear'];
-  const TOOL_NAMES = { clear: 'Clear' };
+  const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear'];
+  const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear' };
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
@@ -25,13 +25,13 @@
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
       taxDown: ['KeyZ'], taxUp: ['KeyX'],
-      tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'],
+      tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'],
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
-      prev: ['Comma', 'Numpad7'], next: ['Period', 'Numpad9'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
+      prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
       taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
-      tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6'],
+      tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7'],
     },
   ];
 
@@ -41,16 +41,20 @@
 
   const COLORS = {
     grass: [0x7da653, 0x79a24f, 0x82aa58, 0x7ba351],
+    fertile: [0x9c8a3e, 0x988639, 0xa08f44], fertileDot: 0x6f6a2a,
     water: 0x3f7fb3, waterEdge: 0x5c98c6,
     tree: 0x2f6b2f, treeDark: 0x24552a, trunk: 0x5a4127,
-    road: 0xcbb48c, roadEdge: 0xa8916b,
+    road: 0xcbb48c, roadEdge: 0xa8916b, roadCut: 0xc9a0a0,
+    main: 0xa9a299, mainEdge: 0x7c766d, bridge: 0x8a6a45,
     tent: 0xe6d2a0, tentDark: 0xb89c62,
     hutWall: 0xb07d4f, hutRoof: 0x7a5032,
     villaWall: 0xf3ead8, villaRoof: 0xc0532f,
     field: 0xd9c25a, fieldLine: 0xb69d3a, fieldIdle: 0xa9a27a,
     stone: 0x9a968e, stoneDark: 0x6d6a64,
+    reach: 0xfff3a0,
     bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e',
   };
+  const WALKER_COL = { prefect: 0x2b4fd6, trader: 0xf2c14e, cart: 0x7a5032, migrant: 0xf4ecdc };
 
   class MainScene extends Phaser.Scene {
     constructor() { super('main'); }
@@ -64,8 +68,11 @@
 
       this.terrainG = this.add.graphics();
       this.buildG = this.add.graphics();
+      this.reachG = this.add.graphics();
+      this.fxG = this.add.graphics();
+      this.walkerG = this.add.graphics();
       this.cursorG = this.add.graphics();
-      this.walkers = this.add.layer();
+      this.leavers = this.add.layer();
       this.drawTerrain();
       this.makeHud();
       this.makeOverlay();
@@ -82,12 +89,10 @@
 
     newGame() {
       this.sim = new Sim(CFG);
-      this.monthClock = 0;
       this.playSeconds = 0;
-      this.cursors = CFG.players.map((p, i) => ({
-        x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null,
-      }));
-      if (this.walkers) this.walkers.removeAll(true);
+      this.reachCache = [null, null];
+      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
+      if (this.leavers) this.leavers.removeAll(true);
     }
 
     // ------------------------------------------------------------ input
@@ -189,41 +194,35 @@
 
     // ------------------------------------------------------------ loop
     update(time, delta) {
-      if (this.mode !== 'play') { this.drawCursors(); return; }
+      if (this.mode !== 'play') { this.drawCursors(); this.drawWalkers(); return; }
       this.handleHeldKeys(time);
       if (!this.paused) {
-        const dt = (delta / 1000) * this.speed;
+        const dt = Math.min(0.25, delta / 1000) * this.speed;
         this.playSeconds += dt;
-        this.monthClock += dt;
-        if (this.monthClock >= CFG.secondsPerMonth) {
-          this.monthClock -= CFG.secondsPerMonth;
-          this.sim.tickMonth();
-          this.playEvents();
-          this.redrawBuildings();
-          if (this.sim.state !== 'playing') this.showOverlay('end');
-        }
+        const before = this.sim.buildings.size;
+        const monthEnded = this.sim.advance(dt);
+        this.playEvents();
+        if (monthEnded || before !== this.sim.buildings.size) this.redrawBuildings();
+        if (this.sim.state !== 'playing') this.showOverlay('end');
       }
+      this.drawFx(time);
+      this.drawWalkers();
       this.drawCursors();
       this.updateHud();
     }
 
-    // Little dots walking in (settlers) or out (leavers).
+    // People leaving (grey dots) and fire alerts.
     playEvents() {
       for (const ev of this.sim.events.splice(0)) {
-        if (this.walkers.length > 120) continue;
         const hx = ev.x * T + T / 2, hy = TOP + ev.y * T + T / 2;
+        if (ev.kind === 'fire') { this.floatAt(hx, hy - 12, ev.text, '#ff9a3c'); continue; }
+        if (ev.kind !== 'leave' || this.leavers.length > 60) continue;
         const edges = [[0, hy], [MAP_W, hy], [hx, TOP], [hx, TOP + MAP_H]];
         const e = edges.sort((a, b) => Phaser.Math.Distance.Between(a[0], a[1], hx, hy) - Phaser.Math.Distance.Between(b[0], b[1], hx, hy))[0];
-        const arrive = ev.kind === 'arrive';
-        const dot = this.add.circle(arrive ? e[0] : hx, arrive ? e[1] : hy, 3, arrive ? PCOL[ev.player] : 0x555555);
-        dot.setStrokeStyle(1, 0xffffff, 0.8);
-        this.walkers.add(dot);
+        const dot = this.add.circle(hx, hy, 3, 0x555555).setStrokeStyle(1, 0xffffff, 0.6);
+        this.leavers.add(dot);
         const dist = Phaser.Math.Distance.Between(e[0], e[1], hx, hy);
-        this.tweens.add({
-          targets: dot, x: arrive ? hx : e[0], y: arrive ? hy : e[1],
-          duration: Math.min(4000, 400 + dist * 6) / this.speed,
-          onComplete: () => dot.destroy(),
-        });
+        this.tweens.add({ targets: dot, x: e[0], y: e[1], duration: Math.min(4000, 400 + dist * 6) / this.speed, onComplete: () => dot.destroy() });
       }
     }
 
@@ -231,15 +230,20 @@
     drawTerrain() {
       const g = this.terrainG;
       g.clear();
-      const { GRASS, WATER, TREE } = Sim.TERRAIN;
+      const { WATER, TREE, FERTILE } = Sim.TERRAIN;
       for (let y = 0; y < CFG.map.height; y++) for (let x = 0; x < CFG.map.width; x++) {
         const px = x * T, py = TOP + y * T;
         const t = this.sim.terrainAt(x, y);
+        const i = this.sim.idx(x, y);
         g.fillStyle(COLORS.grass[(x * 7 + y * 13) % 4]);
         g.fillRect(px, py, T, T);
-        if (t === WATER) {
+        if (t === WATER || this.sim.bridge[i]) {
           g.fillStyle(COLORS.water); g.fillRect(px, py, T, T);
           if ((x + y * 3) % 5 === 0) { g.fillStyle(COLORS.waterEdge); g.fillRect(px + 4, py + 8, 8, 2); }
+        } else if (t === FERTILE) {
+          g.fillStyle(COLORS.fertile[(x * 5 + y * 11) % 3]); g.fillRect(px, py, T, T);
+          g.fillStyle(COLORS.fertileDot);
+          g.fillRect(px + 4, py + 5, 2, 2); g.fillRect(px + 13, py + 9, 2, 2); g.fillRect(px + 7, py + 14, 2, 2);
         } else if (t === TREE) {
           g.fillStyle(COLORS.trunk); g.fillRect(px + T / 2 - 1, py + T * 0.6, 3, T * 0.35);
           g.fillStyle(COLORS.treeDark); g.fillCircle(px + T / 2 + 1, py + T * 0.45 + 1, T * 0.38);
@@ -253,11 +257,12 @@
       g.clear();
       for (const b of this.sim.buildings.values()) {
         const px = b.x * T, py = TOP + b.y * T, pw = b.w * T, ph = b.h * T;
+        if (b.type === 'road') { this.drawRoad(g, b, px, py); continue; }
         const own = PCOL[b.owner];
-        if (b.type === 'road') {
-          g.fillStyle(COLORS.roadEdge); g.fillRect(px, py, T, T);
-          g.fillStyle(COLORS.road); g.fillRect(px + 1, py + 1, T - 2, T - 2);
-          g.fillStyle(own, 0.55); g.fillRect(px + T / 2 - 2, py + T / 2 - 2, 4, 4);
+        if (b.type === 'rubble') {
+          g.fillStyle(0x4a443d); g.fillRect(px + 1, py + 1, pw - 2, ph - 2);
+          g.fillStyle(0x7a7065);
+          for (let k = 0; k < b.w * b.h * 3; k++) g.fillRect(px + ((k * 7) % (pw - 4)) + 1, py + ((k * 11) % (ph - 4)) + 1, 3, 3);
           continue;
         }
         if (b.type === 'house') this.drawHouse(g, b, px, py);
@@ -277,6 +282,11 @@
           g.fillStyle(0xc49a3a); g.fillCircle(px + pw * 0.35, py + ph * 0.7, 4);
           g.fillStyle(0x7fae4a); g.fillCircle(px + pw * 0.65, py + ph * 0.7, 4);
         }
+        if (b.type === 'prefecture') {
+          g.fillStyle(0xd9d2c3); g.fillRect(px + 2, py + 6, T - 4, T - 8);
+          g.fillStyle(0x2b4fd6); g.fillTriangle(px + 1, py + 7, px + T / 2, py + 1, px + T - 1, py + 7);
+          g.fillStyle(0x2b4fd6); g.fillRect(px + T / 2 - 2, py + T - 7, 4, 5);
+        }
         if (b.type === 'well') {
           g.fillStyle(COLORS.stoneDark); g.fillCircle(px + T / 2, py + T / 2, T * 0.42);
           g.fillStyle(COLORS.stone); g.fillCircle(px + T / 2, py + T / 2, T * 0.36);
@@ -284,15 +294,28 @@
         }
         // Owner outline on everything except roads.
         g.lineStyle(2, own, 0.9); g.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-        // Red warning corner when the building has no road next to it.
-        if (!b.road) { g.fillStyle(0xe02020); g.fillTriangle(px + pw - 9, py + 1, px + pw - 1, py + 1, px + pw - 1, py + 9); }
+        // Red warning corner when the building is not joined to the main road (wells don't need one).
+        if (!b.road && b.type !== 'well') { g.fillStyle(0xe02020); g.fillTriangle(px + pw - 9, py + 1, px + pw - 1, py + 1, px + pw - 1, py + 9); }
+        // Orange dot = high fire risk.
+        if (b.risk > 60 && !b.burning) { g.fillStyle(0xff8c1a); g.fillCircle(px + pw - 4, py + ph - 4, 2.6); }
       }
+    }
+
+    drawRoad(g, b, px, py) {
+      if (b.main) {
+        g.fillStyle(this.sim.bridge[this.sim.idx(b.x, b.y)] ? COLORS.bridge : COLORS.mainEdge); g.fillRect(px, py, T, T);
+        g.fillStyle(COLORS.main); g.fillRect(px, py + 2, T, T - 4);
+        g.fillStyle(COLORS.mainEdge); g.fillRect(px + (b.x % 2 ? 2 : 10), py + 6, 7, 1); g.fillRect(px + (b.x % 2 ? 10 : 2), py + 12, 7, 1);
+        return;
+      }
+      g.fillStyle(COLORS.roadEdge); g.fillRect(px, py, T, T);
+      g.fillStyle(b.road ? COLORS.road : COLORS.roadCut); g.fillRect(px + 1, py + 1, T - 2, T - 2);
+      g.fillStyle(PCOL[b.owner], 0.55); g.fillRect(px + T / 2 - 2, py + T / 2 - 2, 4, 4);
     }
 
     drawHouse(g, b, px, py) {
       if (b.pop === 0 && b.level === 0) {
-        // Empty plot waiting for settlers.
-        g.fillStyle(0xcdbb90, 0.7); g.fillRect(px + 4, py + 4, T - 8, T - 8);
+        g.fillStyle(0xcdbb90, 0.7); g.fillRect(px + 4, py + 4, T - 8, T - 8); // empty plot
       } else if (b.level === 0) {
         g.fillStyle(COLORS.tentDark); g.fillTriangle(px + 2, py + T - 3, px + T / 2, py + 3, px + T - 2, py + T - 3);
         g.fillStyle(COLORS.tent); g.fillTriangle(px + 4, py + T - 3, px + T / 2, py + 5, px + T - 4, py + T - 3);
@@ -304,24 +327,92 @@
         g.fillStyle(COLORS.villaRoof); g.fillTriangle(px + 1, py + 9, px + T / 2, py + 1, px + T - 1, py + 9);
         g.fillStyle(0x6b4a2e); g.fillRect(px + T / 2 - 2, py + T - 7, 4, 5);
       }
-      // Little needs dots: blue = has water, yellow = fed.
+      // Little needs dots: blue = has water, yellow = has food.
       if (b.water) { g.fillStyle(0x4fb3ff); g.fillCircle(px + 4, py + 4, 2.2); }
       if (b.fed) { g.fillStyle(0xffd23f); g.fillCircle(px + 9, py + 4, 2.2); }
     }
 
-    drawCursors() {
-      const g = this.cursorG;
+    // Flickering flames on burning buildings.
+    drawFx(time) {
+      const g = this.fxG;
       g.clear();
+      for (const b of this.sim.buildings.values()) {
+        if (!b.burning) continue;
+        const px = b.x * T, py = TOP + b.y * T;
+        g.fillStyle(0x000000, 0.35); g.fillRect(px, py, b.w * T, b.h * T);
+        for (let k = 0; k < b.w * b.h * 2; k++) {
+          const fx = px + 4 + ((k * 13) % (b.w * T - 8));
+          const fy = py + T - 4 + Math.floor(k / 2) % b.h * T;
+          const h = 8 + 5 * Math.sin(time / 90 + k * 1.7);
+          g.fillStyle(0xff5a1f); g.fillTriangle(fx - 4, fy, fx, fy - h, fx + 4, fy);
+          g.fillStyle(0xffd23f); g.fillTriangle(fx - 2, fy, fx, fy - h * 0.55, fx + 2, fy);
+        }
+      }
+    }
+
+    // Walkers glide between road tiles.
+    drawWalkers() {
+      const g = this.walkerG;
+      g.clear();
+      const t = Math.min(1, this.sim.stepClock / CFG.walkerStepSeconds);
+      for (const w of this.sim.walkers.values()) {
+        const x = (w.px + (w.x - w.px) * t) * T + T / 2;
+        const y = TOP + (w.py + (w.y - w.py) * t) * T + T / 2;
+        if (w.kind === 'cart') {
+          g.fillStyle(0x000000, 0.3); g.fillRect(x - 5, y - 3, 11, 8);
+          g.fillStyle(WALKER_COL.cart); g.fillRect(x - 6, y - 5, 11, 7);
+          g.fillStyle(COLORS.field); g.fillRect(x - 5, y - 7, 9, 3);
+          continue;
+        }
+        if (w.kind === 'migrant') {
+          for (let k = 0; k < Math.min(3, w.count); k++) {
+            g.fillStyle(0x000000, 0.35); g.fillCircle(x - 4 + k * 4, y + 1, 3);
+            g.fillStyle(WALKER_COL.migrant); g.fillCircle(x - 4 + k * 4, y - 1, 2.6);
+          }
+          continue;
+        }
+        g.fillStyle(0x000000, 0.35); g.fillCircle(x + 1, y + 2, 4.5);
+        g.fillStyle(PCOL[w.owner]); g.fillCircle(x, y, 4.5);
+        g.fillStyle(WALKER_COL[w.kind]); g.fillCircle(x, y - 1, 2.4);
+      }
+    }
+
+    // What the selected building would reach, following the roads.
+    reachFor(i, f) {
+      if (!['market', 'prefecture', 'farm', 'well'].includes(f.type)) return null;
+      const key = [f.type, f.x, f.y, this.sim.roadVersion, this.sim.buildings.size].join(',');
+      const c = this.reachCache[i];
+      if (c && c.key === key) return c.reach;
+      const reach = this.sim.previewReach(i, f.type, f.x, f.y);
+      this.reachCache[i] = { key, reach };
+      return reach;
+    }
+
+    drawCursors() {
+      const g = this.cursorG, rg = this.reachG;
+      g.clear(); rg.clear();
       if (this.mode === 'title') return;
       this.cursors.forEach((cur, i) => {
         const f = this.footprint(i);
         const px = f.x * T, py = TOP + f.y * T;
         const col = PCOL[i];
-        // Reach of wells and markets.
-        const radius = f.type === 'well' || f.type === 'market' ? CFG.buildings[f.type].radius : 0;
-        if (radius) {
-          g.fillStyle(col, 0.12);
-          g.fillRect(px - radius * T, py - radius * T, (f.w + radius * 2) * T, (f.h + radius * 2) * T);
+        const d = CFG.buildings[f.type];
+        // Reach preview: roads the walker could walk, and buildings it would serve.
+        const reach = this.reachFor(i, f);
+        if (f.type === 'well') {
+          const r = d.radius;
+          rg.fillStyle(col, 0.14);
+          rg.fillRect(px - r * T, py - r * T, (f.w + r * 2) * T, (f.h + r * 2) * T);
+        }
+        if (reach) {
+          rg.fillStyle(col, 0.33);
+          for (const idx of reach.roads.keys()) rg.fillRect((idx % CFG.map.width) * T, TOP + Math.floor(idx / CFG.map.width) * T, T, T);
+          for (const id of reach.buildings) {
+            const b = this.sim.buildings.get(id);
+            if (!b) continue;
+            rg.fillStyle(COLORS.reach, 0.45); rg.fillRect(b.x * T, TOP + b.y * T, b.w * T, b.h * T);
+            rg.lineStyle(2, COLORS.reach, 0.95); rg.strokeRect(b.x * T + 1, TOP + b.y * T + 1, b.w * T - 2, b.h * T - 2);
+          }
         }
         if (f.type === 'clear') {
           const b = this.sim.buildingAt(cur.x, cur.y);
@@ -358,16 +449,15 @@
 
       this.panels = [0, 1].map(i => {
         const x = i === 0 ? 14 : 834;
-        const p = {
+        return {
           title: txt(x, 8, CFG.players[i].name.toUpperCase(), 15, PHEX[i]).setFontStyle('bold'),
           money: txt(x + 92, 8, '', 15, COLORS.gold),
           people: txt(x, 31, '', 14, COLORS.ink),
           mood: txt(x + 110, 31, '', 14, COLORS.ink),
           stats: txt(x, 51, '', 13, COLORS.dim),
-          tools: TOOLS.map(() => txt(x, 73, '', 12, COLORS.dim).setPadding(4, 2, 4, 2)),
+          tools: TOOLS.map(() => txt(x, 73, '', 11, COLORS.dim).setPadding(3, 2, 3, 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
         };
-        return p;
       });
 
       this.center = {
@@ -378,8 +468,8 @@
       this.progressG = this.add.graphics();
 
       txt(WIDTH / 2, TOP + MAP_H + 7,
-        'P1: WASD move · Q/E or 1-6 tool · Space build (hold to drag) · Z/X tax      ' +
-        'P2: Arrows move · ,/. or Num1-6 tool · Enter/Num0 build · [ ] or Num-/+ tax      ' +
+        'P1: WASD move · Q/E or 1-7 tool · Space build (hold to drag) · Z/X tax      ' +
+        'P2: Arrows move · ,/. or Num1-7 tool · Enter/Num0 build · [ ] or Num-/+ tax      ' +
         'H help · P pause · F speed', 12, COLORS.dim, 0.5);
 
       this.cursorTags = [0, 1].map(i => this.add.text(0, 0, 'P' + (i + 1), {
@@ -399,17 +489,16 @@
         P.mood.setText('Mood ' + Math.round(p.mood) + (p.moodReason === 'happy' ? '  (happy)' : '  - ' + p.moodReason));
         P.mood.setColor(happy ? '#9be07a' : p.mood < CFG.moodToLeave ? '#ff6b5e' : '#ffb347');
         P.stats.setText('Jobs filled ' + p.employed + ' of ' + p.jobs + '   ·   Workers ' + p.workforce +
-          '   ·   Food in store ' + Math.floor(p.food));
+          '   ·   Food in markets ' + Math.floor(p.food));
         const cur = this.cursors[i];
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
           const type = TOOLS[k];
-          const name = TOOL_NAMES[type] || CFG.buildings[type].name;
           const cost = CFG.buildings[type] ? ' ' + CFG.buildings[type].cost : '';
-          t.setText((k + 1) + ' ' + name + cost);
+          t.setText((k + 1) + ' ' + SHORT[type] + cost);
           const sel = k === cur.tool;
           t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
-          t.setX(tx); tx += t.width + 3;
+          t.setX(tx); tx += t.width + 2;
         });
         P.info.setText(this.describe(i));
       });
@@ -418,56 +507,63 @@
       const g = this.progressG;
       g.clear();
       g.fillStyle(0x3a332b); g.fillRoundedRect(490, 62, 300, 14, 6);
-      const share = Math.min(1, sim.totalPop / CFG.winPopulation);
-      const p1 = sim.players[0].pop / CFG.winPopulation, p2 = sim.players[1].pop / CFG.winPopulation;
-      if (share > 0) {
-        g.fillStyle(PCOL[0]); g.fillRect(492, 64, 296 * Math.min(p1, 1), 10);
-        g.fillStyle(PCOL[1]); g.fillRect(492 + 296 * Math.min(p1, 1), 64, 296 * Math.min(p2, 1 - Math.min(p1, 1)), 10);
-      }
-      let status = [];
+      const p1 = Math.min(1, sim.players[0].pop / CFG.winPopulation);
+      const p2 = Math.min(1 - p1, sim.players[1].pop / CFG.winPopulation);
+      g.fillStyle(PCOL[0]); g.fillRect(492, 64, 296 * p1, 10);
+      g.fillStyle(PCOL[1]); g.fillRect(492 + 296 * p1, 64, 296 * p2, 10);
+      const status = [];
       if (this.paused) status.push('PAUSED (P)');
       if (this.speed > 1) status.push('Speed x' + this.speed + ' (F)');
+      const fires = [...sim.buildings.values()].filter(b => b.burning).length;
+      if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
-      this.center.status.setColor(sim.brokeMonths > 0 ? '#ff6b5e' : COLORS.dim);
+      this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : COLORS.dim);
     }
 
     // What is under the player's cursor, in plain words.
     describe(i) {
       const cur = this.cursors[i];
       const b = this.sim.buildingAt(cur.x, cur.y);
+      const tool = TOOLS[cur.tool];
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
         if (t === Sim.TERRAIN.WATER) return 'Water - cannot build here';
         if (t === Sim.TERRAIN.TREE) return 'Trees - cannot build here';
-        const tool = TOOLS[cur.tool];
+        const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : '';
         const hints = {
-          house: 'House: needs a road next to it. Settlers move in when mood is 50+',
-          road: 'Road: houses, farms and markets must touch one of YOUR roads',
-          farm: 'Farm: grows food. Needs a road and workers',
-          market: 'Market: feeds houses in the shaded area. Needs road + workers',
-          well: 'Well: gives water to houses in the shaded area',
-          clear: 'Clear: remove one of your own buildings',
+          house: 'House: needs a road that joins the main road. Settlers walk in along it',
+          road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
+          farm: 'Farm: fertile soil only. Cart takes food to a market (highlighted) by road',
+          market: 'Market: trader walks the shaded roads, leaving food at highlighted houses',
+          prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
+          well: 'Well: gives water to houses in the square. No road needed',
+          clear: 'Clear: remove one of your own buildings or rubble',
         };
-        return hints[tool];
+        return soil + hints[tool];
       }
+      if (b.owner === Sim.PUBLIC) return 'Main road - settlers arrive along it from both edges of the map';
       const whose = b.owner === i ? '' : ' (' + CFG.players[b.owner].name + ')';
-      const noRoad = b.road ? '' : '  -  NO ROAD!';
+      const noRoad = b.road ? '' : '  -  NOT JOINED TO MAIN ROAD!';
+      const fire = b.burning ? '  -  ON FIRE!' : b.risk > 0 ? '  ·  fire risk ' + Math.round(b.risk) + '%' : '';
+      if (b.type === 'rubble') return 'Rubble' + whose + ' - burnt down. Use Clear to remove it';
+      if (b.type === 'road') return 'Road' + whose + noRoad;
       if (b.type === 'house') {
         const L = CFG.houseLevels[b.level];
-        let need = '';
-        if (!b.road) need = 'needs a road';
+        let need;
+        if (!b.road) need = 'needs a road joined to the main road';
         else if (!b.water) need = 'needs water (well) to grow';
-        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a villa' : 'needs food (market) to grow';
+        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a villa' : 'needs food (market trader) to grow';
         else need = 'top level!';
-        return L.name + whose + '  ' + b.pop + '/' + L.capacity + ' people  ·  water ' + (b.water ? 'yes' : 'no') +
-          ' · food ' + (b.fed ? 'yes' : 'no') + '  ·  ' + need;
+        return L.name + whose + ' ' + b.pop + '/' + L.capacity + ' · water ' + (b.water ? 'yes' : 'no') +
+          ' · food ' + (b.fed ? 'yes' : 'no') + ' · ' + need + fire;
       }
-      if (b.type === 'farm' || b.type === 'market') {
-        const d = CFG.buildings[b.type];
-        return d.name + whose + '  ·  workers ' + Math.round(b.workers) + '/' + d.workers + noRoad;
-      }
-      return CFG.buildings[b.type].name + whose + noRoad;
+      const d = CFG.buildings[b.type];
+      let extra = '';
+      if (b.type === 'farm') extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  food ' + Math.floor(b.stock);
+      if (b.type === 'market') extra = '  ·  food ' + Math.floor(b.stock);
+      const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers : '';
+      return d.name + whose + workers + extra + noRoad + fire;
     }
 
     clock(s) {
@@ -477,38 +573,49 @@
 
     float(i, msg, col) {
       const cur = this.cursors[i];
-      const t = this.add.text(cur.x * T + T / 2, TOP + cur.y * T - 14, msg, {
+      this.floatAt(cur.x * T + T / 2, TOP + cur.y * T - 14, msg, col);
+    }
+
+    floatAt(x, y, msg, col) {
+      const t = this.add.text(x, y, msg, {
         fontFamily: FONT, fontSize: '13px', color: col, stroke: '#000', strokeThickness: 3,
       }).setOrigin(0.5, 1).setDepth(10);
-      this.tweens.add({ targets: t, y: t.y - 22, alpha: 0, duration: 1100, onComplete: () => t.destroy() });
+      this.tweens.add({ targets: t, y: t.y - 22, alpha: 0, duration: 1400, onComplete: () => t.destroy() });
     }
 
     // ------------------------------------------------------------ overlays
     makeOverlay() {
       this.overlay = this.add.container(0, 0).setDepth(20);
-      const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x120f0c, 0.82).setOrigin(0);
-      this.ovTitle = this.add.text(WIDTH / 2, 120, '', { fontFamily: 'Georgia, serif', fontSize: '64px', color: '#f2c14e' }).setOrigin(0.5, 0);
-      this.ovSub = this.add.text(WIDTH / 2, 200, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
-      this.ovBody = this.add.text(WIDTH / 2, 290, '', {
-        fontFamily: FONT, fontSize: '16px', color: COLORS.ink, align: 'left', lineSpacing: 6,
+      const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x120f0c, 0.85).setOrigin(0);
+      this.ovTitle = this.add.text(WIDTH / 2, 90, '', { fontFamily: 'Georgia, serif', fontSize: '60px', color: '#f2c14e' }).setOrigin(0.5, 0);
+      this.ovSub = this.add.text(WIDTH / 2, 165, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
+      this.ovBody = this.add.text(WIDTH / 2, 230, '', {
+        fontFamily: FONT, fontSize: '15px', color: COLORS.ink, align: 'left', lineSpacing: 5,
       }).setOrigin(0.5, 0);
-      this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 90, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
+      this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 80, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
       this.overlay.add([shade, this.ovTitle, this.ovSub, this.ovBody, this.ovKey]);
       this.tweens.add({ targets: this.ovKey, alpha: 0.35, yoyo: true, repeat: -1, duration: 700 });
     }
 
     showOverlay(kind) {
-      this.mode = kind === 'end' ? 'end' : kind;
+      this.mode = kind;
       this.overlay.setVisible(true);
       const howTo =
-        'GOAL   Grow both cities to ' + CFG.winPopulation + ' people in total. You win or lose together.\n' +
-        '            You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
-        'HOW     1. Pick a spot and lay a road.   2. Put houses next to it.   3. Settlers walk in.\n' +
-        '            4. Farms and markets give jobs.   5. Wells (water) turn tents into huts.\n' +
-        '            6. Markets (food) turn huts into villas.   Low tax = happier people, less money.\n\n' +
-        'PLAYER 1        WASD move  ·  Q / E or 1-6 pick building  ·  Space build  ·  Z / X tax\n' +
-        'PLAYER 2        Arrows move  ·  , / . or Numpad 1-6 pick  ·  Enter or Numpad 0 build  ·  [ / ] or Numpad - / + tax\n' +
-        'BOTH              Hold build while moving to draw roads  ·  H help  ·  P pause  ·  F speed';
+        'GOAL      Grow both cities to ' + CFG.winPopulation + ' people in total. You win or lose together.\n' +
+        '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
+        'ROADS     The grey main road crosses the map. Settlers walk in along it.\n' +
+        '               Your roads must join it, or nothing on them works (pink road = not joined).\n\n' +
+        'GROW      Houses next to a road fill with settlers when mood is 50+.\n' +
+        '               Wells (water, square reach) turn tents into huts.\n' +
+        '               Farms (fertile brown soil only) send carts of food to a market by road.\n' +
+        '               Market traders walk the roads leaving food at houses: huts become villas.\n' +
+        '               Farms, markets and prefectures give jobs. No jobs = unhappy people.\n\n' +
+        'FIRE        Buildings slowly heat up (orange dot) and catch fire. Prefects walking past\n' +
+        '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
+        'PREVIEW  Shaded roads show where a walker can go; yellow buildings are the ones it would reach.\n\n' +
+        'PLAYER 1   WASD move · Q/E or 1-7 pick · Space build · Z/X tax\n' +
+        'PLAYER 2   Arrows move · , . or Numpad 1-7 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'BOTH         Hold build while moving to draw roads · H help · P pause · F speed';
       if (kind === 'title') {
         this.ovTitle.setText('CAESAR X');
         this.ovSub.setText('Two governors. One map. Build Rome together.');
