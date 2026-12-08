@@ -63,7 +63,7 @@ window.CONFIG = {
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
                   needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
-                  walker: 'trader', walkerRange: 30,
+                  serveRange: 30,                   // families walk up to this many road tiles to their nearest market
                   cartLoad: 10, linkRange: 40 },   // linkRange = max road tiles to pass food to another market
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
                   needsMarket: true },              // must be built right next to one of your markets
@@ -77,7 +77,7 @@ window.CONFIG = {
   walkerRestSteps: 12,     // steps a walker rests at home before going out again
   migrantSpeed: 2,         // settlers walk this many tiles per step (faster than workers)
   migrantGroup: 5,         // most settlers walking together in one group
-  houseFoodMonths: 4,      // months of food a market trader leaves at each house
+  houseRoadReach: 2,       // a house counts as on a road if a road is within this many tiles
 
   // ---------------- FIRE ----------------
   fire: {
@@ -87,7 +87,7 @@ window.CONFIG = {
 
   // ---------------- HOUSES ----------------
   //  Level 1 needs a road. Level 2 also needs water (a well).
-  //  Level 3 also needs food (left by a market trader walking past).
+  //  Level 3 also needs food (from the nearest market by road, if it has enough).
   houseLevels: [
     { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10, fireRateFactor: 1.5 },
     { name: 'Hut',   capacity: 10, taxPerPerson: 0.15, fireRateFactor: 1.0 },

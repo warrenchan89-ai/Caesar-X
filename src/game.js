@@ -54,7 +54,7 @@
     reach: 0xfff3a0,
     bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e',
   };
-  const WALKER_COL = { prefect: 0x2b4fd6, trader: 0xf2c14e, cart: 0x7a5032, migrant: 0xf4ecdc, caravan: 0x9b6a3c };
+  const WALKER_COL = { prefect: 0x2b4fd6, cart: 0x7a5032, migrant: 0xf4ecdc, caravan: 0x9b6a3c };
 
   class MainScene extends Phaser.Scene {
     constructor() { super('main'); }
@@ -588,10 +588,10 @@
         if (t === Sim.TERRAIN.TREE) return 'Trees - cannot build here';
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : '';
         const hints = {
-          house: 'House: needs a road that joins the main road. Settlers walk in along it',
+          house: 'House: needs a road within 2 tiles that joins the main road',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
           farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market',
-          market: 'Market: feeds yellow houses. Gold-dotted roads = linked to your other markets',
+          market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
           clear: 'Clear: remove one of your own buildings or rubble',
@@ -610,10 +610,11 @@
         let need;
         if (!b.road) need = 'needs a road joined to the main road';
         else if (!b.water) need = 'needs water (well) to grow';
-        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a villa' : 'needs food (market trader) to grow';
+        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a villa' : 'needs food (market by road) to grow';
         else need = 'top level!';
+        const mkt = b.marketDist != null ? ' (market ' + b.marketDist + ' tiles)' : b.road ? ' (no market in reach)' : '';
         return L.name + whose + ' ' + b.pop + '/' + L.capacity + ' · water ' + (b.water ? 'yes' : 'no') +
-          ' · food ' + (b.fed ? 'yes' : 'no') + ' · ' + need + fire;
+          ' · food ' + (b.fed ? 'yes' : 'no') + mkt + ' · ' + need + fire;
       }
       const d = CFG.buildings[b.type];
       let extra = '';
@@ -668,10 +669,11 @@
         '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
         'ROADS     The grey main road crosses the map. Settlers walk in along it.\n' +
         '               Your roads must join it, or nothing on them works (pink road = not joined).\n\n' +
-        'GROW      Houses next to a road fill with settlers when mood is 50+.\n' +
+        'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+.\n' +
         '               Wells (water, square reach) turn tents into huts.\n' +
         '               Farms (fertile brown soil only) send carts of food to a market by road.\n' +
-        '               Market traders walk the roads leaving food at houses: huts become villas.\n' +
+        '               Families fetch food from their nearest market by road: huts become villas.\n' +
+        '               If a market runs short, the houses closest to it eat first.\n' +
         '               Farms, markets and prefectures give jobs. No jobs = unhappy people.\n\n' +
         'FIRE        Buildings slowly heat up (orange dot) and catch fire. Prefects walking past\n' +
         '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +

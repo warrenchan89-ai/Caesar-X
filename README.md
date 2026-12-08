@@ -33,24 +33,24 @@ Main road (crosses the map) ──► your roads ──► houses
           │                                      ▲
    settlers walk in ─────────────────────────────┘   (if mood is 50+)
 
-Farm (fertile soil) ──cart by road──► Market ──trader walks roads──► houses get food
+Farm (fertile soil) ──cart by road──► Market ◄──families walk by road── houses get food
 Well (square reach, no road) ──► houses get water
 Prefecture ──prefect walks roads──► fire risk reset, fires put out
 ```
 
 | Building | Cost | Size | What it does |
 |---|---|---|---|
-| House | 10 | 1×1 | Tent 5 → Hut 10 (water) → Villa 20 (water + food) people |
+| House | 10 | 1×1 | Needs a road within 2 tiles. Tent 5 → Hut 10 (water) → Villa 20 (water + food) people |
 | Road | 2 | 1×1 | Must join the main road, or nothing on it works |
 | Farm | 40 | 3×3 | Fertile soil only. 15 jobs. Sends carts of food to the nearest market within 40 road tiles |
-| Market | 40 | 2×2 | 8 jobs. Its trader roams up to 30 road tiles, leaving food at houses within 2 tiles. Also stores food and carts it on to other markets up to 40 road tiles away |
+| Market | 40 | 2×2 | 8 jobs. Feeds houses that have it as their nearest market within 30 road tiles (closest first when food is short). Also stores food and carts it on to other markets up to 40 road tiles away |
 | Prefecture | 30 | 1×1 | 6 jobs. Its prefect roams up to 30 road tiles, stopping fires within 2 tiles |
 | Well | 5 | 1×1 | Water for houses within 2 tiles in a square. No road needed |
 | Trading post | 60 | 2×2 | 4 jobs. Must be right next to your market. Once both cities have one, each earns money monthly (more people = more trade, a little less the further apart they are) |
 
 ### Walkers (like Caesar 3)
 
-Traders and prefects leave their building, walk the roads choosing turns at random
+Prefects leave their building, walk the roads choosing turns at random
 (preferring roads they haven't walked yet this trip), and after their maximum distance
 they walk home by the shortest way. Buildings within 2 tiles of the road they walk get served.
 
