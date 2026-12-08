@@ -9,7 +9,7 @@ const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'config.js'), 'utf8'), sandbox);
 const CONFIG = sandbox.window.CONFIG;
 const Sim = require('../src/sim.js');
-const { GRASS, FERTILE } = Sim.TERRAIN;
+const { GRASS, FERTILE, TREE } = Sim.TERRAIN;
 
 function freshSim(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify(CONFIG));
@@ -225,6 +225,22 @@ test('no market walkers; closest houses eat first when food is short', () => {
   assert.ok(near.fed, 'nearest house fed');
   assert.ok(!mid.fed, 'further house goes hungry');
   assert.strictEqual(far.marketDist, null);
+});
+
+test('trees can be cleared for a small cost, then built on', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY - 2;
+  sim.terrain[sim.idx(20, y)] = TREE;
+  assert.strictEqual(sim.canPlace(0, 'house', 20, y).reason, 'Trees');
+  const before = sim.players[0].money;
+  const r = sim.demolish(0, 20, y);
+  assert.ok(r.ok && r.tree);
+  assert.strictEqual(sim.players[0].money, before - CONFIG.treeClearCost);
+  assert.strictEqual(sim.terrainAt(20, y), GRASS);
+  assert.ok(sim.place(0, 'house', 20, y).ok);
+  sim.terrain[sim.idx(21, y)] = TREE;
+  sim.players[0].money = 0;
+  assert.ok(!sim.demolish(0, 21, y).ok, 'no money, no chopping');
 });
 
 console.log(passed + ' tests passed');

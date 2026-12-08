@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the game's pixel-art sprites (steeper isometric view, ~1.45:1 tiles).
+"""Make the game's pixel-art sprites (slightly turned grid: square tiles turned 20 degrees).
 
 Run:  python3 tools/make_sprites.py
 Writes assets/sprites.js, which the game loads. Needs Pillow (pip install pillow).
@@ -11,8 +11,12 @@ transparent background.
 import os, random, json, base64, io
 from PIL import Image, ImageDraw, ImageChops
 
-TW2, TH2 = 16, 11        # half tile in native pixels: tiles are 32 x 22
-ZS = 0.85                # steeper camera = walls look a little shorter
+import math
+TT = 28                  # tile edge in native pixels
+ANG = 20                 # how far the grid is turned, in degrees
+TK = 0.62                # vertical squash (how steeply we look down)
+ZS = 1.05                # height scale for walls and roofs
+TC, TS = math.cos(math.radians(ANG)), math.sin(math.radians(ANG))
 SCALE = 2                # sprites are saved at 2x so they stay crisp when zoomed in
 BG = (0, 0, 0, 0)
 OX, OY = 0, 0
@@ -24,7 +28,7 @@ def sh(c, f):
     return tuple(max(0, min(255, int(v*f))) for v in c)
 
 
-def P(i, j, z=0): return (OX + (i-j)*TW2, OY + (i+j)*TH2 - z*ZS)
+def P(i, j, z=0): return (OX + (i*TC - j*TS)*TT, OY + (i*TS + j*TC)*TT*TK - z*ZS)
 def R(p): return (int(round(p[0])), int(round(p[1])))
 def poly(ps, fill, ol=None): d.polygon([R(p) for p in ps], fill=fill, outline=ol)
 def ln(a, b, col): d.line([R(a), R(b)], fill=col, width=1)
@@ -223,29 +227,45 @@ def olive(i, j):
         for _ in range(10): px((x+random.uniform(-5, 5), y-random.uniform(7, 14)), hx('#6f7a42'))
     return draw
 
-def person(i, j, tunic, extra=None):
+def person(i, j, tunic, extra=None, f=0):
+    """f = walk frame 0-3: 0 and 2 are strides (legs apart), 1 and 3 pass (body bobs up)."""
     x, y = R(P(i, j))
     sd.ellipse([x-1, y-1, x+4, y+1], fill=255)
     def draw():
-        d.rectangle([x-1, y-2, x-1, y], fill=hx('#3a2418')); d.rectangle([x+1, y-2, x+1, y], fill=hx('#3a2418'))
-        d.rectangle([x-2, y-6, x+2, y-3], fill=hx(tunic)); d.point((x+2, y-6), fill=sh(tunic, .7))
-        d.rectangle([x-1, y-8, x+1, y-7], fill=hx('#e9b98f'))
+        leg, back = hx('#3a2418'), hx('#5a4030')
+        if f % 2 == 0:
+            d.line([(x-1, y-2), (x-2, y)], fill=leg if f == 0 else back)
+            d.line([(x+1, y-2), (x+2, y)], fill=back if f == 0 else leg)
+        else:
+            d.line([(x, y-2), (x, y)], fill=leg); d.point((x+1 if f == 1 else x-1, y-1), fill=back)
+        u = y - (f % 2)   # body bobs up a pixel mid-step
+        d.rectangle([x-2, u-6, x+2, u-3], fill=hx(tunic)); d.point((x+2, u-6), fill=sh(tunic, .7))
+        arm = {0: (x-3, u-4), 1: (x-2, u-3), 2: (x+3, u-4), 3: (x+2, u-3)}[f]
+        d.point(arm, fill=hx('#e9b98f'))
+        d.rectangle([x-1, u-8, x+1, u-7], fill=hx('#e9b98f'))
         if extra == 'helmet':
-            d.rectangle([x-1, y-9, x+1, y-9], fill=hx('#d9a63a')); d.point((x, y-10), fill=hx('#c0392b'))
-            d.rectangle([x+3, y-4, x+4, y-3], fill=hx('#3b7fc4'))
+            d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
+            d.rectangle([x+3, u-4, x+4, u-3], fill=hx('#3b7fc4'))
         if extra == 'basket':
-            d.rectangle([x-2, y-10, x+2, y-9], fill=hx('#b8874f')); d.point((x-1, y-11), fill=hx('#e0782a')); d.point((x+1, y-11), fill=hx('#7aa83a'))
+            d.rectangle([x-2, u-10, x+2, u-9], fill=hx('#b8874f')); d.point((x-1, u-11), fill=hx('#e0782a')); d.point((x+1, u-11), fill=hx('#7aa83a'))
         if extra == 'bundle':
-            d.rectangle([x-4, y-7, x-2, y-5], fill=hx('#c9a26b'))
+            d.rectangle([x-4, u-7, x-2, u-5], fill=hx('#c9a26b'))
     return draw
 
-def cart(i, j, horse=False):
+def cart(i, j, horse=False, f=0):
+    """f = frame 0-3: legs trot and the wheel turns."""
     x, y = R(P(i, j))
     sd.polygon([(x-8, y), (x+12, y+2), (x+16, y-2), (x-2, y-4)], fill=255)
     def draw():
+        nonlocal y
         # ox
         if horse:
-            for k in (6, 7, 12, 13): d.line([(x+k, y-5), (x+k, y)], fill=hx('#3a2214'))
+            up = (6, 13) if f % 2 == 0 else (7, 12)          # diagonal leg pairs lift in turn
+            for k in (6, 7, 12, 13):
+                lift = 1 if k in up else 0
+                d.line([(x+k + (lift if k > 9 else -lift), y-5), (x+k + (lift if k > 9 else -lift), y - lift)], fill=hx('#3a2214'))
+            bob = f % 2
+            y0 = y; y = y - bob
             d.rectangle([x+5, y-10, x+14, y-5], fill=hx('#9a5a30'), outline=hx('#3a2214'))
             d.line([(x+6, y-9), (x+12, y-9)], fill=hx('#b8743f'))
             d.polygon([(x+13, y-9), (x+15, y-15), (x+18, y-15), (x+19, y-12), (x+17, y-12), (x+15, y-8)], fill=hx('#9a5a30'), outline=hx('#3a2214'))
@@ -253,10 +273,13 @@ def cart(i, j, horse=False):
             d.point((x+17, y-14), fill=hx('#1a1010'))
             d.line([(x+4, y-9), (x+3, y-5)], fill=hx('#2a1810'))
             d.line([(x+1, y-6), (x+5, y-7)], fill=hx('#5a3a22'))
+            y = y0
         else:
             d.rectangle([x+5, y-6, x+11, y-3], fill=hx('#8b5a3a'), outline=hx('#4a2e1c'))
             d.rectangle([x+11, y-7, x+13, y-5], fill=hx('#7a4b2e')); d.point((x+12, y-8), fill=hx('#efe6d2'))
-            for k in (6, 10): d.line([(x+k, y-2), (x+k, y)], fill=hx('#4a2e1c'))
+            for k in (6, 10):
+                lift = 1 if (k == 6) == (f % 2 == 0) else 0
+                d.line([(x+k, y-2), (x+k, y-lift)], fill=hx('#4a2e1c'))
         d.line([(x+1, y-4), (x+5, y-4)], fill=hx('#5a3a22'))
         # cart
         d.polygon([(x-8, y-7), (x+1, y-5), (x+1, y-1), (x-8, y-3)], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
@@ -267,6 +290,9 @@ def cart(i, j, horse=False):
         else:
             d.ellipse([x-9, y-12, x+0, y-5], fill=hx('#e9bd45'), outline=hx('#a07d22'))
         d.ellipse([x-6, y-3, x-2, y+1], fill=hx('#5a3a22'), outline=hx('#3a2418'))
+        # spokes turn with the frame
+        sp_ = [((x-5, y-1), (x-3, y-1)), ((x-5, y-2), (x-3, y)), ((x-4, y-2), (x-4, y)), ((x-3, y-2), (x-5, y))][f % 4]
+        d.line(list(sp_), fill=hx('#c9a26b'))
     return draw
 
 def flames(c):
@@ -554,7 +580,8 @@ def tp_cart(i, j):
 def diamond(fill, noise=()):
     def draw():
         q = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)]
-        q = [(q[0][0], q[0][1]-1), (q[1][0]+1, q[1][1]), (q[2][0], q[2][1]+1), (q[3][0]-1, q[3][1])]  # 1px overlap
+        cx, cy = sum(p[0] for p in q)/4, sum(p[1] for p in q)/4
+        q = [(p[0] + (0.9 if p[0] > cx else -0.9), p[1] + (0.9 if p[1] > cy else -0.9)) for p in q]  # overlap so no gaps
         poly(q, hx(fill))
         for col, amt in noise: noise_face(q[3], q[2], q[1], q[0], hx(col), amt)
     return draw
@@ -591,7 +618,7 @@ def render(maker, w=1, seed=1, flat=False):
     where the top corner of the footprint, P(0, 0), sits in the image."""
     global img, d, smask, sd, OX, OY
     random.seed(seed)
-    Wd, Ht = 32*w + 96, 22*w + 130
+    Wd, Ht = 40*w + 110, 26*w + 140
     OX, OY = Wd//2, 100
     img = Image.new('RGBA', (Wd, Ht), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
     smask = Image.new('L', (Wd, Ht), 0); sd = ImageDraw.Draw(smask)
@@ -631,16 +658,18 @@ for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 
 # walkers
-add('prefect', lambda i, j: person(i+.5, j+.5, '#c0392b', 'helmet'))
-add('settler', lambda i, j: person(i+.5, j+.5, '#8a6a4a', 'bundle'))
-add('cart', lambda i, j: cart(i+.5, j+.5))
-add('caravan', lambda i, j: cart(i+.5, j+.5, True))
+# walkers: 4 animation frames each (prefect0 .. prefect3 and so on)
+for f in range(4):
+    add('prefect%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'helmet', f))
+    add('settler%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#8a6a4a', 'bundle', f))
+    add('cart%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, False, f))
+    add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)
 with open(out, 'w') as f:
     f.write('// Made by tools/make_sprites.py - do not edit by hand.\n')
     f.write('// Each sprite: src (PNG image), ax/ay = where the top corner of its footprint sits.\n')
-    f.write('window.SPRITE_TILE = { w: %d, h: %d };\n' % (2*TW2*SCALE, 2*TH2*SCALE))
+    f.write('window.SPRITE_TILE = { size: %d, angle: %d, squash: %s };\n' % (TT*SCALE, ANG, TK))
     f.write('window.SPRITES = ' + json.dumps(SPRITES, indent=0) + ';\n')
 print('wrote', len(SPRITES), 'sprites,', os.path.getsize(out)//1024, 'KB')

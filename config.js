@@ -88,8 +88,15 @@ window.CONFIG = {
   // ---------------- HOUSES ----------------
   //  Level 1 needs a road. Level 2 also needs water (a well).
   //  Level 3 also needs food (from the nearest market by road, if it has enough).
-  // Auto camera (key C toggles): keeps both cursors in view
-  camera: { margin: 260, minZoom: 0.3, maxZoom: 1.2, smoothing: 0.08 },
+  treeClearCost: 3,        // denarii to chop down the trees on one tile with Clear
+
+  // Follow camera (key C switches it off to show the whole map).
+  camera: {
+    zoomLevels: [1.0, 0.7, 0.45],  // the only zoom levels it uses, closest first
+    edgeMargin: 150,               // pixels: the view pans when a cursor gets this close to the edge
+    zoomInDelay: 2,                // seconds the cursors must stay close before it zooms back in
+    smoothing: 0.08,               // how gently it glides (smaller = slower)
+  },
 
   houseLevels: [
     { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10, fireRateFactor: 1.5 },

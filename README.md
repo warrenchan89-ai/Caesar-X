@@ -18,7 +18,7 @@ unzip it, and double-click `index.html`. It opens in your web browser. No instal
 
 | | Player 1 (left hand side) | Player 2 (right hand side) |
 |---|---|---|
-| Move cursor | W ↗  A ↖  S ↙  D ↘ | Arrow keys, same directions |
+| Move cursor | W A S D | Arrow keys |
 | Pick building | Q / E, or 1–8 | , / . or Numpad 1–8 |
 | Build | Space | Enter or Numpad 0 |
 | Draw a line of roads | Hold Space while moving | Hold Enter while moving |
@@ -28,12 +28,15 @@ Both: **H** help, **P** pause, **F** speed (x1, x2, x4), **C** camera, **R** pla
 
 ### View and camera
 
-The map is drawn in a steep isometric (diamond tile) view with Roman pixel art,
-so the movement keys follow the diagonal grid lines.
+The map is a square grid turned slightly (20°) and seen from above at an angle,
+drawn in Roman pixel art. W / up moves the cursor up the screen (a little to the right).
+People, ox carts and horse caravans have walking animations.
 
-**Auto camera** (on at start): one shared camera smoothly zooms and pans to keep
-both cursors in view, never zooming out past a limit. Press **C** to switch to a
-fixed view of the whole map and back. Tune it in `config.js` under `camera`.
+**Follow camera** (on at start): one shared camera keeps both cursors in view.
+It only uses a few set zoom levels and only pans when a cursor gets near the edge
+of the screen, so it stays calm. It zooms out a step when the cursors spread apart
+and back in after they have been close for a couple of seconds. Press **C** to switch
+to a fixed view of the whole map and back. Tune it in `config.js` under `camera`.
 
 ### How a city grows
 
@@ -51,6 +54,7 @@ Prefecture ──prefect walks roads──► fire risk reset, fires put out
 |---|---|---|---|
 | House | 10 | 1×1 | Needs a road within 2 tiles. Tent 5 → Hovel 10 (water) → House 20 (water + food) people |
 | Road | 2 | 1×1 | Must join the main road, or nothing on it works |
+| Clear | 0 / 3 | 1×1 | Removes your own building or rubble (free), or chops down trees (3 denarii) |
 | Farm | 40 | 3×3 | Fertile soil only. 15 jobs. Sends carts of food to the nearest market within 40 road tiles |
 | Market | 40 | 2×2 | 8 jobs. Feeds houses that have it as their nearest market within 30 road tiles (closest first when food is short). Also stores food and carts it on to other markets up to 40 road tiles away |
 | Prefecture | 30 | 1×1 | 6 jobs. Its prefect roams up to 30 road tiles, stopping fires within 2 tiles |
