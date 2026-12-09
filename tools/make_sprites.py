@@ -1037,6 +1037,34 @@ def farm_tools(i, j, n=3):
         d.line([(t[0]-2, t[1]+3), (t[0]+2, t[1]-3)], fill=hx('#c9a26b')); d.rectangle([t[0]+1, t[1]-4, t[0]+3, t[1]-2], fill=hx('#d9dee4'))
     return draw
 
+def fountain(i, j, luxury=False):
+    """A well that has become a fountain (near a river or lake): a round stone basin with a jet of water.
+    luxury = the Senate-aura version: a two-tier marble fountain with a gold-topped column."""
+    c = P(i+.5, j+.5); x, y = R(c)
+    shadow_ell((x, y-2), 9, 4, 16 if luxury else 10)
+    def draw():
+        rim = hx('#f2efe6') if luxury else hx('#cfc4a6'); edge = hx('#9a9484') if luxury else hx('#8a7f63')
+        if luxury:   # paved square under it
+            poly([P(i+.04, j+.04), P(i+.96, j+.04), P(i+.96, j+.96), P(i+.04, j+.96)], hx('#e3dccb'), hx('#a89f88'))
+            for k in (1, 2): ln(P(i+.04+k*.3, j+.04), P(i+.04+k*.3, j+.96), hx('#d3cab4'))
+        d.rectangle([x-10, y-5, x+10, y], fill=rim)
+        d.ellipse([x-10, y-3, x+10, y+3], fill=rim, outline=edge)
+        d.ellipse([x-10, y-8, x+10, y-2], fill=rim, outline=edge)
+        d.ellipse([x-8, y-7, x+8, y-3], fill=hx('#3d9ad6'), outline=hx('#26658f'))
+        d.point((x-4, y-6), fill=hx('#bfe6ff')); d.point((x+3, y-4), fill=hx('#bfe6ff'))
+        if luxury:
+            d.rectangle([x-2, y-16, x+2, y-5], fill=rim, outline=edge)
+            d.ellipse([x-6, y-17, x+6, y-13], fill=rim, outline=edge)
+            d.ellipse([x-4, y-16, x+4, y-14], fill=hx('#3d9ad6'))
+            d.rectangle([x-1, y-24, x+1, y-17], fill=rim, outline=edge)
+            d.ellipse([x-2, y-27, x+2, y-23], fill=hx('#e8b923'), outline=hx('#8a6a10'))
+            for dx in (-5, 5): d.line([(x+dx, y-14), (x+dx*1.6, y-6)], fill=hx('#9fd8ff'))
+            for k in range(6): d.point((x - 9 + k * 3, y - 1 + (k % 2)), fill=hx('#e8b923'))   # gold trim
+        else:
+            d.line([(x, y-5), (x, y-15)], fill=hx('#9fd8ff')); d.line([(x+1, y-5), (x+1, y-14)], fill=hx('#7cc4f0'))
+            for dx in (-3, 3): d.line([(x, y-15), (x+dx, y-8)], fill=hx('#9fd8ff'))
+    return draw
+
 def aura_badge():
     """Small gold laurel badge shown over a building inside its Senate's aura."""
     def draw():
