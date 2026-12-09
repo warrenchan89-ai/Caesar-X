@@ -10,7 +10,8 @@
 // =====================================================================
 
 (function () {
-  const GRASS = 0, WATER = 1, TREE = 2, FERTILE = 3;
+  const GRASS = 0, WATER = 1, TREE = 2, FERTILE = 3, ROCK = 4, ORE = 5;
+  const GOODS = ['stone', 'iron'];   // what warehouses store
   const PUBLIC = -1; // owner of the main road
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -57,6 +58,7 @@
         index: i, name: p.name, money: config.startMoney, tax: config.defaultTax,
         mood: config.mood.start, food: 0, pop: 0, workforce: 0, jobs: 0, employed: 0,
         fedShare: 0, income: 0, taxIncome: 0, foodSales: 0, wages: 0, trade: 0, moodReason: '',
+        stone: 0, iron: 0,
       }));
       this.mainRoadY = Math.floor(this.h / 2);
       this.generateMap(config.map.seed);
@@ -113,8 +115,31 @@
           blob(cx, cy, 2.6 + rnd() * 2, FERTILE, 0.95, (x, y) => Math.abs(y - this.mainRoadY) < 1);
         }
       }
-      // Patches of trees, kept away from the players' suggested start points.
       const starts = this.cfg.players.map(p => ({ x: p.startX, y: p.startY }));
+      // Rock outcrops (quarries) and iron ore (mines), spread over both sides of the
+      // river and kept away from the start points, so no spot has everything.
+      const keep = this.cfg.map.resourceKeepOut || 0;
+      const awayFromStart = (x, y) => Math.abs(y - this.mainRoadY) < 2 ||
+        starts.some(s => Math.hypot(s.x - x, s.y - y) < keep);
+      const spot = side => {
+        for (let tries = 0; tries < 40; tries++) {
+          const cx = side === 0 ? 3 + rnd() * (w * 0.42 - 6) : w * 0.58 + 3 + rnd() * (w * 0.42 - 6);
+          const cy = 3 + rnd() * (h - 6);
+          if (!awayFromStart(cx, cy)) return [cx, cy];
+        }
+        return [side === 0 ? 3 : w - 4, 3];
+      };
+      for (let side = 0; side < 2; side++) {
+        for (let k = 0; k < (this.cfg.map.rockOutcrops || 0); k++) {
+          const [cx, cy] = spot(side);
+          blob(cx, cy, 1.6 + rnd() * 1.4, ROCK, 0.9, awayFromStart);
+        }
+        for (let k = 0; k < (this.cfg.map.orePatches || 0); k++) {
+          const [cx, cy] = spot(side);
+          blob(cx, cy, 1.8 + rnd() * 1.0, ORE, 0.85, awayFromStart);
+        }
+      }
+      // Patches of trees, kept away from the players' suggested start points.
       for (let f = 0; f < this.cfg.map.forests; f++) {
         blob(Math.floor(rnd() * w), Math.floor(rnd() * h), 2 + rnd() * 2.5, TREE, 0.75,
           (x, y) => starts.some(s => Math.abs(s.x - x) < 6 && Math.abs(s.y - y) < 6));
@@ -143,15 +168,27 @@
         const t = this.terrainAt(tx, ty);
         if (t === WATER) return { ok: false, reason: 'Water' };
         if (t === TREE) return { ok: false, reason: 'Trees' };
+        if (t === ROCK) return { ok: false, reason: 'Rocks' };
         const b = this.buildingAt(tx, ty);
         if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
         if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
+      }
+      if (d.needsRock && !this.sideTiles({ x, y, w: d.w, h: d.h }).some(([tx, ty]) => this.terrainAt(tx, ty) === ROCK)) {
+        return { ok: false, reason: 'Quarries must touch grey rocks' };
+      }
+      if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
+        return { ok: false, reason: 'Mines must stand on iron ore' };
       }
       if (d.needsMarket && !this.nextToMarket({ x, y, w: d.w, h: d.h, owner: player })) {
         return { ok: false, reason: 'Must be next to your market' };
       }
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
       return { ok: true };
+    }
+
+    footprintHas(x, y, w, h, kind) {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.terrainAt(x + i, y + j) === kind) return true;
+      return false;
     }
 
     // Is one of this owner's markets right beside the rectangle?
@@ -170,6 +207,7 @@
         road: false, workers: 0, staff: 0, risk: 0, burning: 0,
         stock: 0, inTransit: 0, noMarket: false, walkerId: 0, cooldown: 0,
       };
+      if (type === 'warehouse') b.goods = { stone: 0, iron: 0 };
       this.buildings.set(b.id, b);
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.grid[this.idx(x + i, y + j)] = b.id;
       return b;
@@ -193,6 +231,7 @@
     demolish(player, x, y) {
       const b = this.buildingAt(x, y);
       if (!b && this.inside(x, y) && this.terrainAt(x, y) === TREE) return this.clearTree(player, x, y);
+      if (!b && this.inside(x, y) && this.terrainAt(x, y) === ROCK) return { ok: false, reason: 'Rocks cannot be cleared' };
       if (!b) return { ok: false, reason: 'Nothing here' };
       if (b.owner === PUBLIC) return { ok: false, reason: 'The main road stays' };
       if (b.owner !== player) return { ok: false, reason: 'Not your building' };
@@ -327,12 +366,12 @@
 
     // Markets this rectangle can send carts to (road distance <= range).
     // Returns a Map of market id -> road distance.
-    marketsInRange(r, owner, range, exceptId) {
+    marketsInRange(r, owner, range, exceptId, type = 'market') {
       const starts = this.sideTiles(r).filter(([x, y]) => this.isRoad(x, y) && this.connected[this.idx(x, y)]);
       const roads = this.roadDistances(starts, range);
       const out = new Map();
       for (const m of this.buildings.values()) {
-        if (m.type !== 'market' || m.owner !== owner || m.id === exceptId || !m.road) continue;
+        if (m.type !== type || m.owner !== owner || m.id === exceptId || !m.road) continue;
         let best = Infinity;
         for (const [x, y] of this.accessTiles(m)) { const d = roads.get(this.idx(x, y)); if (d !== undefined && d < best) best = d; }
         if (best <= range) out.set(m.id, best);
@@ -366,6 +405,19 @@
       return links;
     }
 
+    // Quarry/mine -> warehouse links for one player (for drawing).
+    goodsLinks(owner) {
+      const links = [];
+      for (const b of this.buildings.values()) {
+        const d = this.def(b.type);
+        if (b.owner !== owner || !b.road || !d || !d.makes) continue;
+        for (const id of this.marketsInRange(b, owner, d.cartRange, b.id, 'warehouse').markets.keys()) {
+          links.push({ from: b.id, to: id, kind: d.makes });
+        }
+      }
+      return links;
+    }
+
     // What a building WOULD reach if placed here (for the placement preview).
     // For walkers this is the most they could ever reach in one trip.
     previewReach(player, type, x, y) {
@@ -378,6 +430,24 @@
           if (b.type === 'house' && b.owner === player && rectGap(b, fake) <= d.radius) houses.add(b.id);
         }
         return { roads: new Map(), buildings: houses };
+      }
+      if (d.makes || type === 'warehouse') {
+        const starts = this.sideTiles(fake).filter(([tx, ty]) => this.isRoad(tx, ty) && this.connected[this.idx(tx, ty)]);
+        if (d.makes) {
+          const r = this.marketsInRange(Object.assign({ owner: player }, fake), player, d.cartRange, 0, 'warehouse');
+          return { roads: new Map(), linkRoads: r.roads, buildings: new Set(), links: new Set(r.markets.keys()) };
+        }
+        // A warehouse links to every quarry and mine whose carts could reach it.
+        let far = 0;
+        for (const t of Object.values(this.cfg.buildings)) if (t.makes) far = Math.max(far, t.cartRange);
+        const roads = this.roadDistances(starts, far);
+        const links = new Set();
+        for (const p of this.buildings.values()) {
+          const pd = this.def(p.type);
+          if (!pd || !pd.makes || p.owner !== player || !p.road) continue;
+          if (this.accessTiles(p).some(([tx, ty]) => { const dd = roads.get(this.idx(tx, ty)); return dd !== undefined && dd <= pd.cartRange; })) links.add(p.id);
+        }
+        return { roads: new Map(), linkRoads: roads, buildings: new Set(), links };
       }
       if (type === 'tradepost') {
         const buildings = new Set();
@@ -525,6 +595,7 @@
         const m = this.buildings.get(wk.target);
         if (m) m.inTransit = Math.max(0, m.inTransit - wk.load);
         if (m && m.type === 'market' && !failed) m.stock += wk.load;
+        if (m && m.type === 'warehouse' && !failed && wk.good) { m.goods[wk.good] += wk.load; this.updateTotals(); }
       } else if (home) {
         home.walkerId = 0;
         home.cooldown = this.cfg.walkerRestSteps;
@@ -634,6 +705,33 @@
             target.inTransit += d.cartLoad;
             const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad });
             if (best.path.length === 0) this.arrive(cart, f);
+          }
+        }
+
+        // 2a. Quarries and mines dig stone and iron; a cart takes each load to
+        //     the nearest warehouse (by road) that still has room.
+        const stores = mine.filter(b => b.type === 'warehouse' && b.road && !b.burning);
+        for (const q of jobsites) {
+          const d = this.def(q.type);
+          if (!d.makes) continue;
+          q.stock = Math.min(d.cartLoad * 3, q.stock + d.perMonth * q.staff);
+          q.noStore = false;
+          if (!q.road || q.burning) continue;
+          while (q.stock >= d.cartLoad) {
+            const open = stores.filter(s => this.storeRoom(s) >= d.cartLoad);
+            const goals = open.flatMap(s => this.accessTiles(s));
+            let best = null;
+            for (const [sx, sy] of this.accessTiles(q)) {
+              const path = goals.length ? this.roadPath(sx, sy, goals) : null;
+              if (path && path.length <= d.cartRange && (!best || path.length < best.path.length)) best = { sx, sy, path };
+            }
+            if (!best) { q.noStore = true; break; }
+            const end = best.path.length ? best.path[best.path.length - 1] : [best.sx, best.sy];
+            const target = open.find(s => this.accessTiles(s).some(([x, y]) => x === end[0] && y === end[1]));
+            q.stock -= d.cartLoad;
+            target.inTransit += d.cartLoad;
+            const cart = this.spawnWalker('cart', p.index, q, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad, good: d.makes });
+            if (best.path.length === 0) this.arrive(cart, q);
           }
         }
 
@@ -846,9 +944,17 @@
       return true;
     }
 
+    // Space left in a warehouse, counting carts already on their way.
+    storeRoom(s) {
+      return this.def('warehouse').capacity - GOODS.reduce((t, g) => t + s.goods[g], 0) - s.inTransit;
+    }
+
     updateTotals() {
-      for (const p of this.players) p.pop = 0;
-      for (const b of this.buildings.values()) if (b.type === 'house') this.players[b.owner].pop += b.pop;
+      for (const p of this.players) { p.pop = 0; for (const g of GOODS) p[g] = 0; }
+      for (const b of this.buildings.values()) {
+        if (b.type === 'house') this.players[b.owner].pop += b.pop;
+        if (b.type === 'warehouse') for (const g of GOODS) this.players[b.owner][g] += b.goods[g];
+      }
       this.totalPop = this.players.reduce((s, p) => s + p.pop, 0);
     }
 
@@ -859,7 +965,8 @@
     }
   }
 
-  Sim.TERRAIN = { GRASS, WATER, TREE, FERTILE };
+  Sim.TERRAIN = { GRASS, WATER, TREE, FERTILE, ROCK, ORE };
+  Sim.GOODS = GOODS;
   Sim.PUBLIC = PUBLIC;
   Sim.rectGap = rectGap;
   if (typeof module !== 'undefined') module.exports = Sim; else window.Sim = Sim;
