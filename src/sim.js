@@ -709,12 +709,25 @@
         }
         p.fedShare = pop > 0 ? fedPeople / pop : 0;
 
-        // 4. Spare food in markets is sold automatically.
+        // 4. Spare food is sold, but only once every market connected to this
+        //    one (through any chain of links) is full. Until then it is shared.
         p.foodSales = 0;
         p.food = 0;
+        const group = new Map();   // market id -> id of its connected network
+        for (const m of markets) {
+          if (group.has(m.id)) continue;
+          const todo = [m.id];
+          group.set(m.id, m.id);
+          while (todo.length) {
+            for (const id of (links.get(todo.pop()) || new Map()).keys()) {
+              if (!group.has(id)) { group.set(id, m.id); todo.push(id); }
+            }
+          }
+        }
+        const hungryGroup = new Set();
+        for (const m of markets) if (m.stock + m.inTransit < cfg.marketReserve) hungryGroup.add(group.get(m.id));
         for (const m of mine.filter(b => b.type === 'market')) {
-          // Keep food for a hungry linked market instead of selling it.
-          const hungry = [...(links.get(m.id) || new Map()).keys()].some(id => { const o = this.buildings.get(id); return o && o.stock + o.inTransit < cfg.marketReserve; });
+          const hungry = group.has(m.id) && hungryGroup.has(group.get(m.id));
           if (m.stock > cfg.marketReserve && !hungry) {
             const sold = Math.floor(m.stock - cfg.marketReserve);
             m.stock -= sold;

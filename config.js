@@ -63,7 +63,7 @@ window.CONFIG = {
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
                   needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
-                  serveRange: 30,                   // families walk up to this many road tiles to their nearest market
+                  serveRange: 20,                   // families walk up to this many road tiles to their nearest market
                   cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month

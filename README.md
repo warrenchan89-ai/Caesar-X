@@ -66,7 +66,7 @@ Prefecture ──prefect walks roads──► fire risk reset, fires put out
 | Road | 2 | 1×1 | Must join the main road, or nothing on it works |
 | Clear | 0 / 3 | 1×1 | Removes your own building or rubble (free), or chops down trees (3 denarii) |
 | Farm | 40 | 3×3 | Fertile soil only. 15 jobs. Sends carts of food to the nearest market within 40 road tiles |
-| Market | 40 | 2×2 | 8 jobs. Feeds houses that have it as their nearest market within 30 road tiles (closest first when food is short). Also stores food and carts it on to other markets up to 40 road tiles away |
+| Market | 40 | 2×2 | 8 jobs. Feeds houses that have it as their nearest market within 20 road tiles (closest first when food is short). Also stores food and carts it on to other markets up to 40 road tiles away |
 | Prefecture | 30 | 1×1 | 6 jobs. Its prefect roams up to 30 road tiles, stopping fires within 2 tiles |
 | Well | 5 | 1×1 | Water for houses within 2 tiles in a square. No road needed |
 | Trading post | 60 | 2×2 | 4 jobs. Must be right next to your market. Once both cities have one, each earns money monthly (more people = more trade, a little less the further apart they are) |
@@ -86,6 +86,8 @@ Farms send a cart for every full load of 10 food, so several carts can be on the
 Markets double as granaries. A market with spare food sends carts of up to 30 food (up to 3
 a month) to a linked market (within 40 road tiles) until that one has caught up, so a chain
 of markets can feed a district far from the farms.
+Markets even out their food: each sends carts to the neediest market it links to.
+Spare food is only sold once every market in the connected chain has a full store (40).
 
 Each house keeps a small store of about 2 months of food. A house only drops a level once
 its store is empty, so one bad month doesn't wreck a street. When placing a farm or market: **gold dots** on roads = in reach of

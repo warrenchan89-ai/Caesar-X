@@ -292,4 +292,22 @@ test('a house rides out a hungry month on its pantry', () => {
   assert.strictEqual(h.level, 2);
 });
 
+test('spare food is only sold once every connected market is full', () => {
+  const sim = freshSim();
+  sim.cfg.buildings.market.linkRange = 12;     // A links to B, B links to C, A does not reach C
+  const y = sim.mainRoadY;
+  sim.players[0].money = 10000;
+  for (const x of [4, 14, 24]) assert.ok(sim.place(0, 'market', x, y + 1).ok);
+  for (let i = 0; i < 12; i++) sim.place(0, 'house', 40 + i, y - 1);   // workers, out of market reach
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 10; });
+  const a = sim.buildingAt(4, y + 1), b = sim.buildingAt(14, y + 1), c = sim.buildingAt(24, y + 1);
+  a.stock = 100; b.stock = 45; c.stock = 0;
+  run(sim, 1);
+  assert.strictEqual(sim.players[0].foodSales, 0, 'C is still hungry, so nothing is sold');
+  // Once every market is full, the extra is sold.
+  [a, b, c].forEach(m => { m.stock = 80; m.inTransit = 0; });
+  run(sim, 1);
+  assert.ok(sim.players[0].foodSales > 0);
+});
+
 console.log(passed + ' tests passed');
