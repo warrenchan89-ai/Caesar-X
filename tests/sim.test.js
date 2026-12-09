@@ -711,4 +711,22 @@ test('people on foot walk at half speed; carts keep their speed', () => {
   assert.strictEqual(cart.x, 18, 'caravan: 8 tiles in 4 steps');
 });
 
+test('the ground painter paints the whole map (blue river, grey rocks) in good time', () => {
+  const TP = require('../src/terrain.js');
+  const sim = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  const T = 56, A = 20 * Math.PI / 180, CA = Math.cos(A), SA = Math.sin(A), SQ = 0.62, PAD = 160;
+  const OX = sim.h * SA * T + PAD, OY = PAD;
+  const t0 = Date.now();
+  const g = TP.paint(sim, { T, CA, SA, SQ, OX, OY, width: (sim.w * CA + sim.h * SA) * T + PAD * 2, height: (sim.w * SA + sim.h * CA) * T * SQ + PAD * 2 });
+  const ms = Date.now() - t0;
+  let blue = 0, opaque = 0;
+  for (let k = 0; k < g.data.length; k += 4) {
+    if (g.data[k + 3]) opaque++;
+    if (g.data[k + 2] > g.data[k] + 60) blue++;
+  }
+  assert.ok(opaque > g.w * g.h * 0.4, 'map painted');
+  assert.ok(blue > 20000, 'water painted: ' + blue);
+  assert.ok(ms < 8000, 'painted in ' + ms + ' ms');
+});
+
 console.log(passed + ' tests passed');
