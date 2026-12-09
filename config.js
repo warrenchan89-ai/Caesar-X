@@ -14,14 +14,14 @@ window.CONFIG = {
 
   // ---------------- MAP ----------------
   map: {
-    width: 96,         // map width in tiles
-    height: 64,        // map height in tiles
+    width: 136,        // map width in tiles
+    height: 90,        // map height in tiles
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
-    forests: 16,       // how many patches of trees
-    fertilePatches: 6, // patches of fertile soil on each side of the river (farms only grow there)
-    rockOutcrops: 3,   // grey rock outcrops on each side of the river (quarries are built beside them)
-    orePatches: 2,     // rusty iron ore patches on each side of the river (mines are built on them)
+    forests: 32,       // how many patches of trees
+    fertilePatches: 10, // patches of fertile soil on each side of the river (farms only grow there)
+    rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
+    orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)
     resourceKeepOut: 10, // rock and ore stay at least this many tiles from each player's start
   },
 
@@ -63,8 +63,12 @@ window.CONFIG = {
   buildings: {
     house:      { name: 'House',      cost: 10, w: 1, h: 1, fireRate: 2 },
     road:       { name: 'Road',       cost: 2,  w: 1, h: 1 },
-    farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
-                  needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
+    farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, food: 'grain', foodPerMonth: 15, fireRate: 2,
+                  needsFertile: true, cartLoad: 10, cartRange: 40,   // cartRange = max road tiles to a market
+                  toolsBonus: 0.5,     // a farm with tools grows 50% more
+                  toolsMonths: 12 },   // a set of tools (taken from your warehouse) lasts this many months
+    wharf:      { name: 'Fishing wharf', cost: 60, w: 2, h: 2, workers: 8, food: 'fish', foodPerMonth: 10, fireRate: 2,
+                  needsShore: true, cartLoad: 10, cartRange: 40 },   // part water, part land; fish carts go to markets
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
                   serveRange: 20,                   // families walk up to this many road tiles to their nearest market
                   cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
@@ -74,7 +78,10 @@ window.CONFIG = {
                   warehouseRange: 20 },             // must be within this many road tiles of one of your warehouses
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
-    well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },
+    well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2,
+                  waterNear: 4,        // within this many tiles of a river or lake it is a fountain...
+                  fountainRadius: 3,   // ...which reaches this far
+                  luxuryRadius: 4 },   // inside your Senate aura it is a luxury fountain, reaching this far
 
     // Stone and iron (Phase 2). Carts take each load by road to your nearest warehouse with room.
     //  makes = what it produces, perMonth = how much with every job filled
@@ -84,8 +91,11 @@ window.CONFIG = {
     mine:       { name: 'Iron mine',  cost: 60, w: 2, h: 2, workers: 10, fireRate: 1,
                   makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 80,
                   needsOre: true },                 // must stand on rusty iron ore ground
-    warehouse:  { name: 'Warehouse',  cost: 40, w: 2, h: 2, workers: 4, fireRate: 2,
-                  capacity: 200 },                  // most stone + iron it holds
+    warehouse:  { name: 'Warehouse',  cost: 50, w: 3, h: 3, workers: 4, fireRate: 2,
+                  capacity: 400 },                  // most goods it holds (grain, fish, stone, iron, tools, weapons)
+    smithery:   { name: 'Smithery',   cost: 80, w: 2, h: 2, workers: 10, fireRate: 3,
+                  crafts: true, perMonth: 2,        // iron turned into tools (until every farm has a set) or weapons
+                  cartLoad: 2, cartRange: 80 },     // iron comes from, and goods go to, a warehouse within this many road tiles
 
     // The Senate (one per player) fixes your city centre. Buildings inside its
     // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
@@ -112,9 +122,6 @@ window.CONFIG = {
     crewSpeed: 2,          // road tiles a prefect runs each step when fighting a fire
   },
 
-  // ---------------- HOUSES ----------------
-  //  Level 1 needs a road. Level 2 also needs water (a well).
-  //  Level 3 also needs food (from the nearest market by road, if it has enough).
   music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off
 
   treeClearCost: 3,        // denarii to chop down the trees on one tile with Clear
@@ -129,7 +136,12 @@ window.CONFIG = {
     { name: 'Tent',  capacity: 5,  taxPerPerson: 0.10, fireRateFactor: 1.5 },
     { name: 'Hovel',  capacity: 10, taxPerPerson: 0.15, fireRateFactor: 1.0 },
     { name: 'House', capacity: 20, taxPerPerson: 0.20, fireRateFactor: 0.8 },
+    { name: 'Villa', capacity: 30, taxPerPerson: 0.30, fireRateFactor: 0.7 },
   ],
+  //  Tent needs a road + water (a well). Hovel also needs grain. House also needs fish.
+  //  Villa: everything a House needs, inside your Senate aura.
+  fishPerPersonPerMonth: 0.05, // fish eaten by each person each month
+  noWaterGraceMonths: 2,       // a house without water loses one person a month after this many months
   foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
   houseFoodMonths: 2,          // months of spare food a house keeps, so one bad month doesn't drop its level
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)
@@ -155,7 +167,7 @@ window.CONFIG = {
 
   // ---------------- PLAYERS ----------------
   players: [
-    { name: 'Player 1', color: '#e0523f', startX: 18, startY: 29 },
-    { name: 'Player 2', color: '#3f86e0', startX: 77, startY: 29 },
+    { name: 'Player 1', color: '#e0523f', startX: 26, startY: 42 },
+    { name: 'Player 2', color: '#3f86e0', startX: 109, startY: 42 },
   ],
 };

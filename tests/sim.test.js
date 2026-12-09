@@ -78,19 +78,20 @@ test('houses on roads that do not reach the main road stay empty', () => {
 test('settlers walk in along the roads', () => {
   const sim = freshSim();
   sim.place(0, 'house', 30, sim.mainRoadY - 1);
+  sim.place(0, 'well', 31, sim.mainRoadY - 2);
   run(sim, 1.2);
   assert.ok([...sim.walkers.values()].some(w => w.kind === 'migrant'), 'a settler group is walking');
   run(sim, 6);
   assert.ok(sim.players[0].pop > 0);
 });
 
-test('houses fed by the nearest market become villas', () => {
+test('houses with water and grain (no fish) grow into hovels', () => {
   const sim = freshSim();
   buildTown(sim);
   run(sim, 60);
   const houses = [...sim.buildings.values()].filter(b => b.type === 'house');
-  assert.ok(houses.every(h => h.level === 2), 'all villas: ' + houses.map(h => h.level));
-  assert.ok(sim.players[0].pop > 150, 'pop ' + sim.players[0].pop);
+  assert.ok(houses.every(h => h.level === 1), 'all hovels: ' + houses.map(h => h.level));
+  assert.ok(sim.players[0].pop > 80, 'pop ' + sim.players[0].pop);
 });
 
 test('without a prefecture buildings burn down to rubble', () => {
@@ -157,6 +158,7 @@ test('lose when both players stay in debt', () => {
 test('unemployment lowers mood', () => {
   const sim = freshSim();
   for (let x = 0; x < 40; x++) sim.place(0, 'house', x, sim.mainRoadY - 1);
+  for (let x = 1; x < 40; x += 4) sim.place(0, 'well', x, sim.mainRoadY - 2);
   let lowest = 100, reason = '';
   for (let i = 0; i < 40; i++) {
     run(sim, 1);
@@ -174,6 +176,7 @@ test('markets pass food along a chain to a far market', () => {
   sim.place(0, 'market', 30, y + 1);   // 25+ tiles from the farm: in range
   sim.place(0, 'market', 60, y + 1);   // 55+ tiles from the farm: only reachable via the middle market
   for (let x = 0; x < 10; x++) sim.place(0, 'house', 54 + x, y - 1);  // only the far district has houses
+  sim.place(0, 'well', 56, y - 2); sim.place(0, 'well', 61, y - 2);
   sim.place(0, 'prefecture', 40, y + 1);
   const far = sim.buildingAt(60, y + 1);
   let reached = false;
@@ -193,6 +196,8 @@ test('trading posts must be near your warehouse by road and earn both players mo
   sim.place(1, 'warehouse', 50, y + 1);
   assert.ok(sim.place(1, 'tradepost', 54, y + 1).ok);
   for (let x = 0; x < 12; x++) { sim.place(0, 'house', 4 + x, y - 1); sim.place(1, 'house', 48 + x, y - 1); }
+  for (const x of [6, 11]) sim.place(0, 'well', x, y - 2);
+  for (const x of [50, 55]) sim.place(1, 'well', x, y - 2);
   run(sim, 12);
   assert.ok(sim.players[0].trade > 0 && sim.players[1].trade > 0, 'trade ' + sim.players[0].trade);
   assert.ok(sim.tradeRoute.factor < 1);
@@ -286,11 +291,11 @@ test('a house rides out a hungry month on its pantry', () => {
   sim.place(0, 'house', 10, y - 1);
   sim.place(0, 'well', 11, y - 2);
   const h = sim.buildingAt(10, y - 1);
-  h.pop = 10; h.level = 2; h.water = true;
+  h.pop = 10; h.level = 1; h.water = true;
   h.food = 10 * CONFIG.foodPerPersonPerMonth * CONFIG.houseFoodMonths;   // full pantry, no market at all
   run(sim, 1);
   assert.ok(h.fed, 'ate from the pantry');
-  assert.strictEqual(h.level, 2);
+  assert.strictEqual(h.level, 1);
 });
 
 test('spare food is only sold once every connected market is full', () => {
@@ -315,6 +320,7 @@ test('spare food is only sold once every connected market is full', () => {
 function workers(sim, p, x0, n = 12) {
   const y = sim.mainRoadY;
   for (let i = 0; i < n; i++) sim.place(p, 'house', x0 + i, y - 1);
+  for (let i = 1; i < n; i += 4) sim.place(p, 'well', x0 + i, y - 2);
   [...sim.buildings.values()].filter(b => b.type === 'house' && b.owner === p).forEach(b => { b.pop = 10; b.level = 1; b.water = true; });
   sim.updateTotals();
 }
@@ -412,7 +418,7 @@ test('the Senate costs money and stone from your warehouses, one each', () => {
   stoneIn(sim, 0, 30, 25); stoneIn(sim, 0, 34, 25);
   assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
   assert.strictEqual(sim.players[0].stone, 10);
-  assert.strictEqual(sim.players[0].money, 1000 - 40 - 40 - CONFIG.buildings.senate.cost);
+  assert.strictEqual(sim.players[0].money, 1000 - 2 * CONFIG.buildings.warehouse.cost - CONFIG.buildings.senate.cost);
   assert.strictEqual(sim.canPlace(0, 'senate', 16, y + 1).reason, 'Only one Senate each');
   assert.strictEqual(sim.canPlace(1, 'senate', 50, y + 1).ok, false, 'player 2 has no stone');
 });
@@ -441,9 +447,9 @@ test('inside the aura: more tax, more output, faster carts and instant house lev
   // Instant level: a fed, watered house in the aura jumps two levels at once.
   h0.level = 0; h0.food = 10; sim.buildingAt(70, y + 1) || sim.place(0, 'market', 14, y + 1);
   h1.level = 0; h1.food = 10; sim.place(1, 'market', 66, y + 1);
-  for (const m of [...sim.buildings.values()].filter(b => b.type === 'market')) m.stock = 50;
+  for (const m of [...sim.buildings.values()].filter(b => b.type === 'market')) { m.stock = 50; m.fish = 50; }
   run(sim, 1);
-  assert.strictEqual(h0.level, 2, 'aura house jumped to house');
+  assert.strictEqual(h0.level, 3, 'aura house with grain + fish jumped to villa');
   assert.strictEqual(h1.level, 1, 'outside house moved one step');
 });
 
@@ -498,6 +504,108 @@ test('with no well in reach the fire burns the house down', () => {
   assert.strictEqual(sim.sendFireCrew(h), false);
   run(sim, sim.cfg.fire.burnMonths + 1);
   assert.strictEqual(sim.buildingAt(35, sim.mainRoadY - 1).type, 'rubble');
+});
+
+// ---------------- Phase 2, round 3: fish, smithery, house ladder, fountains, warehouses
+const { WATER } = Sim.TERRAIN;
+function lake(sim, x, y, w, h) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) sim.terrain[sim.idx(x + i, y + j)] = WATER;
+}
+
+test('wharfs sit on the shore and their fish lifts hovels to houses', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  lake(sim, 20, y + 2, 12, 8);
+  assert.ok(/shore/.test(sim.canPlace(0, 'wharf', 10, y + 1).reason), 'all land: no');
+  assert.ok(/shore/.test(sim.canPlace(0, 'wharf', 24, y + 4).reason), 'all water: no');
+  assert.ok(sim.place(0, 'wharf', 22, y + 1).ok, 'top row land, bottom row water');
+  const wh = sim.buildingAt(22, y + 1);
+  assert.ok(wh.boatPath.length > 3, 'boat has open water to sail');
+  buildTown(sim);
+  run(sim, 60);
+  const houses = [...sim.buildings.values()].filter(b => b.type === 'house');
+  assert.ok(houses.every(h => h.level === 2), 'all houses: ' + houses.map(h => h.level));
+  assert.ok(sim.players[0].fishShare > 0.9);
+});
+
+test('no well: no settlers, and residents drift away after a short grace', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 30, y - 1);
+  run(sim, 4);
+  assert.strictEqual(sim.players[0].pop, 0, 'nobody moves into a dry tent');
+  const h = sim.buildingAt(30, y - 1);
+  h.pop = 5; sim.updateTotals();
+  run(sim, CONFIG.noWaterGraceMonths);
+  assert.strictEqual(h.pop, 5, 'grace months');
+  run(sim, 2);
+  assert.ok(h.pop <= 4 && h.pop >= 2, 'leaving one a month: ' + h.pop);
+});
+
+test('wells near water become fountains; inside the Senate aura, luxury fountains', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  lake(sim, 60, 2, 4, 4);
+  sim.place(0, 'well', 10, 5); sim.place(0, 'well', 58, 8);
+  assert.strictEqual(sim.buildingAt(10, 5).kind, 'well');
+  assert.strictEqual(sim.buildingAt(58, 8).kind, 'fountain');
+  sim.place(0, 'house', 55, 8);
+  assert.ok(sim.buildingAt(55, 8).water, 'fountain reaches 3 tiles');
+  stoneIn(sim, 0, 40, 60);
+  sim.place(0, 'well', 14, y - 2);
+  sim.place(0, 'house', 18, y - 2);
+  assert.ok(!sim.buildingAt(18, y - 2).water, 'plain well reaches only 2');
+  assert.ok(sim.place(0, 'senate', 12, y + 1).ok);
+  assert.strictEqual(sim.buildingAt(14, y - 2).kind, 'luxury');
+  assert.ok(sim.buildingAt(18, y - 2).water, 'luxury fountain reaches 4');
+});
+
+test('a smithery turns iron into tools; a farm with tools grows more', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  workers(sim, 0, 60, 16);
+  assert.ok(sim.place(0, 'warehouse', 10, y + 1).ok);
+  const store = sim.buildingAt(10, y + 1);
+  store.goods.iron = 20; sim.updateTotals();
+  assert.ok(sim.place(0, 'smithery', 16, y + 1).ok);
+  fertile(sim, 30, y + 1, 6, 3);
+  assert.ok(sim.place(0, 'farm', 30, y + 1).ok);
+  assert.ok(sim.place(0, 'farm', 33, y + 1).ok);
+  run(sim, 8);
+  const farms = [...sim.buildings.values()].filter(b => b.type === 'farm');
+  assert.ok(farms.every(f => f.tools > 0), 'every farm got tools: ' + farms.map(f => f.tools));
+  assert.ok(store.goods.iron < 20, 'iron used');
+  run(sim, 6);
+  assert.ok(store.goods.weapons > 0, 'weapons once the farms have tools: ' + JSON.stringify(store.goods));
+  const a = sim.buildingAt(30, y + 1);
+  a.stock = 0; a.tools = 5; a.staff = 1;
+  const before = a.stock;
+  sim.cfg.buildings.farm.cartLoad = 1000;
+  run(sim, 1);
+  const withTools = a.stock - before;
+  a.stock = 0; a.tools = 0; sim.players[0].tools = 0;
+  for (const s of sim.buildings.values()) if (s.goods) s.goods.tools = 0;
+  run(sim, 1);
+  assert.ok(withTools > a.stock * 1.3, withTools + ' vs ' + a.stock);
+});
+
+test('spare food goes to a warehouse, and a hungry market fetches it back', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  workers(sim, 0, 60, 12);
+  assert.ok(sim.place(0, 'market', 10, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 14, y + 1).ok);
+  const m = sim.buildingAt(10, y + 1), store = sim.buildingAt(14, y + 1);
+  m.stock = 100; m.fish = 90;
+  run(sim, 2);
+  assert.ok(store.goods.grain > 0 && store.goods.fish > 0, JSON.stringify(store.goods));
+  m.stock = 0; m.fish = 0; m.inTransit = 0; m.fishTransit = 0;
+  run(sim, 2);
+  assert.ok(m.stock > 0 && m.fish > 0, 'market restocked from the warehouse: ' + m.stock + ' ' + m.fish);
 });
 
 console.log(passed + ' tests passed');

@@ -266,6 +266,19 @@ def cart_load(x0, y0, x1, y1):
         w = (x1 - x0) // 2
         for bx, by in ((x0, y0+3), (x0+w, y0+3), (x0+w//2, y0)):
             d.rectangle([bx, by, bx+w, by+3], fill=hx('#e4ddd0'), outline=hx('#8a8478'))
+    elif CART_LOAD == 'fish':    # wicker basket of silver fish
+        d.ellipse([x0, y0+2, x1, y1+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
+        for k in range(3):
+            fx = x0 + 1 + k * (x1 - x0 - 2) // 3
+            d.line([(fx, y0+2), (fx+3, y0+1)], fill=hx('#c9d6dc')); d.point((fx+3, y0+2), fill=hx('#7f97a3'))
+    elif CART_LOAD == 'tools':   # crate with tool handles sticking out
+        d.rectangle([x0+1, y0+2, x1-1, y1], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
+        for k, fx in enumerate((x0+2, x0+4, x1-3)):
+            d.line([(fx, y0+2), (fx+1, y0-3)], fill=hx('#c9a26b')); d.point((fx+1, y0-4), fill=hx('#8a8f96'))
+    elif CART_LOAD == 'weapons': # spears and a red shield
+        for k, fx in enumerate((x0+1, x0+3, x0+5)):
+            d.line([(fx, y1), (fx+3, y0-4)], fill=hx('#6b4528')); d.point((fx+3, y0-5), fill=hx('#c9ced4'))
+        d.ellipse([x1-6, y0, x1, y1], fill=hx('#b8322a'), outline=hx('#5a1410')); d.point((x1-3, y0+3), fill=hx('#e8b923'))
     else:                        # dark rusty iron ore lumps
         for k, (bx, by) in enumerate(((x0+1, y0+3), (x0+(x1-x0)//2, y0+3), (x0+(x1-x0)//3, y0))):
             d.ellipse([bx-1, by, bx+4, by+4], fill=hx('#5a3a33') if k % 2 else hx('#7a4434'), outline=hx('#2a1a18'))
@@ -719,12 +732,27 @@ def quarry(i, j):
     shadow_box(i+.2, j+1.3, .6, .5, 10)
     def draw():
         poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#cbc3b0'), hx('#8a8272'))
-        # the pit: stepped terraces cut into the rock
-        for k, (inset, col) in enumerate(((.25, '#b3aa95'), (.45, '#9c937e'), (.65, '#857c68'))):
-            poly([P(i+inset, j+inset), P(i+1.3-inset*.3, j+inset), P(i+1.3-inset*.3, j+1.3-inset*.3), P(i+inset, j+1.3-inset*.3)], hx(col), hx('#6b6352'))
         for _ in range(30):
             x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(.1, 1.9)))
             d.point((x, y), fill=random.choice((hx('#a69d88'), hx('#ddd6c6'))))
+        # the pit: two stepped terraces cut DOWN into the rock. We see the far
+        # walls (inner back faces) and the floor; the near rim hides the rest.
+        GROUND = hx('#cbc3b0')
+        def pit(i0, j0, i1, j1, z0, z1, wall_l, wall_r, floor):
+            poly([P(i0, j0, z0), P(i1, j0, z0), P(i1, j0, z1), P(i0, j0, z1)], hx(wall_l), hx('#6b6352'))
+            poly([P(i0, j0, z0), P(i0, j1, z0), P(i0, j1, z1), P(i0, j0, z1)], hx(wall_r), hx('#6b6352'))
+            poly([P(i0, j0, z1), P(i1, j0, z1), P(i1, j1, z1), P(i0, j1, z1)], hx(floor))
+            for k in range(1, 4):   # chisel marks on the back wall
+                a = P(i0 + (i1-i0)*k/4, j0, z0-1); ln(a, (a[0], a[1] + (z0-z1)*ZS*.6), hx('#8a8272'))
+            # near rim: the ground in front of the pit covers the floor's front edge
+            above = GROUND if z0 == 0 else hx(rimcol[0])
+            poly([P(i0, j1, z0), P(i1, j1, z0), P(i1, j1, z1-1), P(i0, j1, z1-1)], above)
+            poly([P(i1, j0, z0), P(i1, j1, z0), P(i1, j1, z1-1), P(i1, j0, z1-1)], above)
+            ln(P(i0, j1, z0), P(i1, j1, z0), hx('#8a8272')); ln(P(i1, j0, z0), P(i1, j1, z0), hx('#8a8272'))
+        rimcol = ['#a69d88']
+        pit(i+.2, j+.2, i+1.2, j+1.15, 0, -7, '#a69d88', '#bdb4a0', '#a69d88')
+        pit(i+.38, j+.36, i+.95, j+.9, -7, -14, '#8a8170', '#9c937e', '#857c68')
+        stone_blocks(i+.48, j+.45, 2, -14)
         # cut blocks waiting for carts
         stone_blocks(i+1.35, j+1.3, 4)
         stone_blocks(i+1.45, j+1.4, 2, 4)
@@ -836,6 +864,307 @@ def senate(i, j):
             d.point((bx+3, by+3), fill=hx('#e8b923')); d.line([(bx+2, by+6), (bx+4, by+6)], fill=hx('#e8b923'))
     return draw
 
+# ---------------------------------------------------------------- Phase 2 round 3
+GOOD_KINDS = ('grain', 'fish', 'stone', 'iron', 'tools', 'weapons')
+
+def good_stack(i, j, good, n):
+    """n (1-4) stacks of one good sitting on a warehouse bay (one tile)."""
+    spots = [(.3, .3), (.68, .3), (.3, .68), (.68, .68)][:n]
+    spots.sort(key=lambda t: t[0] + t[1])
+    def draw():
+        for a, b in spots:
+            x, y = R(P(i+a, j+b))
+            if good == 'grain':
+                for dx, dy in ((-3, 0), (2, 0), (0, -4)):
+                    d.ellipse([x+dx-3, y+dy-5, x+dx+3, y+dy+1], fill=hx('#e2c27a'), outline=hx('#8f6f2e'))
+                    d.point((x+dx, y+dy-5), fill=hx('#8f6f2e'))
+            elif good == 'fish':
+                d.ellipse([x-5, y-4, x+5, y+2], fill=hx('#b8874f'), outline=hx('#5a3a22'))
+                d.line([(x-4, y-3), (x+4, y-3)], fill=hx('#8a5e34'))
+                for k in range(3):
+                    d.line([(x-3+k*2, y-4), (x-1+k*2, y-6)], fill=hx('#c9d6dc')); d.point((x-1+k*2, y-5), fill=hx('#6f8793'))
+            elif good == 'stone':
+                for dx, dy, h in ((-4, 0, 0), (1, 0, 0), (-2, -4, 1)):
+                    d.rectangle([x+dx, y+dy-4, x+dx+4, y+dy], fill=hx('#e4ddd0'), outline=hx('#8a8478'))
+                    d.line([(x+dx, y+dy-4), (x+dx+4, y+dy-4)], fill=hx('#f6f2ea'))
+            elif good == 'iron':
+                for row in range(3):
+                    for k in range(3 - row):
+                        bx = x - 5 + k * 4 + row * 2; by = y - row * 2
+                        d.rectangle([bx, by-2, bx+3, by], fill=hx('#4a4f57'), outline=hx('#22262b'))
+                        d.point((bx+1, by-2), fill=hx('#8a929c'))
+            elif good == 'tools':
+                d.rectangle([x-5, y-5, x+4, y], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
+                d.line([(x-5, y-3), (x+4, y-3)], fill=hx('#7c5230'))
+                for fx in (x-3, x, x+3):
+                    d.line([(fx, y-5), (fx+1, y-10)], fill=hx('#c9a26b')); d.rectangle([fx, y-11, fx+2, y-10], fill=hx('#8a8f96'))
+            elif good == 'weapons':
+                for fx in (x-4, x-2, x, x+2):
+                    d.line([(fx, y), (fx, y-12)], fill=hx('#6b4528')); d.point((fx, y-13), fill=hx('#d9dee4'))
+                d.line([(x-5, y-6), (x+3, y-6)], fill=hx('#4a2e1c'))
+                d.ellipse([x+2, y-8, x+7, y], fill=hx('#b8322a'), outline=hx('#5a1410')); d.point((x+4, y-4), fill=hx('#e8b923'))
+    return draw
+
+def warehouse3(i, j):
+    """3x3 store yard: timber decking in 8 bays, a small tiled gatehouse at the back-left corner."""
+    shadow_box(i+.05, j+.05, .9, .9, 22)
+    def draw():
+        poly([P(i+.02, j+.02), P(i+2.98, j+.02), P(i+2.98, j+2.98), P(i+.02, j+2.98)], hx('#8a5e3a'), hx('#3a2418'))
+        # raised deck edge
+        L, Rt = faces(i+.02, j+.02, 2.96, 2.96, 0, 3)
+        poly(L, hx('#6b4528'), hx('#3a2418')); poly(Rt, hx('#55361f'), hx('#3a2418'))
+        for k in range(1, 30):   # planks
+            a = i + .02 + k * .099
+            ln(P(a, j+.04, 3), P(a, j+2.96, 3), hx('#7a5032') if k % 3 else hx('#9a6c44'))
+        poly([P(i+.02, j+.02, 3), P(i+2.98, j+.02, 3), P(i+2.98, j+2.98, 3), P(i+.02, j+2.98, 3)], None, hx('#3a2418'))
+        for k in (1, 2):         # bay dividers
+            ln(P(i+k, j+.02, 3), P(i+k, j+2.98, 3), hx('#3a2418')); ln(P(i+.02, j+k, 3), P(i+2.98, j+k, 3), hx('#3a2418'))
+            ln(P(i+k, j+.02, 4), P(i+k, j+2.98, 4), hx('#b8874f')); ln(P(i+.02, j+k, 4), P(i+2.98, j+k, 4), hx('#b8874f'))
+        # gatehouse
+        wall_box(i+.12, j+.12, .76, .76, 3, 15, 'stone', band=False)
+        on_L(i+.3, i+.7, j+.88, 3, 12, hx('#2b1f22'), arch=True)
+        on_R(j+.3, j+.7, i+.88, 3, 12, hx('#2b1f22'))
+        pyramid(i+.05, j+.05, .9, 15, 9)
+        # blue sign post at the front corner
+        b0 = P(i+2.9, j+2.9); ln(b0, (b0[0], b0[1]-14), hx('#6b6b6b'))
+        bx, by = R((b0[0], b0[1]-14)); d.rectangle([bx-5, by-3, bx+5, by+1], fill=hx('#2f5fa8'), outline=hx('#1a3560'))
+    return draw
+
+def wharf(i, j):
+    """2x2 at the water's edge, Caesar 3 style: a big timber deck on piles over the water,
+    an open timber frame for drying nets and fish, two small white sheds with tiled roofs,
+    and steps down to a little landing jetty."""
+    shadow_box(i+1.0, j+.12, .65, .5, 14+4)
+    shadow_box(i+1.2, j+.75, .5, .45, 12+4)
+    def draw():
+        poly([P(i, j+.9), P(i+2, j+.9), P(i+2, j+2), P(i, j+2)], hx('#4a8fc4'))     # water
+        for k in range(8):
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(1.2, 1.95))); d.line([(x, y), (x+3, y)], fill=hx('#7cbbe3'))
+        poly([P(i, j), P(i+2, j), P(i+2, j+.9), P(i, j+.9)], hx('#c9b48a'), hx('#8f7a50'))   # shore
+        Z = 4; a0, a1, b0, b1 = i+.05, i+1.85, j+.08, j+1.55
+        # stone-and-timber quay wall with piles, then the deck
+        L, Rt = faces(a0, b0, a1-a0, b1-b0, -3, Z)
+        poly(L, hx('#5a3a22')); poly(Rt, hx('#4a2e1c'))
+        for k in range(10):
+            ln(P(a0 + (a1-a0)*k/9, b1, -4), P(a0 + (a1-a0)*k/9, b1, Z), hx('#2e1c12'))
+        for k in range(6):
+            ln(P(a1, b0 + (b1-b0)*k/5, -4), P(a1, b0 + (b1-b0)*k/5, Z), hx('#2e1c12'))
+        poly([P(a0, b0, Z), P(a1, b0, Z), P(a1, b1, Z), P(a0, b1, Z)], hx('#a8784a'), hx('#4a2e1c'))
+        for k in range(1, 16): ln(P(a0 + (a1-a0)*k/16, b0, Z), P(a0 + (a1-a0)*k/16, b1, Z), hx('#8a5f38'))
+        # steps down from the deck to a landing jetty at the front
+        for k in range(3):
+            poly([P(i+.4, b1 + k*.06, Z-1-k), P(i+.62, b1 + k*.06, Z-1-k), P(i+.62, b1+.06 + k*.06, Z-1-k), P(i+.4, b1+.06 + k*.06, Z-1-k)], hx('#8a5f38'), hx('#4a2e1c'))
+        poly([P(i+.36, j+1.73, 0), P(i+.66, j+1.73, 0), P(i+.66, j+1.97, 0), P(i+.36, j+1.97, 0)], hx('#a8784a'), hx('#4a2e1c'))
+        for u in (.38, .64):
+            ln(P(i+u, j+1.95, 0), P(i+u, j+1.95, 5), hx('#2e1c12'))
+        # open timber frame (posts and beams) over the left of the deck, nets and fish hung on it
+        f0, f1, g0, g1, H = i+.15, i+.85, j+.35, j+1.3, 16
+        posts = [(f0, g0), (f1, g0), (f0, g1), (f1, g1), ((f0+f1)/2, g0), ((f0+f1)/2, g1)]
+        back = [q for q in posts if q[1] == g0]; front = [q for q in posts if q[1] == g1]
+        for (u, v) in back: ln(P(u, v, Z), P(u, v, Z+H), hx('#4a2e1c'))
+        # goods under the frame
+        for (u, v) in ((.3, .6), (.45, .62), (.3, .85)):
+            bx, by = R(P(i+u, j+v, Z)); d.rectangle([bx-3, by-7, bx+3, by], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
+            d.line([(bx-3, by-4), (bx+3, by-4)], fill=hx('#3a2418'))
+        for (u, v) in ((.62, .75), (.7, 1.0), (.5, 1.05)):
+            bx, by = R(P(i+u, j+v, Z)); d.ellipse([bx-4, by-4, bx+4, by+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
+            for t in range(3): d.point((bx-2+t*2, by-3), fill=hx('#c9d6dc'))
+        for (u, v) in front: ln(P(u, v, Z), P(u, v, Z+H), hx('#4a2e1c'))
+        for (u0, v0), (u1, v1) in (((f0, g0), (f1, g0)), ((f0, g1), (f1, g1)), ((f0, g0), (f0, g1)), ((f1, g0), (f1, g1))):
+            ln(P(u0, v0, Z+H), P(u1, v1, Z+H), hx('#6b4528'))
+        for k in range(1, 5):   # cross rafters
+            u = f0 + (f1-f0)*k/5; ln(P(u, g0, Z+H), P(u, g1, Z+H), hx('#8b5a3a'))
+        for k in range(1, 7):   # fish hung along the front beam
+            q = R(lerp(P(f0, g1, Z+H), P(f1, g1, Z+H), k/7)); d.line([q, (q[0], q[1]+4)], fill=hx('#c9d6dc'))
+        # two small white sheds with tiled roofs on the right of the deck
+        WH = {'L': hx('#efe8d8'), 'R': hx('#d2cab6')}
+        def shed(i0, j0, w, dd, h, along_i=True):
+            L, Rt = faces(i0, j0, w, dd, Z, Z+h)
+            poly(L, WH['L'], sh(WH['L'], .6)); poly(Rt, WH['R'], sh(WH['R'], .6))
+            on_L(i0+w*.35, i0+w*.6, j0+dd, Z, Z+6, hx('#3a2a22'))
+            on_R(j0+dd*.3, j0+dd*.5, i0+w, Z+4, Z+6, hx('#3a2a22'))
+            if along_i: gable_i(i0-.05, j0-.05, w+.1, dd+.1, Z+h, 6, wall=WH)
+            else: gable_j(i0-.05, j0-.05, w+.1, dd+.1, Z+h, 6, wall=WH)
+        shed(i+1.0, j+.12, .65, .5, 10)
+        shed(i+1.2, j+.75, .5, .45, 9, along_i=False)
+        rx, ry = R(P(i+1.05, j+1.35, Z)); d.ellipse([rx-3, ry-2, rx+3, ry+1], outline=hx('#c9a26b'))
+    return draw
+
+def boat(f=0, facing='r'):
+    """Fishing boat seen from above at an angle (Caesar 3 style): a long pointed hull with a
+    curled prow, open deck with benches, a fisherman, and a curved white sail with a red cross."""
+    import math
+    def draw():
+        cx, cy = R(P(.5, .5)); cy += 2
+        fl = -1 if facing == 'l' else 1
+        ang = math.radians(22)
+        ux, uy = math.cos(ang)*fl, math.sin(ang)          # along the hull (towards the prow)
+        vx, vy = -math.sin(ang)*.5*fl, math.cos(ang)*.5   # across the hull, squashed for the view
+        def at(a, b, z=0): return (cx + ux*a + vx*b, cy + uy*a + vy*b - z)
+        bob = (0, 1, 0, -1)[f] * .4
+        # wake ripples
+        for k in range(3):
+            d.point(R(at(-15-k*3, (k % 2)*3 - 1 + (f+k) % 2)), fill=hx('#bfe6ff'))
+        # outer hull (dark rim) and its shadowed side
+        hull = [at(-12, 0, 2), at(-9, -5, 3), at(4, -6, 3), at(12, -1, 4), at(14, 0, 7), at(12, 2, 4), at(4, 6, 2), at(-9, 5, 2)]
+        side = [at(-9, 5, 2), at(4, 6, 2), at(12, 2, 4), at(11, 3, 0), at(3, 7, -1), at(-9, 6, -1)]
+        d.polygon([R(q) for q in side], fill=hx('#4a2e1c'))
+        d.polygon([R(q) for q in hull], fill=hx('#6b4528'), outline=hx('#2b1a10'))
+        # deck inside the rim
+        deck = [at(-10, 0, 2), at(-8, -3.5, 2), at(4, -4.5, 2), at(10, 0, 3), at(4, 4.5, 2), at(-8, 3.5, 2)]
+        d.polygon([R(q) for q in deck], fill=hx('#c9a26b'))
+        for a in (-5, 0, 5): d.line([R(at(a, -3.8, 2)), R(at(a, 3.8, 2))], fill=hx('#8b5a3a'))
+        # curled prow post
+        pr = at(14, 0, 7); d.line([R(pr), R(at(15, 0, 10))], fill=hx('#2b1a10')); d.point(R(at(14, 0, 11)), fill=hx('#2b1a10'))
+        # net basket and catch
+        b = R(at(-6, 1.5, 3)); d.ellipse([b[0]-2, b[1]-2, b[0]+2, b[1]+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
+        d.point((b[0]-1, b[1]-2), fill=hx('#c9d6dc')); d.point((b[0]+1, b[1]-2), fill=hx('#c9d6dc'))
+        # fisherman at the stern with an oar
+        m = R(at(-8, -1, 3)); d.rectangle([m[0]-1, m[1]-6, m[0]+1, m[1]-1], fill=hx('#d8cdb0')); d.rectangle([m[0]-1, m[1]-8, m[0]+1, m[1]-7], fill=hx('#e9b98f'))
+        o = (0, -1, -2, -1)[f]; d.line([(m[0], m[1]-4), R(at(-14, 5 + o, -1))], fill=hx('#c9a26b'))
+        # mast, yard and curved sail
+        mb = at(1, 0, 2); mt = at(1, 0, 26)
+        d.line([R(mb), R(mt)], fill=hx('#3a2418'))
+        bl = (3, 4, 3, 2)[f]
+        y0, y1 = at(-6, -2, 23), at(8, 2, 23)
+        d.line([R(y0), R(y1)], fill=hx('#3a2418'))
+        lo0, lo1 = at(-5, -1, 9), at(7, 1, 9)
+        belly = (fl*bl, -1)
+        sail = [y0, y1, (y1[0]+belly[0], y1[1]+7), (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1]), (y0[0]+belly[0], y0[1]+7)]
+        d.polygon([R(q) for q in sail], fill=hx('#f1ead6'), outline=hx('#7a6a4a'))
+        # red cross on the sail, mapped onto the sail's own (slanted, bellied) shape
+        TL, TR = y0, y1
+        BR, BL = (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1])
+        def on_sail(u, v):
+            top = lerp(TL, TR, u); bot = lerp(BL, BR, u); q = lerp(top, bot, v)
+            return (q[0] + belly[0]*.5*math.sin(math.pi*v), q[1])
+        def patch(u0, u1, v0, v1):
+            d.polygon([R(on_sail(u0, v0)), R(on_sail(u1, v0)), R(on_sail(u1, v1)), R(on_sail(u0, v1))], fill=hx('#b8322a'))
+        patch(.43, .57, .1, .9); patch(.1, .9, .42, .56)
+        # shading on the sail's lee side
+        d.line([R((y1[0]+belly[0], y1[1]+7)), R((lo1[0]+belly[0], lo1[1]))], fill=hx('#cfc4a6'))
+        d.polygon([R(mt), R((mt[0]+5*fl, mt[1]+1 + f % 2)), R((mt[0], mt[1]+2))], fill=hx('#b8322a'))
+    return draw
+
+def smithery(i, j):
+    """2x2 brick forge: open front with a glowing hearth, anvil, smoking chimney, iron and finished goods."""
+    shadow_box(i+.15, j+.15, 1.4, 1.0, 16)
+    shadow_box(i+1.15, j+.2, .3, .3, 34)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#a89880'), hx('#6b5a40'))
+        for _ in range(40):
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(.1, 1.9))); d.point((x, y), fill=hx('#4a4038'))
+        wall_box(i+.15, j+.15, 1.4, 1.0, 0, 13, 'brick', band=False)
+        # open forge front with a glowing hearth
+        on_L(i+.35, i+1.0, j+1.15, 0, 9, hx('#2a1a14'), arch=True)
+        # hearth fire: a bed of embers with tongues of flame licking up
+        g = R(P(i+.65, j+1.15, 1))
+        d.rectangle([g[0]-7, g[1]-2, g[0]+7, g[1]+1], fill=hx('#5a1a0e'))
+        for k in range(14): d.point((g[0]-6+k, g[1]-1 + (k % 2)), fill=random.choice((hx('#ff6a1a'), hx('#ffb03a'), hx('#c8320e'))))
+        for dx, h in ((-5, 6), (-3, 10), (-1, 13), (1, 11), (3, 14), (5, 8), (6, 5)):
+            x0, y0 = g[0]+dx, g[1]-1
+            d.polygon([(x0-2, y0), (x0+2, y0), (x0+1, y0-h*.6), (x0 + (1 if dx % 2 else -1), y0-h)], fill=hx('#e8501a'))
+            d.polygon([(x0-1, y0), (x0+1, y0), (x0, y0-h*.65)], fill=hx('#ff9a2a'))
+            if h > 8: d.line([(x0, y0-1), (x0, y0-h*.35)], fill=hx('#ffe27a'))
+        for dx, dy in ((-4, -15), (2, -17), (5, -13)): d.point((g[0]+dx, g[1]+dy), fill=hx('#ffd04a'))
+        gable_i(i+.1, j+.1, 1.5, 1.1, 13, 7)
+        # chimney + smoke
+        wall_box(i+1.15, j+.2, .3, .3, 13, 30, 'brick', band=False)
+        t = R(P(i+1.3, j+.35, 31))
+        for k, (dx, dy, r) in enumerate([(1, -4, 3), (4, -10, 4), (8, -17, 5)]):
+            d.ellipse([t[0]+dx-r, t[1]+dy-r, t[0]+dx+r, t[1]+dy+r], fill=sh('#8a8a8e', 1 + k*.12))
+        # anvil out front
+        a = R(P(i+1.2, j+1.5))
+        d.rectangle([a[0]-1, a[1]-4, a[0]+2, a[1]], fill=hx('#3a3e44'))
+        d.polygon([(a[0]-5, a[1]-7), (a[0]+5, a[1]-7), (a[0]+3, a[1]-4), (a[0]-3, a[1]-4)], fill=hx('#4a4f57'), outline=hx('#1e2124'))
+        d.point((a[0]-4, a[1]-7), fill=hx('#9aa3ad'))
+        # iron bars and a rack of finished tools
+        good_stack(i+.95, j+1.05, 'iron', 1)()
+        r0 = P(i+1.65, j+1.35)
+        for k in range(3):
+            fx, fy = R(r0); fx += k * 3
+            d.line([(fx, fy), (fx+1, fy-9)], fill=hx('#c9a26b')); d.rectangle([fx, fy-10, fx+2, fy-9], fill=hx('#8a8f96'))
+    return draw
+
+def villa1(i, j, fire=False):
+    """House level 4 (one tile): white walls, a taller red-tiled roof, a little walled garden and a cypress."""
+    i0, j0, w = i+.12, j+.12, .62
+    WH = {'L': hx('#f3eee2'), 'R': hx('#d8d1c0')}
+    shadow_box(i0, j0, w, w, 20)
+    tree = cypress(i+.88, j+.2, 22)
+    def draw():
+        before = img.copy() if fire else None
+        poly([P(i+.05, j+.05), P(i+.95, j+.05), P(i+.95, j+.95), P(i+.05, j+.95)], hx('#7a9a4a'), hx('#56703a'))
+        tree()
+        L, Rt = faces(i0, j0, w, w, 0, 12)
+        poly(L, WH['L'], sh(WH['L'], .6)); poly(Rt, WH['R'], sh(WH['R'], .6))
+        L2, R2 = faces(i0, j0, w, w, 9, 11)
+        poly(L2, hx('#b8322a')); poly(R2, hx('#8f2620'))
+        on_L(i0+.22, i0+.42, j0+w, 0, 7, hx('#2b1f22'), arch=True)
+        on_R(j0+.14, j0+.26, i0+w, 4, 5, hx('#2b1f22')); on_R(j0+.38, j0+.5, i0+w, 4, 5, hx('#2b1f22'))
+        gable_i(i0-.06, j0-.06, w+.12, w+.12, 12, 8, wall=WH)
+        if fire: burn(before, (i, j, 1))
+    return draw
+
+def farm_tools(i, j, n=3):
+    """Farm upgraded with iron tools: an iron plough and a pair of oxen, and fuller, golden rows."""
+    base = farm(i, j, n)
+    def draw():
+        base()
+        # extra fullness: bright heads over the field
+        for _ in range(220):
+            a, b = i+random.uniform(.1, n-.1), j+random.uniform(.1, n-.1)
+            if a < i+1.15 and b < j+1.15: continue
+            x, y = R(P(a, b)); d.point((x, y-random.randint(3, 5)), fill=random.choice((hx('#ffe27a'), hx('#f3d35a'))))
+        # plough with an iron blade, pulled by an ox
+        c = R(P(i+2.2, j+.45))
+        d.line([(c[0]-8, c[1]), (c[0], c[1]-3)], fill=hx('#6b4528')); d.polygon([(c[0]-10, c[1]+1), (c[0]-7, c[1]-1), (c[0]-7, c[1]+2)], fill=hx('#9aa3ad'), outline=hx('#3a3e44'))
+        d.rectangle([c[0], c[1]-6, c[0]+8, c[1]-2], fill=hx('#8b5a3a'), outline=hx('#3a2214'))
+        d.rectangle([c[0]+8, c[1]-7, c[0]+10, c[1]-4], fill=hx('#7a4b2e')); d.point((c[0]+9, c[1]-8), fill=hx('#efe6d2'))
+        for k in (1, 6): d.line([(c[0]+k, c[1]-2), (c[0]+k, c[1])], fill=hx('#3a2214'))
+        # small tool badge
+        t = R(P(i+.5, j+.5, 22)); d.ellipse([t[0]-5, t[1]-5, t[0]+5, t[1]+5], fill=hx('#2f5fa8'), outline=hx('#e8b923'))
+        d.line([(t[0]-2, t[1]+3), (t[0]+2, t[1]-3)], fill=hx('#c9a26b')); d.rectangle([t[0]+1, t[1]-4, t[0]+3, t[1]-2], fill=hx('#d9dee4'))
+    return draw
+
+def fountain(i, j, luxury=False):
+    """A well that has become a fountain (near a river or lake): a round stone basin with a jet of water.
+    luxury = the Senate-aura version: a two-tier marble fountain with a gold-topped column."""
+    c = P(i+.5, j+.5); x, y = R(c)
+    shadow_ell((x, y-2), 9, 4, 16 if luxury else 10)
+    def draw():
+        rim = hx('#f2efe6') if luxury else hx('#cfc4a6'); edge = hx('#9a9484') if luxury else hx('#8a7f63')
+        if luxury:   # paved square under it
+            poly([P(i+.04, j+.04), P(i+.96, j+.04), P(i+.96, j+.96), P(i+.04, j+.96)], hx('#e3dccb'), hx('#a89f88'))
+            for k in (1, 2): ln(P(i+.04+k*.3, j+.04), P(i+.04+k*.3, j+.96), hx('#d3cab4'))
+        d.rectangle([x-10, y-5, x+10, y], fill=rim)
+        d.ellipse([x-10, y-3, x+10, y+3], fill=rim, outline=edge)
+        d.ellipse([x-10, y-8, x+10, y-2], fill=rim, outline=edge)
+        d.ellipse([x-8, y-7, x+8, y-3], fill=hx('#3d9ad6'), outline=hx('#26658f'))
+        d.point((x-4, y-6), fill=hx('#bfe6ff')); d.point((x+3, y-4), fill=hx('#bfe6ff'))
+        if luxury:
+            d.rectangle([x-2, y-16, x+2, y-5], fill=rim, outline=edge)
+            d.ellipse([x-6, y-17, x+6, y-13], fill=rim, outline=edge)
+            d.ellipse([x-4, y-16, x+4, y-14], fill=hx('#3d9ad6'))
+            d.rectangle([x-1, y-24, x+1, y-17], fill=rim, outline=edge)
+            d.ellipse([x-2, y-27, x+2, y-23], fill=hx('#e8b923'), outline=hx('#8a6a10'))
+            for dx in (-5, 5): d.line([(x+dx, y-14), (x+dx*1.6, y-6)], fill=hx('#9fd8ff'))
+            for k in range(6): d.point((x - 9 + k * 3, y - 1 + (k % 2)), fill=hx('#e8b923'))   # gold trim
+        else:
+            d.line([(x, y-5), (x, y-15)], fill=hx('#9fd8ff')); d.line([(x+1, y-5), (x+1, y-14)], fill=hx('#7cc4f0'))
+            for dx in (-3, 3): d.line([(x, y-15), (x+dx, y-8)], fill=hx('#9fd8ff'))
+    return draw
+
+def aura_badge():
+    """Small gold laurel badge shown over a building inside its Senate's aura."""
+    def draw():
+        x, y = R(P(.5, .5))
+        d.ellipse([x-6, y-6, x+6, y+6], fill=hx('#7a1f1a'), outline=hx('#e8b923'))
+        for k in range(5):
+            d.point((x-4+k, y+3-abs(2-k)), fill=hx('#e8b923')); d.point((x-4+k, y-3+abs(2-k)), fill=hx('#e8b923'))
+        d.rectangle([x-1, y-1, x+1, y+1], fill=hx('#ffe27a'))
+    return draw
+
 # ---------------------------------------------------------------- ground tiles
 def diamond(fill, noise=()):
     def draw():
@@ -913,14 +1242,23 @@ add('plot', plot)
 add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
-add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse, 2)
+add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse3, 3)
 add('senate', senate, 3)
+# Phase 2 round 3
+add('wharf', wharf, 2); add('smithery', smithery, 2); add('villa', villa1)
+add('fountain', fountain); add('fountain_lux', lambda i, j: fountain(i, j, True))
+add('farm_tools', farm_tools, 3, seed=1)
+for gd in GOOD_KINDS:
+    for n in (1, 2, 3, 4): add('good_%s%d' % (gd, n), lambda i, j, gd=gd, n=n: good_stack(i, j, gd, n))
+for f in range(4): add('boat%d' % f, lambda f=f: boat(f), flat=True)
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
-        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse, 2), 'senate': (senate, 3)}
+        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3), 'senate': (senate, 3),
+        'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
+for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, seed=70+f)
 
 # walkers
 # walkers: 4 animation frames each (prefect0 .. prefect3 and so on)
@@ -938,7 +1276,7 @@ for f in range(4):
         add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 
 # stone and iron carts (same cart, different load)
-for load in ('stone', 'iron'):
+for load in ('stone', 'iron', 'fish', 'tools', 'weapons'):
     CART_LOAD = load
     for f in range(4):
         add('%scart%d' % (load, f), lambda i, j, f=f: cart(i+.5, j+.5, False, f))
