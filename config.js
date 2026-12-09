@@ -108,12 +108,10 @@ window.CONFIG = {
 
   treeClearCost: 3,        // denarii to chop down the trees on one tile with Clear
 
-  // Follow camera (key C switches it off to show the whole map).
+  // Split-screen camera (key C switches to the whole map).
   camera: {
-    zoomLevels: [1.0, 0.7, 0.45],  // the only zoom levels it uses, closest first
-    edgeMargin: 150,               // pixels: the view pans when a cursor gets this close to the edge
-    zoomInDelay: 2,                // seconds the cursors must stay close before it zooms back in
-    smoothing: 0.08,               // how gently it glides (smaller = slower)
+    zoom: 0.8,          // how close each view is (1 = closest, smaller = see more)
+    smoothing: 0.12,    // how gently the views glide (smaller = slower)
   },
 
   houseLevels: [
