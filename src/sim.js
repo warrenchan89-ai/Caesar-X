@@ -179,8 +179,8 @@
       if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
         return { ok: false, reason: 'Mines must stand on iron ore' };
       }
-      if (d.needsMarket && !this.nextToMarket({ x, y, w: d.w, h: d.h, owner: player })) {
-        return { ok: false, reason: 'Must be next to your market' };
+      if (d.warehouseRange && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player })) {
+        return { ok: false, reason: 'Must be within ' + d.warehouseRange + ' road tiles of your warehouse' };
       }
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
       return { ok: true };
@@ -189,6 +189,11 @@
     footprintHas(x, y, w, h, kind) {
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.terrainAt(x + i, y + j) === kind) return true;
       return false;
+    }
+
+    // Is one of this owner's warehouses within the trading post's road distance?
+    nearWarehouse(r) {
+      return this.marketsInRange(r, r.owner, this.def('tradepost').warehouseRange, 0, 'warehouse').markets.size > 0;
     }
 
     // Is one of this owner's markets right beside the rectangle?
@@ -450,13 +455,9 @@
         return { roads: new Map(), linkRoads: roads, buildings: new Set(), links };
       }
       if (type === 'tradepost') {
-        const buildings = new Set();
-        for (const [tx, ty] of this.sideTiles(fake)) {
-          const b = this.buildingAt(tx, ty);
-          if (b && b.type === 'market' && b.owner === player) buildings.add(b.id);
-        }
+        const r = this.marketsInRange(Object.assign({ owner: player }, fake), player, d.warehouseRange, 0, 'warehouse');
         const partners = new Set([...this.buildings.values()].filter(b => b.type === 'tradepost' && b.owner !== player).map(b => b.id));
-        return { roads: new Map(), buildings, links: partners };
+        return { roads: r.roads, buildings: new Set(r.markets.keys()), links: partners };
       }
       const range = d.walker ? d.walkerRange : type === 'farm' ? d.cartRange : type === 'market' ? d.serveRange : 0;
       if (!range) return null;
@@ -906,7 +907,7 @@
     // money every month. More people = more trade; far apart = a bit less.
     workingTradePost(player) {
       return [...this.buildings.values()].find(b => b.type === 'tradepost' && b.owner === player &&
-        b.road && !b.burning && b.staff > 0 && this.nextToMarket(b)) || null;
+        b.road && !b.burning && b.staff > 0 && this.nearWarehouse(b)) || null;
     }
 
     tickTrade() {

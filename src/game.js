@@ -38,7 +38,7 @@
   const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
-  const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear', 'tradepost', 'quarry', 'mine', 'warehouse'];
+  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
     quarry: 'Quarry', mine: 'Mine', warehouse: 'Store' };
   // Key 9 steps through this group (number keys 1-8 are full).
@@ -127,7 +127,7 @@
       this.peakMood = this.sim.players.map(p => p.mood);
       this.reachCache = [null, null];
       this.linkCache = [null, null];
-      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
+      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 1, nextMove: 0, lastBuilt: null }));
       this.sprites = new Map();     // building id -> image
       this.walkerSprites = new Map(); // walker id -> image
       this.roadImages = [];
@@ -566,7 +566,7 @@
           rg.fillStyle(0xffffff, 0.18);
           for (const idx of reach.linkRoads.keys()) this.fillTile(rg, idx);
         }
-        if (['farm', 'market', 'tradepost'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, f.type !== 'tradepost');
+        if (['farm', 'market'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, true);
         if (INDUSTRY.includes(f.type)) this.drawGoodsNetwork(g, i);
         if (reach) {
           rg.fillStyle(col, 0.4);
@@ -751,7 +751,7 @@
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
         if (t === Sim.TERRAIN.WATER) return 'Water - cannot build here';
-        if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (7) to chop them down for ' + CFG.treeClearCost;
+        if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (1) to chop them down for ' + CFG.treeClearCost;
         if (t === Sim.TERRAIN.ROCK) return 'Rocks - cannot be built on. Build a quarry (9) touching them';
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : t === Sim.TERRAIN.ORE ? 'Iron ore.  ' : '';
         const hints = {
@@ -762,7 +762,7 @@
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
           clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
-          tradepost: 'Trading post: build right next to your market. Earns money once both cities have one',
+          tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
           quarry: 'Quarry: must touch grey rocks. Carts take stone to your nearest warehouse',
           mine: 'Iron mine: must stand on rusty ore. Carts take iron to your nearest warehouse',
           warehouse: 'Warehouse: stores stone and iron. White lines = quarries and mines that can reach it',
@@ -795,7 +795,7 @@
         Math.max(0, Math.floor(this.sim.storeRoom(b))) + ' free';
       if (b.type === 'tradepost') {
         const pl = this.sim.players[b.owner];
-        extra = !this.sim.nextToMarket(b) ? '  ·  NOT NEXT TO A MARKET'
+        extra = !this.sim.nearWarehouse(b) ? '  ·  NO WAREHOUSE IN REACH'
           : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
           : '  ·  waiting for the other city\'s trading post';
       }
@@ -871,7 +871,7 @@
         '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
-        'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
+        'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n\n' +
         'STONE     Quarries (touching grey rocks) and iron mines (on rusty ore) send carts to your\n' +
         '  & IRON   nearest warehouse by road. Key 9 picks quarry, mine or warehouse (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 1-9 pick · Space build · Z/X tax\n' +

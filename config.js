@@ -71,7 +71,7 @@ window.CONFIG = {
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
-                  needsMarket: true },              // must be built right next to one of your markets
+                  warehouseRange: 20 },             // must be within this many road tiles of one of your warehouses
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
     well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },

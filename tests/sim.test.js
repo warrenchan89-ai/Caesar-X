@@ -183,14 +183,15 @@ test('markets pass food along a chain to a far market', () => {
   assert.ok(links.some(l => l.kind === 'market'), 'markets are linked');
 });
 
-test('trading posts must sit next to your market and earn both players money', () => {
+test('trading posts must be near your warehouse by road and earn both players money', () => {
   const sim = freshSim();
   const y = sim.mainRoadY;
-  assert.strictEqual(sim.canPlace(0, 'tradepost', 5, y + 1).reason, 'Must be next to your market');
-  sim.place(0, 'market', 5, y + 1);
-  assert.ok(sim.place(0, 'tradepost', 7, y + 1).ok);
-  sim.place(1, 'market', 50, y + 1);
-  assert.ok(sim.place(1, 'tradepost', 52, y + 1).ok);
+  assert.strictEqual(sim.canPlace(0, 'tradepost', 5, y + 1).ok, false);
+  sim.place(0, 'warehouse', 30, y + 1);
+  assert.strictEqual(sim.canPlace(0, 'tradepost', 5, y + 1).ok, false, '25 road tiles away is too far');
+  assert.ok(sim.place(0, 'tradepost', 15, y + 1).ok, '15 tiles away is fine');
+  sim.place(1, 'warehouse', 50, y + 1);
+  assert.ok(sim.place(1, 'tradepost', 54, y + 1).ok);
   for (let x = 0; x < 12; x++) { sim.place(0, 'house', 4 + x, y - 1); sim.place(1, 'house', 48 + x, y - 1); }
   run(sim, 12);
   assert.ok(sim.players[0].trade > 0 && sim.players[1].trade > 0, 'trade ' + sim.players[0].trade);
