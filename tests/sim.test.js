@@ -345,13 +345,18 @@ test('quarries must touch rock, mines must stand on ore, rocks cannot be built o
   const sim = freshSim();
   const y = sim.mainRoadY;
   sim.terrain[sim.idx(10, y + 3)] = ROCK;
+  // quarries and mines also need a warehouse within 5 road tiles
+  sim.place(0, 'road', 8, y + 1); sim.place(0, 'road', 9, y + 1);
+  assert.ok(sim.place(0, 'warehouse', 12, y + 1).ok);
   assert.strictEqual(sim.place(0, 'quarry', 20, y + 1).ok, false);
   assert.strictEqual(sim.place(0, 'house', 10, y + 3).ok, false);
   assert.strictEqual(sim.demolish(0, 10, y + 3).ok, false);
   assert.ok(sim.place(0, 'quarry', 8, y + 2).ok, 'touches the rock on its right');
   assert.strictEqual(sim.place(0, 'mine', 30, y + 1).ok, false);
   sim.terrain[sim.idx(31, y + 2)] = ORE;
-  assert.ok(sim.place(0, 'mine', 30, y + 1).ok);
+  assert.ok(/warehouse/.test(sim.canPlace(0, 'mine', 30, y + 1).reason), 'ore, but no warehouse within 5 road tiles');
+  sim.terrain[sim.idx(17, y + 2)] = ORE;
+  assert.ok(sim.place(0, 'mine', 16, y + 1).ok);
 });
 
 test('quarry and mine carts fill a warehouse by road; totals show in the player', () => {
@@ -360,14 +365,11 @@ test('quarry and mine carts fill a warehouse by road; totals show in the player'
   sim.players[0].money = 10000;
   workers(sim, 0, 40);
   sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.strictEqual(sim.place(0, 'quarry', 4, y + 1).ok, false, 'no warehouse within 5 road tiles yet');
+  assert.ok(sim.place(0, 'warehouse', 7, y + 1).ok);
   assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
   sim.terrain[sim.idx(10, y + 1)] = ORE;
   assert.ok(sim.place(0, 'mine', 10, y + 1).ok);
-  run(sim, 3);
-  assert.strictEqual(sim.players[0].stone, 0, 'no warehouse yet: nothing stored');
-  const q = sim.buildingAt(4, y + 1);
-  assert.ok(q.noStore);
-  assert.ok(sim.place(0, 'warehouse', 24, y + 1).ok);
   run(sim, 8);
   assert.ok(sim.players[0].stone >= 16, 'stone arrived: ' + sim.players[0].stone);
   assert.ok(sim.players[0].iron >= 16, 'iron arrived: ' + sim.players[0].iron);
@@ -380,10 +382,10 @@ test('a full warehouse stops taking carts; carts go to the next one', () => {
   sim.players[0].money = 10000;
   workers(sim, 0, 40);
   sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.ok(sim.place(0, 'warehouse', 7, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 0, y + 1).ok);
   assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
-  assert.ok(sim.place(0, 'warehouse', 10, y + 1).ok);
-  assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);
-  const near = sim.buildingAt(10, y + 1), far = sim.buildingAt(30, y + 1);
+  const near = sim.buildingAt(7, y + 1), far = sim.buildingAt(0, y + 1);
   near.goods.iron = CONFIG.buildings.warehouse.capacity;
   run(sim, 4);
   assert.strictEqual(near.goods.stone, 0);
@@ -393,13 +395,15 @@ test('a full warehouse stops taking carts; carts go to the next one', () => {
 test('a warehouse out of cart range gets nothing', () => {
   const sim = freshSim();
   const y = sim.mainRoadY;
-  sim.cfg.buildings.quarry.cartRange = 10;
   sim.players[0].money = 10000;
   workers(sim, 0, 60);
   sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.ok(sim.place(0, 'warehouse', 7, y + 1).ok);
   assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
-  assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);   // far away
+  assert.ok(sim.demolish(0, 7, y + 1).ok);              // the close one is gone
   run(sim, 4);
+  assert.ok(sim.buildingAt(4, y + 1).noStore, 'quarry has nowhere to deliver');
   assert.strictEqual(sim.players[0].stone, 0);
   const preview = sim.previewReach(0, 'quarry', 4, y + 3);
   assert.ok(preview);
@@ -522,9 +526,13 @@ test('wharfs sit on the shore and their fish lifts hovels to houses', () => {
   lake(sim, 20, y + 2, 12, 8);
   assert.ok(/shore/.test(sim.canPlace(0, 'wharf', 10, y + 1).reason), 'all land: no');
   assert.ok(/shore/.test(sim.canPlace(0, 'wharf', 24, y + 4).reason), 'all water: no');
+  sim.shoals = new Set([sim.idx(26, y + 6)]);    // the fish are out in the lake
   assert.ok(sim.place(0, 'wharf', 22, y + 1).ok, 'top row land, bottom row water');
   const wh = sim.buildingAt(22, y + 1);
-  assert.ok(wh.boatPath.length > 3, 'boat has open water to sail');
+  assert.ok(wh.boatPath.length > 3, 'boat sails out to the shoal');
+  const last = wh.boatPath[wh.boatPath.length - 1];
+  assert.deepStrictEqual(last, [26, y + 6]);
+  assert.strictEqual(sim.fishFactor(wh), 1, 'shoal close by: full catch');
   buildTown(sim);
   run(sim, 60);
   const houses = [...sim.buildings.values()].filter(b => b.type === 'house');
@@ -574,16 +582,16 @@ test('a smithery turns iron into tools; a farm with tools grows more', () => {
   const store = sim.buildingAt(10, y + 1);
   store.goods.iron = 20; sim.updateTotals();
   assert.ok(sim.place(0, 'smithery', 16, y + 1).ok);
-  fertile(sim, 30, y + 1, 6, 3);
-  assert.ok(sim.place(0, 'farm', 30, y + 1).ok);
-  assert.ok(sim.place(0, 'farm', 33, y + 1).ok);
+  fertile(sim, 19, y + 1, 6, 3);
+  assert.ok(sim.place(0, 'farm', 19, y + 1).ok);   // tools come from a warehouse within 10 road tiles
+  assert.ok(sim.place(0, 'farm', 22, y + 1).ok);
   run(sim, 8);
   const farms = [...sim.buildings.values()].filter(b => b.type === 'farm');
   assert.ok(farms.every(f => f.tools > 0), 'every farm got tools: ' + farms.map(f => f.tools));
   assert.ok(store.goods.iron < 20, 'iron used');
   run(sim, 6);
   assert.ok(store.goods.weapons > 0, 'weapons once the farms have tools: ' + JSON.stringify(store.goods));
-  const a = sim.buildingAt(30, y + 1);
+  const a = sim.buildingAt(19, y + 1);
   a.stock = 0; a.tools = 5; a.staff = 1;
   const before = a.stock;
   sim.cfg.buildings.farm.cartLoad = 1000;
@@ -644,7 +652,8 @@ test('food buildings get workers first; everyone keeps a small base share', () =
   fertile(sim, 4, y + 1, 3, 3);
   sim.place(0, 'farm', 4, y + 1);               // 15 jobs, food
   sim.terrain[sim.idx(12, y + 2)] = ROCK;
-  sim.place(0, 'quarry', 10, y + 1);            // 10 jobs, industry
+  sim.place(0, 'warehouse', 14, y + 1);
+  assert.ok(sim.place(0, 'quarry', 10, y + 1).ok); // 10 jobs, industry
   run(sim, 1);
   const farm = sim.buildingAt(4, y + 1), q = sim.buildingAt(10, y + 1);
   assert.ok(farm.staff > q.staff, farm.staff + ' vs ' + q.staff);
@@ -704,10 +713,14 @@ test('people on foot walk at half speed; carts keep their speed', () => {
   const sim = freshSim();
   const y = sim.mainRoadY;
   const path = []; for (let x = 11; x < 30; x++) path.push([x, y]);
-  const man = sim.spawnWalker('migrant', 0, null, 10, y, { path: path.slice(), count: 1 });
+  sim.place(0, 'prefecture', 40, y + 1);
+  const pre = sim.buildingAt(40, y + 1);
+  const man = sim.spawnWalker('firefighter', 0, pre, 10, y, { path: path.slice(), target: -1 });
+  const settlers = sim.spawnWalker('migrant', 0, null, 10, y, { path: path.slice(), count: 1, offroad: true });
   const cart = sim.spawnWalker('caravan', 0, null, 10, y, { path: path.slice() });
   for (let k = 0; k < 4; k++) sim.advance(sim.cfg.walkerStepSeconds);
-  assert.strictEqual(man.x, 12, 'settler: 2 tiles in 4 steps');
+  assert.strictEqual(man.x, 14, 'prefect running a fire errand: 1 tile a step');
+  assert.strictEqual(settlers.x, 14, 'settlers on their baggage cart: 4 tiles in 4 steps');
   assert.strictEqual(cart.x, 18, 'caravan: 8 tiles in 4 steps');
 });
 
@@ -727,6 +740,50 @@ test('the ground painter paints the whole map (blue river, grey rocks) in good t
   assert.ok(opaque > g.w * g.h * 0.4, 'map painted');
   assert.ok(blue > 20000, 'water painted: ' + blue);
   assert.ok(ms < 8000, 'painted in ' + ms + ' ms');
+});
+
+test('a wharf with no fish shoal in reach catches nothing; a far shoal catches less', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  lake(sim, 20, y + 2, 40, 4);
+  sim.shoals = new Set();
+  assert.ok(sim.place(0, 'wharf', 22, y + 1).ok);
+  const wh = sim.buildingAt(22, y + 1);
+  assert.strictEqual(sim.fishFactor(wh), 0);
+  sim.shoals = new Set([sim.idx(55, y + 4)]);
+  wh.boatPath = sim.boatPath(wh);
+  const f = sim.fishFactor(wh);
+  assert.ok(f > 0 && f < 0.5, 'far shoal: ' + f + ' at ' + wh.shoalDist);
+});
+
+test('settlers ride over open ground, around forest, rock and buildings', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  // a wall of trees and rock across the land above the road, with a gap
+  for (let x = 0; x < 30; x++) if (x !== 25) sim.terrain[sim.idx(x, y - 3)] = x % 2 ? TREE : ROCK;
+  sim.place(0, 'house', 10, y - 6);
+  const h = sim.buildingAt(10, y - 6);
+  const path = sim.landPath(0, y, h);
+  assert.ok(path, 'found a way');
+  assert.ok(path.some(([x, yy]) => x === 25 && yy === y - 3), 'through the gap');
+  assert.ok(path.slice(0, -1).every(([x, yy]) => sim.passable(x, yy)), 'only open ground');
+});
+
+test('warehouses share goods: iron goes to the warehouse near the smithery', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9000;
+  workers(sim, 0, 60, 16);
+  assert.ok(sim.place(0, 'warehouse', 40, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 10, y + 1).ok);
+  const far = sim.buildingAt(40, y + 1), near = sim.buildingAt(10, y + 1);
+  far.goods.iron = 60; sim.updateTotals();
+  assert.ok(sim.place(0, 'smithery', 14, y + 1).ok);
+  run(sim, 4);
+  assert.ok(near.goods.iron + sim.buildingAt(14, y + 1).iron > 0 || sim.buildingAt(14, y + 1).made.tools + sim.buildingAt(14, y + 1).made.weapons > 0 ||
+    [...sim.buildings.values()].some(b => b.goods && b !== far && b.goods.weapons + b.goods.tools > 0), 'iron reached the smithery side');
+  assert.ok(far.goods.iron < 60, 'far warehouse sent iron: ' + far.goods.iron);
 });
 
 console.log(passed + ' tests passed');

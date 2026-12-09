@@ -113,7 +113,7 @@
       const x = k % FW, y = (k / FW) | 0;
       const bump = Math.min(1.6, Math.max(0, vnoise(x, y, S * 0.3, 16) * 3.2 + vnoise(x, y, S * 0.12, 19) * 1.6 + 0.6));
       const h = Math.pow(base, 0.6) * (5 + 4 * bump + vnoise(x, y, 1.5, 17) * 3);
-      if (h >= 0.6) { height[k] = h; anyRock = true; }
+      if (h >= 0.6 && geo.rocks !== false) { height[k] = h; anyRock = true; }
     }
     const field = (f, u, v) => {   // bilinear lookup at map point (u, v)
       const fx = Math.min(FW - 1.001, Math.max(0, u * S - 0.5)), fy = Math.min(FH - 1.001, Math.max(0, v * S - 0.5));
@@ -162,7 +162,7 @@
           if (f > 0) { mixIn(C.fertBase, f * 0.7); if (r3 < f * 0.4) set(...pick(C.wheat, r2)); }
           const o = Math.min(1, Math.max(0, (ore[sy * FW + sx] - 0.3) * 3));
           if (o > 0) { mixIn(C.ore, o * 0.85); if (r3 < o * 0.25) set(...pick(C.oreSpeck, r2)); }
-          const rr = rk[sy * FW + sx];
+          const rr = geo.rocks === false ? 0 : rk[sy * FW + sx];
           if (rr > 0.2) { const t = Math.min(1, (rr - 0.2) * 3); mixIn(C.gravel, t * 0.7); if (r3 < t * 0.3) set(...pick(C.peb, r2)); }
           if (w > 0.13) {
             const t = Math.min(1, (w - 0.13) / 0.18);

@@ -66,6 +66,7 @@
       this.mainRoadY = Math.floor(this.h / 2);
       this.generateMap(config.map.seed);
       this.layMainRoad();
+      this.placeShoals();
       this.refreshAccess();
       this.totalPop = 0;
     }
@@ -116,44 +117,72 @@
       const M = this.cfg.map;
       const offRoad = (x, y) => Math.abs(y - this.mainRoadY) < 1;
       const sideX = (side, pad) => side === 0 ? pad + rnd() * (w * 0.4 - 2 * pad) : w * 0.6 + pad + rnd() * (w * 0.4 - 2 * pad);
+      // Distance (in tiles) from every tile to the nearest water, so food land can sit by it.
+      const wdist = new Int16Array(w * h).fill(9999);
+      const wq = [];
+      for (let i = 0; i < w * h; i++) if (this.terrain[i] === WATER) { wdist[i] = 0; wq.push(i); }
+      for (let q = 0; q < wq.length; q++) {
+        const i = wq[q], x = i % w, y = (i / w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (wdist[ni] > wdist[i] + 1) { wdist[ni] = wdist[i] + 1; wq.push(ni); }
+        }
+      }
+      const onSide = (side, x) => side === 0 ? x < w * 0.42 : x > w * 0.58;
+      // A random land tile on a side, a few tiles from water (or anywhere if none).
+      const byWater = (side, lo, hi) => {
+        for (let tries = 0; tries < 400; tries++) {
+          const x = Math.floor(sideX(side, 3)), y = Math.floor(3 + rnd() * (h - 6));
+          const d = wdist[y * w + x];
+          if (onSide(side, x) && d >= lo && d <= hi && Math.abs(y - this.mainRoadY) > 3) return [x, y];
+        }
+        return [sideX(side, 8), h * 0.25];
+      };
       this.valleys = [];
       for (let side = 0; side < 2; side++) {
-        const vx = sideX(side, 8);
-        const vy = rnd() < 0.5 ? h * (0.15 + rnd() * 0.15) : h * (0.7 + rnd() * 0.15);
+        const [vx, vy] = byWater(side, 4, 7);
         this.valleys.push({ x: vx, y: vy });
         for (let k = 0; k < (M.valleyPatches || 6); k++) {
           const a = rnd() * Math.PI * 2, r = rnd() * (M.valleyRadius || 8);
-          blob(vx + Math.cos(a) * r, vy + Math.sin(a) * r * 0.8, 2.6 + rnd() * 2, FERTILE, 0.95, offRoad);
+          blob(vx + Math.cos(a) * r, vy + Math.sin(a) * r * 0.8, 2.6 + rnd() * 2, FERTILE, 0.95, (x, y) => offRoad(x, y) || this.terrain[y * w + x] === WATER);
         }
         for (let k = 0; k < (M.fertileSpecks || 4); k++) {
-          blob(sideX(side, 3), 3 + rnd() * (h - 6), 1 + rnd() * 0.8, FERTILE, 0.9, offRoad);
+          const [sx, sy] = k % 3 === 2 ? [sideX(side, 3), 3 + rnd() * (h - 6)] : byWater(side, 1, 4);
+          blob(sx, sy, 1 + rnd() * 0.8, FERTILE, 0.9, (x, y) => offRoad(x, y) || this.terrain[y * w + x] === WATER);
         }
       }
       const starts = this.cfg.players.map(p => ({ x: p.startX, y: p.startY }));
-      // Rock outcrops (quarries) and iron ore (mines), spread over both sides of the
-      // river and kept away from the start points, so no spot has everything.
-      const keep = this.cfg.map.resourceKeepOut || 0;
-      // ...and far from the fertile valleys, so farms and quarries/mines pull apart.
-      const gap = this.cfg.map.resourceValleyGap || 0;
-      const awayFromStart = (x, y) => Math.abs(y - this.mainRoadY) < 2 ||
+      // Rock outcrops (quarries) and iron ore (mines): each side has a stone region and
+      // an iron region, far from the fertile valleys, the start points and each other.
+      const keep = M.resourceKeepOut || 0, gap = M.resourceValleyGap || 0, apart = M.stoneIronGap || 0;
+      const blocked = (x, y) => Math.abs(y - this.mainRoadY) < 2 ||
         starts.some(s => Math.hypot(s.x - x, s.y - y) < keep) ||
         this.valleys.some(v => Math.hypot(v.x - x, v.y - y) < gap);
-      const spot = side => {
-        for (let tries = 0; tries < 200; tries++) {
-          const cx = side === 0 ? 3 + rnd() * (w * 0.42 - 6) : w * 0.58 + 3 + rnd() * (w * 0.42 - 6);
-          const cy = 3 + rnd() * (h - 6);
-          if (!awayFromStart(cx, cy)) return [cx, cy];
+      this.resourceSpots = [];
+      const region = (side, other) => {
+        let best = null, bestScore = -1;
+        for (let tries = 0; tries < 300; tries++) {
+          const cx = side === 0 ? 6 + rnd() * (w * 0.42 - 12) : w * 0.58 + 6 + rnd() * (w * 0.42 - 12);
+          const cy = 6 + rnd() * (h - 12);
+          if (blocked(cx, cy)) continue;
+          const dOther = other ? Math.hypot(other[0] - cx, other[1] - cy) : 999;
+          if (dOther >= apart) return [cx, cy];
+          if (dOther > bestScore) { bestScore = dOther; best = [cx, cy]; }
         }
-        return [side === 0 ? 3 : w - 4, 3];
+        return best || [side === 0 ? 6 : w - 7, 6];
       };
       for (let side = 0; side < 2; side++) {
-        for (let k = 0; k < (this.cfg.map.rockOutcrops || 0); k++) {
-          const [cx, cy] = spot(side);
-          blob(cx, cy, 1.6 + rnd() * 1.4, ROCK, 0.9, awayFromStart);
+        const stone = region(side, null), iron = region(side, stone);
+        this.resourceSpots.push({ kind: 'stone', x: stone[0], y: stone[1] }, { kind: 'iron', x: iron[0], y: iron[1] });
+        for (let k = 0; k < (M.rockOutcrops || 0); k++) {
+          const a = rnd() * Math.PI * 2, r = 2 + rnd() * 7;
+          blob(stone[0] + Math.cos(a) * r, stone[1] + Math.sin(a) * r, 1.6 + rnd() * 1.4, ROCK, 0.9, blocked);
         }
-        for (let k = 0; k < (this.cfg.map.orePatches || 0); k++) {
-          const [cx, cy] = spot(side);
-          blob(cx, cy, 1.8 + rnd() * 1.0, ORE, 0.85, awayFromStart);
+        for (let k = 0; k < (M.orePatches || 0); k++) {
+          const a = rnd() * Math.PI * 2, r = 1 + rnd() * 6;
+          blob(iron[0] + Math.cos(a) * r, iron[1] + Math.sin(a) * r, 1.8 + rnd() * 1.0, ORE, 0.85, blocked);
         }
       }
       // Patches of trees, kept away from the players' suggested start points.
@@ -201,7 +230,7 @@
       if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
         return { ok: false, reason: 'Mines must stand on iron ore' };
       }
-      if (d.warehouseRange && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player })) {
+      if (d.warehouseRange && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player }, d.warehouseRange)) {
         return { ok: false, reason: 'Must be within ' + d.warehouseRange + ' road tiles of your warehouse' };
       }
       if (type === 'senate' && this.senateOf(player)) return { ok: false, reason: 'Only one Senate each' };
@@ -252,9 +281,9 @@
       this.pavedCount = paved;
     }
 
-    // Is one of this owner's warehouses within the trading post's road distance?
-    nearWarehouse(r) {
-      return this.marketsInRange(r, r.owner, this.def('tradepost').warehouseRange, 0, 'warehouse').markets.size > 0;
+    // Is one of this owner's warehouses within road distance (default: the trading post's)?
+    nearWarehouse(r, range) {
+      return this.marketsInRange(r, r.owner, range || this.def('tradepost').warehouseRange, 0, 'warehouse').markets.size > 0;
     }
 
     // Is one of this owner's markets right beside the rectangle?
@@ -390,29 +419,65 @@
     }
 
     // Water tiles a wharf's fishing boat sails along: out from the wharf to open water and back.
+    // Fish shoals: open-water tiles (not next to land) where the fish are.
+    placeShoals() {
+      this.shoals = new Set();
+      const n = this.cfg.map.fishShoals || 0;
+      const open = [];
+      for (let y = 1; y < this.h - 1; y++) for (let x = 1; x < this.w - 1; x++) {
+        if (Math.abs(y - this.mainRoadY) < 3) continue;
+        const wet = (xx, yy) => this.terrainAt(xx, yy) === WATER;
+        if (wet(x, y) && DIRS.every(([dx, dy]) => wet(x + dx, y + dy))) open.push(this.idx(x, y));
+      }
+      let rnd = this.cfg.map.seed * 9301 + 49297;
+      const next = () => { rnd = (rnd * 9301 + 49297) % 233280; return rnd / 233280; };
+      for (let k = 0; k < n && open.length; k++) {
+        const i = open.splice(Math.floor(next() * open.length), 1)[0];
+        // keep shoals apart
+        if ([...this.shoals].some(j => Math.abs(j % this.w - i % this.w) + Math.abs(((j / this.w) | 0) - ((i / this.w) | 0)) < 8)) { k--; continue; }
+        this.shoals.add(i);
+      }
+    }
+
+    // A fishing boat's trip: from the wharf's water to the nearest fish shoal
+    // (boats pass under the stone bridge). Sets b.shoalDist (Infinity = none).
     boatPath(b) {
+      const wet = i => this.terrain[i] === WATER || this.bridge[i];
       const start = [];
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) {
-        if (this.terrainAt(b.x + i, b.y + j) === WATER) start.push(this.idx(b.x + i, b.y + j));
+        if (this.inside(b.x + i, b.y + j) && wet(this.idx(b.x + i, b.y + j))) start.push(this.idx(b.x + i, b.y + j));
       }
       const prev = new Map(start.map(i => [i, -1]));
       const queue = start.slice();
-      let far = start[0], depth = new Map(start.map(i => [i, 0]));
+      let found = -1, far = start[0];
+      const depth = new Map(start.map(i => [i, 0]));
       for (let q = 0; q < queue.length; q++) {
         const i = queue[q], dd = depth.get(i);
-        if (dd > depth.get(far)) far = i;
-        if (dd >= 8) continue;
+        if (this.shoals && this.shoals.has(i)) { found = i; break; }
+        if (dd <= 8 && dd > depth.get(far)) far = i;
+        if (dd >= 80) continue;
         const x = i % this.w, y = (i / this.w) | 0;
         for (const [dx, dy] of DIRS) {
           const nx = x + dx, ny = y + dy;
-          if (!this.inside(nx, ny) || this.terrainAt(nx, ny) !== WATER || this.bridge[this.idx(nx, ny)]) continue;
+          if (!this.inside(nx, ny)) continue;
           const ni = this.idx(nx, ny);
-          if (!prev.has(ni)) { prev.set(ni, i); depth.set(ni, dd + 1); queue.push(ni); }
+          if (!wet(ni) || prev.has(ni)) continue;
+          prev.set(ni, i); depth.set(ni, dd + 1); queue.push(ni);
         }
       }
+      b.shoalDist = found >= 0 ? depth.get(found) : Infinity;
+      const end = found >= 0 ? found : far;
       const path = [];
-      for (let c = far; c !== undefined && c !== -1; c = prev.get(c)) path.push([c % this.w, (c / this.w) | 0]);
+      for (let c = end; c !== undefined && c !== -1; c = prev.get(c)) path.push([c % this.w, (c / this.w) | 0]);
       return path.reverse();
+    }
+
+    // How much of a full catch a wharf gets: all of it with a shoal close by,
+    // less the further its boat has to sail, nothing with no shoal in reach.
+    fishFactor(b) {
+      const near = this.def('wharf').shoalNear || 8;
+      if (!isFinite(b.shoalDist)) return 0;
+      return Math.max(0.25, Math.min(1, near / Math.max(1, b.shoalDist)));
     }
 
     // Walking distance along roads from start tiles, up to maxDist.
@@ -439,6 +504,42 @@
     }
 
     // Shortest road path from (x, y) to any of the goal tiles. Returns [[x,y],...] or null.
+    // Open ground a horse cart can cross: not water (bridges are fine), forest or rock,
+    // and no building except roads. (Settlers and families moving house travel this way.)
+    passable(x, y) {
+      if (!this.inside(x, y)) return false;
+      const i = this.idx(x, y), t = this.terrain[i];
+      if ((t === WATER && !this.bridge[i]) || t === TREE || t === ROCK) return false;
+      const b = this.buildingAt(x, y);
+      return !b || b.type === 'road';
+    }
+
+    // Shortest way over open ground to any tile of a building (its own tiles are allowed).
+    landPath(x, y, b) {
+      const goal = new Set();
+      for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) goal.add(this.idx(b.x + i, b.y + j));
+      const start = this.idx(x, y);
+      const prev = new Map([[start, -1]]);
+      const queue = [start];
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q];
+        if (goal.has(i)) {
+          const path = [];
+          for (let c = i; c !== start; c = prev.get(c)) path.push([c % this.w, (c / this.w) | 0]);
+          return path.reverse();
+        }
+        const cx = i % this.w, cy = (i / this.w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = cx + dx, ny = cy + dy;
+          if (!this.inside(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (prev.has(ni) || !(goal.has(ni) || this.passable(nx, ny))) continue;
+          prev.set(ni, i); queue.push(ni);
+        }
+      }
+      return null;
+    }
+
     roadPath(x, y, goals) {
       const goalSet = new Set(goals.map(([gx, gy]) => this.idx(gx, gy)));
       const start = this.idx(x, y);
@@ -675,7 +776,8 @@
       // Walkers with a route (carts, settlers, walkers going home).
       if (wk.path) {
         const next = wk.path.shift();
-        if (next && this.isRoad(next[0], next[1])) { wk.x = next[0]; wk.y = next[1]; this.serviceAround(wk); }
+        const ok = next && (wk.offroad ? (this.passable(next[0], next[1]) || wk.path.length === 0) : this.isRoad(next[0], next[1]));
+        if (ok) { wk.x = next[0]; wk.y = next[1]; this.serviceAround(wk); }
         else if (next) { wk.path = null; wk.lost = (wk.lost || 0) + 1; } // road was removed: re-plan
         if (wk.path && wk.path.length === 0) this.arrive(wk, home);
         else if (!wk.path) this.replan(wk, home);
@@ -706,6 +808,12 @@
         const t = this.buildings.get(wk.target);
         if (wk.stage === 'well') goals = [wk.wellTile];
         else if (t) goals = this.accessTiles(t);
+      } else if (wk.offroad) {
+        const t = this.buildings.get(wk.target);
+        wk.path = t && (wk.lost || 0) < 5 ? this.landPath(wk.x, wk.y, t) : null;
+        if (!wk.path) this.arrive(wk, home, true);
+        else if (wk.path.length === 0) this.arrive(wk, home);
+        return;
       } else if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
         const t = this.buildings.get(wk.target);
         if (t) goals = this.accessTiles(t);
@@ -921,10 +1029,16 @@
           if (f.type === 'farm') {
             // Tools wear out; a farm takes a new set from your warehouses when its old set is gone.
             if (f.tools > 0) f.tools--;
-            if (f.tools <= 0 && f.staff > 0 && p.tools >= 1) { this.spendGoods(p.index, 'tools', 1); f.tools = fd.toolsMonths; }
+            // Tools come only from a warehouse within toolsRange road tiles.
+            if (f.tools <= 0 && f.staff > 0 && f.road) {
+              const src = this.nearestStore(f, fd.toolsRange || 999, st => st.goods.tools >= 1);
+              if (src) { src.goods.tools -= 1; f.tools = fd.toolsMonths; this.updateTotals(); }
+            }
           }
           const toolBoost = f.tools > 0 ? 1 + fd.toolsBonus : 1;
-          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff * this.auraBoost(f) * toolBoost);
+          const catchF = f.type === 'wharf' ? this.fishFactor(f) : 1;
+          f.noShoal = f.type === 'wharf' && catchF === 0;
+          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff * this.auraBoost(f) * toolBoost * catchF);
           f.noMarket = false;
           if (!f.road || f.burning) continue;
           let best = null;
@@ -1002,6 +1116,11 @@
           for (const g of ['tools', 'weapons']) sm.made[g] -= shipGoods(sm, d, g, sm.made[g]);
           sm.stock = sm.made.tools + sm.made.weapons;
         }
+
+        // 2d. Warehouses share goods with each other (any distance, by road).
+        //     Iron goes first to warehouses near a smithery, tools to those near
+        //     farms; a nearly full warehouse sends goods on to an emptier one.
+        this.shareGoods(p.index, mine);
 
         // 2c. Markets work as granaries: a full market carts food on to a
         //     linked market that has less, so food can travel along a chain.
@@ -1253,33 +1372,96 @@
       const homes = [...this.buildings.values()].filter(b => b.type === 'house' && b.owner === player && b !== from &&
         b.road && b.water && roomIn(b) > 0)
         .sort((a, c) => ((a.pop + a.incoming) > 0) - ((c.pop + c.incoming) > 0) || roomIn(c) - roomIn(a));
-      const starts = from.road ? this.accessTiles(from) : [];
+      // They load a baggage cart and drive over open ground from their old home.
+      const starts = [[from.x, from.y]];
       for (const h of homes) {
-        if (count <= 0 || !starts.length) break;
-        const path = this.roadPath(starts[0][0], starts[0][1], this.accessTiles(h));
+        if (count <= 0) break;
+        const path = this.landPath(starts[0][0], starts[0][1], h);
         if (!path) continue;
         const n = Math.min(count, roomIn(h));
         h.incoming += n; count -= n;
-        const wk = this.spawnWalker('migrant', player, null, starts[0][0], starts[0][1], { path, target: h.id, count: n, moving: true });
+        const wk = this.spawnWalker('migrant', player, null, starts[0][0], starts[0][1], { path, target: h.id, count: n, moving: true, offroad: true });
         if (path.length === 0) this.arrive(wk, null);
       }
       if (count > 0) this.events.push({ kind: 'leave', player, x: from.x, y: from.y, count });
     }
 
-    // A group of settlers enters from the nearest end of the main road.
+    // A group of settlers rides in on a horse-drawn baggage cart from the nearest end
+    // of the main road, taking the shortest way over open ground (not through
+    // buildings, forest, rock or water; bridges and fords are fine).
     sendSettlers(player, house, count) {
-      const goals = this.accessTiles(house);
-      if (!goals.length || count <= 0) return false;
+      if (count <= 0) return false;
       let best = null;
       for (const x of [0, this.w - 1]) {
-        const path = this.roadPath(x, this.mainRoadY, goals);
+        const path = this.landPath(x, this.mainRoadY, house);
         if (path && (!best || path.length < best.path.length)) best = { x, path };
       }
       if (!best) return false;
       house.incoming += count;
-      const wk = this.spawnWalker('migrant', player, null, best.x, this.mainRoadY, { path: best.path, target: house.id, count });
+      const wk = this.spawnWalker('migrant', player, null, best.x, this.mainRoadY, { path: best.path, target: house.id, count, offroad: true });
       if (best.path.length === 0) this.arrive(wk, null);
       return true;
+    }
+
+    shareGoods(owner, mine) {
+      const wd = this.def('warehouse');
+      const stores = mine.filter(b => b.type === 'warehouse' && b.road && !b.burning);
+      if (stores.length < 2) return;
+      // What each warehouse wants, and what is already on its way to it.
+      const want = new Map(stores.map(s => [s.id, { iron: 0, tools: 0, weapons: 0 }]));
+      for (const sm of mine.filter(b => b.type === 'smithery' && b.road && !b.burning)) {
+        const near = this.nearestStore(sm, this.def('smithery').cartRange, () => true);
+        if (near) want.get(near.id).iron += wd.wantIron;
+      }
+      const fd = this.def('farm');
+      for (const f of mine.filter(b => b.type === 'farm' && b.road && !b.burning)) {
+        const near = this.nearestStore(f, fd.toolsRange || 999, () => true);
+        if (near) want.get(near.id).tools += wd.wantToolsPerFarm;
+      }
+      for (const bk of mine.filter(b => b.type === 'barracks' && b.road && !b.burning)) {   // army round
+        const near = this.nearestStore(bk, (this.def('barracks') || {}).warehouseRange || 10, () => true);
+        if (near) want.get(near.id).weapons += 20;
+      }
+      const coming = new Map();
+      for (const wk of this.walkers.values()) {
+        if (wk.kind !== 'cart' || !wk.good) continue;
+        const key = wk.target + ':' + wk.good;
+        coming.set(key, (coming.get(key) || 0) + wk.load);
+      }
+      const sent = new Map();
+      const canSend = s => (sent.get(s.id) || 0) < wd.shareCarts;
+      const ship = (from, to, good, load) => {
+        if (load <= 0 || !canSend(from) || this.storeRoom(to) < load) return false;
+        from.goods[good] -= load; to.inTransit += load;
+        if (!this.sendCart(owner, from, to, load, good)) { from.goods[good] += load; to.inTransit -= load; return false; }
+        sent.set(from.id, (sent.get(from.id) || 0) + 1);
+        coming.set(to.id + ':' + good, (coming.get(to.id + ':' + good) || 0) + load);
+        return true;
+      };
+      // 1) Wanted goods: from the warehouse with the most to spare.
+      for (const good of ['iron', 'tools', 'weapons']) {
+        for (const s of stores) {
+          let need = want.get(s.id)[good] - s.goods[good] - (coming.get(s.id + ':' + good) || 0);
+          while (need > 0) {
+            const spare = t => t.goods[good] - want.get(t.id)[good];
+            const src = stores.filter(t => t !== s && spare(t) >= 1 && canSend(t)).sort((a, c) => spare(c) - spare(a))[0];
+            if (!src) break;
+            const load = Math.min(wd.shareLoad, need, Math.floor(spare(src)));
+            if (!ship(src, s, good, load)) break;
+            need -= load;
+          }
+        }
+      }
+      // 2) A nearly full warehouse sends its biggest pile on to the emptiest one.
+      for (const s of stores) {
+        const used = GOODS.reduce((t, g) => t + s.goods[g], 0);
+        if (used < wd.capacity * wd.fullShare) continue;
+        const good = GOODS.filter(g => s.goods[g] - (want.get(s.id)[g] || 0) >= wd.shareLoad)
+          .sort((a, c) => s.goods[c] - s.goods[a])[0];
+        if (!good) continue;
+        const dest = stores.filter(t => t !== s).sort((a, c) => this.storeRoom(c) - this.storeRoom(a))[0];
+        if (dest && this.storeRoom(dest) > wd.capacity * (1 - wd.fullShare)) ship(s, dest, good, wd.shareLoad);
+      }
     }
 
     auraBoost(b) { return b.aura ? 1 + this.def('senate').auraOutput : 1; }

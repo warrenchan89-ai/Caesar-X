@@ -279,6 +279,14 @@ def cart_load(x0, y0, x1, y1):
         for k, fx in enumerate((x0+1, x0+3, x0+5)):
             d.line([(fx, y1), (fx+3, y0-4)], fill=hx('#6b4528')); d.point((fx+3, y0-5), fill=hx('#c9ced4'))
         d.ellipse([x1-6, y0, x1, y1], fill=hx('#b8322a'), outline=hx('#5a1410')); d.point((x1-3, y0+3), fill=hx('#e8b923'))
+    elif CART_LOAD == 'baggage': # a family's belongings: chest, rolled blanket, pot, bundle
+        w, h = x1 - x0, y1 - y0
+        d.rectangle([x0, y0+h//2-1, x0+w//2, y1], fill=hx('#8a5a30'), outline=hx('#3a2214'))
+        d.line([(x0, y0+h//2+1), (x0+w//2, y0+h//2+1)], fill=hx('#e0b040'))
+        d.ellipse([x0+w//2-1, y0+1, x1+1, y0+h//2+2], fill=hx('#b8322a'), outline=hx('#5a1410'))
+        d.line([(x0+w//2+2, y0+2), (x0+w//2+2, y0+h//2+1)], fill=hx('#e8d8b0'))
+        d.ellipse([x0+w//2+1, y0+h//2, x1, y1+1], fill=hx('#c8703a'), outline=hx('#6b3418'))
+        d.ellipse([x0+1, y0-2, x0+w//2, y0+h//2], fill=hx('#e6dcc2'), outline=hx('#8a7a5a'))
     else:                        # dark rusty iron ore lumps
         for k, (bx, by) in enumerate(((x0+1, y0+3), (x0+(x1-x0)//2, y0+3), (x0+(x1-x0)//3, y0))):
             d.ellipse([bx-1, by, bx+4, by+4], fill=hx('#5a3a33') if k % 2 else hx('#7a4434'), outline=hx('#2a1a18'))
@@ -315,7 +323,9 @@ def cart(i, j, horse=False, f=0):
         d.line([(x+1, y-4), (x+5, y-4)], fill=hx('#5a3a22'))
         # cart
         d.polygon([(x-8, y-7), (x+1, y-5), (x+1, y-1), (x-8, y-3)], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
-        if horse:
+        if horse and CART_LOAD == 'baggage':
+            cart_load(x-9, y-13, x+0, y-5)
+        elif horse:
             for q, (dx, dy) in enumerate(((-7, -9), (-4, -8), (-6, -12))):
                 d.ellipse([x+dx-2, y+dy-3, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
             d.rectangle([x-3, y-11, x+0, y-8], fill=hx('#b8874f'), outline=hx('#6b4528'))
@@ -386,7 +396,9 @@ def _animal_front(x, y, f, horse, facing):
 def _cart_box(x, y, f, horse, facing):
     """The cart seen end-on, wheels at its sides."""
     d.rectangle([x-5, y-7, x+5, y-2], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
-    if horse:
+    if horse and CART_LOAD == 'baggage':
+        cart_load(x-5, y-13, x+5, y-6)
+    elif horse:
         for dx, dy in ((-3, -9), (1, -9), (-1, -12)):
             d.ellipse([x+dx-2, y+dy-2, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
         d.rectangle([x+2, y-12, x+5, y-9], fill=hx('#b8874f'), outline=hx('#6b4528'))
@@ -1410,7 +1422,53 @@ for load in ('stone', 'iron', 'fish', 'tools', 'weapons'):
         add('%scart%d' % (load, f), lambda i, j, f=f: cart(i+.5, j+.5, False, f))
         for fc in ('u', 'd'):
             add('%scart%s%d' % (load, fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
+# settlers' horse-drawn baggage carts
+CART_LOAD = 'baggage'
+for f in range(4):
+    add('baggage%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
+    for fc in ('u', 'd'):
+        add('baggage%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 CART_LOAD = 'grain'
+
+# birds (white gulls, wings up / level / down) and their small shadow
+def bird(f):
+    def draw():
+        x, y = OX, OY
+        wing = [-3, -1, 1][f]
+        body = hx('#f4f1ea'); edge = hx('#8a8a90')
+        d.line([(x-6, y+wing), (x-3, y-0), (x, y)], fill=body, width=2)
+        d.line([(x+6, y+wing), (x+3, y-0), (x, y)], fill=body, width=2)
+        d.point((x-6, y+wing), fill=edge); d.point((x+6, y+wing), fill=edge)
+        d.rectangle([x-1, y-1, x+1, y+1], fill=body)
+        d.point((x+1, y-1), fill=hx('#e0a020'))
+    return draw
+for f in range(3): add('bird%d' % f, lambda f=f: bird(f), flat=True)
+def bird_shadow():
+    def draw():
+        x, y = OX, OY
+        d.ellipse([x-5, y-1, x+5, y+1], fill=(30, 34, 30, 90))
+    return draw
+add('birdshadow', bird_shadow, flat=True)
+
+# fish shoal: ripples and dark fish shapes under the surface (2 frames)
+def shoal(f):
+    def draw():
+        random.seed(500 + f)
+        c = P(.5, .5)
+        for k in range(8):
+            a = random.uniform(0, 6.28); r = random.uniform(2, 11)
+            fx, fy = c[0] + math.cos(a) * r * 1.4 + (f * 2 - 1) * (1 if k % 2 else -1), c[1] + math.sin(a) * r * .6
+            dx = 3 if (k + f) % 2 else -3
+            d.ellipse([fx - 3, fy - 1, fx + 3, fy + 1], fill=(22, 50, 84, 220))
+            d.line([(fx + dx, fy), (fx + dx + (2 if dx > 0 else -2), fy - 1)], fill=(22, 50, 84, 220))
+            d.line([(fx + dx, fy), (fx + dx + (2 if dx > 0 else -2), fy + 1)], fill=(22, 50, 84, 220))
+            if k % 3 == 0: d.point((fx - dx // 3, fy - 1), fill=(170, 200, 214, 230))   # a silver flash
+        for k in range(3):
+            rx, ry = c[0] + random.uniform(-8, 8), c[1] + random.uniform(-4, 4)
+            r = 3 + ((k + f) % 3)
+            d.arc([rx - r, ry - r * .45, rx + r, ry + r * .45], 200, 340, fill=(214, 236, 246, 210))
+    return draw
+for f in range(2): add('shoal%d' % f, lambda f=f: shoal(f), flat=True)
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)
