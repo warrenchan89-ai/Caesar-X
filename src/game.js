@@ -309,7 +309,7 @@
       this.updateCamera(delta);
       if (this.mode === 'inspect') {
         this.handleHeldKeys(time);
-        this.drawWalkers(); this.drawBoats(); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
+        this.drawWalkers(); this.drawBoats(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
         return;
       }
       if (this.mode !== 'play') { this.drawWalkers(); return; }
@@ -329,6 +329,7 @@
       }
       this.drawWalkers();
       if (this.sim) this.drawBoats();
+      this.drawBirds(delta);
       this.drawCursors();
       this.updateHud();
       this.drawMinimapTop();
@@ -419,7 +420,7 @@
       // 1) The ground is painted pixel by pixel (src/terrain.js) at half size and shown
       //    at 2x, in several smaller pictures because some graphics cards can't hold
       //    one picture as big as the whole map.
-      const g = TerrainPainter.paint(sim, { T, CA, SA, SQ, OX, OY, width: WORLD_W, height: WORLD_H });
+      const g = TerrainPainter.paint(sim, { T, CA, SA, SQ, OX, OY, width: WORLD_W, height: WORLD_H, rocks: false });
       const CH = 1024;
       this.groundKeys = this.groundKeys || [];
       for (const k of this.groundKeys) if (this.textures.exists(k)) this.textures.remove(k);
@@ -452,8 +453,28 @@
         }
       }
       for (const [x, key] of bridges) this.place(this.w(this.add.image(0, 0, key)), key, x, sim.mainRoadY).setDepth(1.5);
+      // Rocks stand up like trees, but can never be cleared.
+      const { TREE, ROCK } = Sim.TERRAIN;
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        if (sim.terrainAt(x, y) !== ROCK) continue;
+        this.place(this.w(this.add.image(0, 0, 'rock0')), 'rock' + vary(x, y, 3), x, y).setDepth(depthAt(x, y) + 4);
+      }
+      // Fish shoals: ripples and fish under the water (two frames, swapped in update).
+      this.shoalImages = [];
+      for (const i of sim.shoals || []) {
+        const x = i % MW, y = (i / MW) | 0;
+        this.shoalImages.push(this.place(this.w(this.add.image(0, 0, 'shoal0')), 'shoal0', x, y).setDepth(1.2));
+      }
+      // Birds: a few gulls wander over the map; their small shadows fall on the ground.
+      this.birds = [];
+      for (let k = 0; k < (CFG.birds || 0); k++) {
+        const b = { x: Math.random() * MW, y: Math.random() * MH, a: Math.random() * Math.PI * 2, h: 70 + Math.random() * 60,
+          speed: 0.9 + Math.random() * 0.7, turn: 0, phase: Math.random() * 10 };
+        b.img = this.w(this.add.image(0, 0, 'bird0')).setDepth(950000);
+        b.shadow = this.w(this.add.image(0, 0, 'birdshadow')).setDepth(2.5);
+        this.birds.push(b);
+      }
       // Trees stand up, so they are sorted with the buildings.
-      const { TREE } = Sim.TERRAIN;
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         if (sim.terrainAt(x, y) !== TREE) continue;
         const img = this.w(this.add.image(0, 0, 'tree0'));
@@ -553,6 +574,35 @@
     }
 
     // Each working wharf's fishing boat sails out to open water and back.
+    // Gulls glide about, turning gently and flapping now and then.
+    drawBirds(delta) {
+      if (!this.birds) return;
+      const dt = Math.min(0.1, delta / 1000) * (this.paused ? 0 : 1);
+      for (const b of this.birds) {
+        b.turn += (Math.random() - 0.5) * 0.6 * dt;
+        b.turn = Math.max(-0.5, Math.min(0.5, b.turn * 0.99));
+        b.a += b.turn * dt;
+        b.x += Math.cos(b.a) * b.speed * dt; b.y += Math.sin(b.a) * b.speed * dt;
+        // turn back toward the map when near an edge
+        if (b.x < 2 || b.y < 2 || b.x > MW - 2 || b.y > MH - 2) {
+          const want = Math.atan2(MH / 2 - b.y, MW / 2 - b.x);
+          b.a += Math.sign(Math.sin(want - b.a)) * 1.2 * dt;
+        }
+        b.phase += dt;
+        const p = iso(b.x, b.y);
+        const flap = Math.sin(b.phase * 9) > 0.3 && (b.phase % 6) < 2.5;   // flap in bursts, glide in between
+        const key = flap ? 'bird' + (Math.floor(b.phase * 8) % 3) : 'bird1';
+        const sb = SPR[key], ss = SPR.birdshadow;
+        b.img.setTexture(key).setOrigin(sb.ax / b.img.width, sb.ay / b.img.height).setPosition(p.x, p.y - b.h);
+        b.img.setFlipX(Math.cos(b.a) * CA - Math.sin(b.a) * SA < 0);
+        b.shadow.setOrigin(ss.ax / b.shadow.width, ss.ay / b.shadow.height).setPosition(p.x + b.h * 0.35, p.y);
+      }
+      if (this.shoalImages) {
+        const f = Math.floor(this.time.now / 700) % 2;
+        if (f !== this.shoalFrame) { this.shoalFrame = f; this.shoalImages.forEach(im => im.setTexture('shoal' + f)); }
+      }
+    }
+
     drawBoats() {
       if (!this.boatImages) this.boatImages = new Map();
       const seen = new Set();
@@ -664,11 +714,11 @@
       const seen = new Set();
       for (const wk of this.sim.walkers.values()) {
         seen.add(wk.id);
-        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
+        const kind = wk.kind === 'migrant' ? (wk.offroad ? 'baggage' : 'settler') : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
           : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect') : wk.kind;
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
-        const rate = wk.kind === 'cart' || kind === 'caravan' || wk.kind === 'firefighter' ? 90 : 140;
+        const rate = wk.kind === 'cart' || kind === 'caravan' || kind === 'baggage' || wk.kind === 'firefighter' ? 90 : 140;
         const frame = moving && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
         // Which way it faces: map y runs up/down the screen (back or front view),
         // map x runs sideways (side view, flipped when going left).
@@ -1020,11 +1070,11 @@
           well: 'Well: water for houses in the square (tents need it). Near water = fountain, in Senate aura = luxury',
           clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
           tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
-          quarry: 'Quarry: must touch grey rocks. Carts take stone to your nearest warehouse',
-          mine: 'Iron mine: must stand on rusty ore. Carts take iron to your nearest warehouse',
+          quarry: 'Quarry: must touch grey rocks, within 5 road tiles of your warehouse (stone goes only there)',
+          mine: 'Iron mine: must stand on rusty ore, within 5 road tiles of your warehouse (iron goes only there)',
           warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
-          wharf: 'Fishing wharf: part water, part land. Its boat fishes; carts take fish to a market (4 again = farm)',
-          smithery: 'Smithery: iron from a warehouse becomes tools (farms +50%) or weapons, sent back to a warehouse',
+          wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
+          smithery: 'Smithery: within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
           senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
         };
         return soil + hints[tool];
@@ -1051,7 +1101,8 @@
       const d = CFG.buildings[b.type];
       let extra = '';
       if (d.food) extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  ' + d.food + ' ' + Math.floor(b.stock);
-      if (b.type === 'farm') extra += b.tools > 0 ? '  ·  tools (' + b.tools + ' months)' : '  ·  no tools';
+      if (b.type === 'wharf') extra += b.noShoal ? '  ·  NO FISH SHOAL IN REACH' : '  ·  shoal ' + b.shoalDist + ' tiles out (' + Math.round(this.sim.fishFactor(b) * 100) + '% catch)';
+      if (b.type === 'farm') extra += b.tools > 0 ? '  ·  tools (' + b.tools + ' months)' : '  ·  no tools (needs a warehouse with tools within 10 road tiles)';
       if (b.type === 'market') extra = '  ·  grain ' + Math.floor(b.stock) + '  ·  fish ' + Math.floor(b.fish);
       if (b.type === 'smithery') extra = b.noIron ? '  ·  NO IRON IN REACH' : b.noStore ? '  ·  NO WAREHOUSE ROOM' : '  ·  iron ' + Math.floor(b.iron) + '  ·  made ' + Math.floor(b.stock);
       if (b.type === 'well') extra = '  ·  ' + (b.kind === 'luxury' ? 'luxury fountain' : b.kind === 'fountain' ? 'fountain' : 'well') + ', reach ' + b.radius;

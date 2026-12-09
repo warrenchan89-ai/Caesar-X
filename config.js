@@ -14,20 +14,24 @@ window.CONFIG = {
 
   // ---------------- MAP ----------------
   map: {
-    width: 136,        // map width in tiles
-    height: 90,        // map height in tiles
+    width: 180,        // map width in tiles
+    height: 120,       // map height in tiles
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
-    forests: 32,       // how many patches of trees
+    forests: 56,       // how many patches of trees
     riverWidth: 4,     // the river is this many tiles wide (sometimes one more)
-    valleyPatches: 6,  // each side has one fertile valley made of this many patches (farms only grow on fertile soil)
+    valleyPatches: 7,  // each side has one fertile valley beside the river or a lake, made of this many patches (farms only grow on fertile soil)
     valleyRadius: 8,   // how spread out the valley's patches are
-    fertileSpecks: 4,  // small fertile specks scattered elsewhere on each side
-    resourceValleyGap: 24, // rock and ore stay at least this many tiles from a fertile valley
+    fertileSpecks: 6,  // small fertile specks scattered elsewhere on each side (most of them near water)
+    resourceValleyGap: 34, // rock and ore stay at least this many tiles from a fertile valley
+    stoneIronGap: 30,  // rock and ore stay at least this many tiles apart from each other
+    fishShoals: 12,    // fish shoals in the river and lakes (fishing boats sail out to them)
     rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
     orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)
-    resourceKeepOut: 10, // rock and ore stay at least this many tiles from each player's start
+    resourceKeepOut: 14, // rock and ore stay at least this many tiles from each player's start
   },
+
+  birds: 9,          // gulls flying over the map (just for looks)
 
   // ---------------- TIME ----------------
   // One "month" is one tick of the city simulation.
@@ -70,9 +74,11 @@ window.CONFIG = {
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, food: 'grain', foodPerMonth: 15, fireRate: 2,
                   needsFertile: true, cartLoad: 10, cartRange: 40,   // cartRange = max road tiles to a market
                   toolsBonus: 0.5,     // a farm with tools grows 50% more
-                  toolsMonths: 12 },   // a set of tools (taken from your warehouse) lasts this many months
+                  toolsMonths: 12,     // a set of tools lasts this many months
+                  toolsRange: 10 },    // tools come only from a warehouse within this many road tiles
     wharf:      { name: 'Fishing wharf', cost: 60, w: 2, h: 2, workers: 8, food: 'fish', foodPerMonth: 10, fireRate: 2,
-                  needsShore: true, cartLoad: 10, cartRange: 40 },   // part water, part land; fish carts go to markets
+                  needsShore: true, cartLoad: 10, cartRange: 40,    // part water, part land; fish carts go to markets
+                  shoalNear: 8 },   // full catch when a fish shoal is within this many water tiles; less the further the boat sails
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
                   serveRange: 20,                   // families walk up to this many road tiles to their nearest market
                   cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
@@ -90,16 +96,19 @@ window.CONFIG = {
     // Stone and iron (Phase 2). Carts take each load by road to your nearest warehouse with room.
     //  makes = what it produces, perMonth = how much with every job filled
     quarry:     { name: 'Quarry',     cost: 50, w: 2, h: 2, workers: 10, fireRate: 1,
-                  makes: 'stone', perMonth: 4, cartLoad: 4, cartRange: 80,
+                  makes: 'stone', perMonth: 4, cartLoad: 4, cartRange: 5, warehouseRange: 5,   // must be within 5 road tiles of your warehouse
                   needsRock: true },                // must touch a grey rock outcrop
     mine:       { name: 'Iron mine',  cost: 60, w: 2, h: 2, workers: 10, fireRate: 1,
-                  makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 80,
+                  makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 5, warehouseRange: 5,
                   needsOre: true },                 // must stand on rusty iron ore ground
     warehouse:  { name: 'Warehouse',  cost: 50, w: 3, h: 3, workers: 4, fireRate: 2,
-                  capacity: 400 },                  // most goods it holds (grain, fish, stone, iron, tools, weapons)
+                  capacity: 400,                    // most goods it holds (grain, fish, stone, iron, tools, weapons)
+                  shareLoad: 10, shareCarts: 3,     // warehouses cart goods to each other (no distance limit): this much per cart, this many carts a month
+                  wantIron: 20, wantToolsPerFarm: 2, // a warehouse near a smithery wants this much iron; near farms, this many tools per farm
+                  fullShare: 0.8 },                 // a warehouse fuller than this sends goods on to emptier ones
     smithery:   { name: 'Smithery',   cost: 80, w: 2, h: 2, workers: 10, fireRate: 3,
                   crafts: true, perMonth: 2,        // iron turned into tools (until every farm has a set) or weapons
-                  cartLoad: 2, cartRange: 80 },     // iron comes from, and goods go to, a warehouse within this many road tiles
+                  cartLoad: 2, cartRange: 10, warehouseRange: 10 }, // must be within 10 road tiles of a warehouse: iron comes from it, tools and weapons go to it
 
     // The Senate (one per player) fixes your city centre. Buildings inside its
     // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
@@ -115,7 +124,7 @@ window.CONFIG = {
   walkerServiceRange: 2,   // walkers serve buildings up to this many tiles from the road they walk
   walkerRestSteps: 12,     // steps a walker rests at home before going out again
   peopleSpeed: 0.5,        // people on foot (prefects, settlers, families moving) walk this many tiles per step
-  migrantSpeed: 0.5,       // settlers and moving families (on foot, so as slow as other people)
+  migrantSpeed: 1,         // settlers and moving families ride horse-drawn baggage carts over open ground
   caravanSpeed: 2,         // trade caravans (horses) walk this many tiles per step
   migrantGroup: 10,        // most settlers walking together in one group (bigger, since they walk slowly)
   // Workers fill jobs in this order: food first, then prefectures, then everything else.
@@ -129,7 +138,7 @@ window.CONFIG = {
   fire: {
     burnMonths: 3,         // months a fire burns (spreading) before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
-    riskFactor: 1,         // every building's fireRate is multiplied by this
+    riskFactor: 1.5,         // every building's fireRate is multiplied by this
     prefectCut: 0.5,       // a prefect walking past keeps this share of the risk (0.5 = halves it, 0 = resets it)
     crewRange: 20,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
     crewSpeed: 1,          // road tiles a prefect runs each step when fighting a fire (people are slow)
@@ -185,7 +194,7 @@ window.CONFIG = {
 
   // ---------------- PLAYERS ----------------
   players: [
-    { name: 'Player 1', color: '#e0523f', startX: 26, startY: 42 },
-    { name: 'Player 2', color: '#3f86e0', startX: 109, startY: 42 },
+    { name: 'Player 1', color: '#e0523f', startX: 35, startY: 57 },
+    { name: 'Player 2', color: '#3f86e0', startX: 144, startY: 57 },
   ],
 };
