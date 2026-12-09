@@ -1016,7 +1016,7 @@ def boat(f=0, facing='r'):
         b = R(at(-6, 1.5, 3)); d.ellipse([b[0]-2, b[1]-2, b[0]+2, b[1]+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
         d.point((b[0]-1, b[1]-2), fill=hx('#c9d6dc')); d.point((b[0]+1, b[1]-2), fill=hx('#c9d6dc'))
         # fisherman at the stern with an oar
-        m = R(at(-8, -1, 3)); d.rectangle([m[0]-1, m[1]-6, m[0]+1, m[1]-1], fill=hx('#4f7fb0')); d.rectangle([m[0]-1, m[1]-8, m[0]+1, m[1]-7], fill=hx('#e9b98f'))
+        m = R(at(-8, -1, 3)); d.rectangle([m[0]-1, m[1]-6, m[0]+1, m[1]-1], fill=hx('#d8cdb0')); d.rectangle([m[0]-1, m[1]-8, m[0]+1, m[1]-7], fill=hx('#e9b98f'))
         o = (0, -1, -2, -1)[f]; d.line([(m[0], m[1]-4), R(at(-14, 5 + o, -1))], fill=hx('#c9a26b'))
         # mast, yard and curved sail
         mb = at(1, 0, 2); mt = at(1, 0, 26)
