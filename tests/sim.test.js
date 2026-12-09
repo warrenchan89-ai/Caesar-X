@@ -354,7 +354,10 @@ test('quarries must touch rock, mines must stand on ore, rocks cannot be built o
   assert.ok(sim.place(0, 'quarry', 8, y + 2).ok, 'touches the rock on its right');
   assert.strictEqual(sim.place(0, 'mine', 30, y + 1).ok, false);
   sim.terrain[sim.idx(31, y + 2)] = ORE;
-  assert.ok(/warehouse/.test(sim.canPlace(0, 'mine', 30, y + 1).reason), 'ore, but no warehouse within 5 road tiles');
+  assert.ok(sim.place(0, 'mine', 30, y + 1).ok, 'can be built far from a warehouse...');
+  run(sim, 1);
+  assert.ok(sim.buildingAt(30, y + 1).idle, '...but sits idle');
+  assert.strictEqual(sim.buildingAt(30, y + 1).staff, 0, 'no workers wasted on it');
   sim.terrain[sim.idx(17, y + 2)] = ORE;
   assert.ok(sim.place(0, 'mine', 16, y + 1).ok);
 });
@@ -365,9 +368,10 @@ test('quarry and mine carts fill a warehouse by road; totals show in the player'
   sim.players[0].money = 10000;
   workers(sim, 0, 40);
   sim.terrain[sim.idx(6, y + 2)] = ROCK;
-  assert.strictEqual(sim.place(0, 'quarry', 4, y + 1).ok, false, 'no warehouse within 5 road tiles yet');
-  assert.ok(sim.place(0, 'warehouse', 7, y + 1).ok);
   assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
+  run(sim, 2);
+  assert.ok(sim.buildingAt(4, y + 1).idle && sim.players[0].stone === 0, 'no warehouse yet: idle');
+  assert.ok(sim.place(0, 'warehouse', 7, y + 1).ok);
   sim.terrain[sim.idx(10, y + 1)] = ORE;
   assert.ok(sim.place(0, 'mine', 10, y + 1).ok);
   run(sim, 8);
@@ -403,7 +407,7 @@ test('a warehouse out of cart range gets nothing', () => {
   assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);   // far away
   assert.ok(sim.demolish(0, 7, y + 1).ok);              // the close one is gone
   run(sim, 4);
-  assert.ok(sim.buildingAt(4, y + 1).noStore, 'quarry has nowhere to deliver');
+  assert.ok(sim.buildingAt(4, y + 1).idle, 'quarry has nowhere to deliver, so it sits idle');
   assert.strictEqual(sim.players[0].stone, 0);
   const preview = sim.previewReach(0, 'quarry', 4, y + 3);
   assert.ok(preview);
@@ -784,6 +788,20 @@ test('warehouses share goods: iron goes to the warehouse near the smithery', () 
   assert.ok(near.goods.iron + sim.buildingAt(14, y + 1).iron > 0 || sim.buildingAt(14, y + 1).made.tools + sim.buildingAt(14, y + 1).made.weapons > 0 ||
     [...sim.buildings.values()].some(b => b.goods && b !== far && b.goods.weapons + b.goods.tools > 0), 'iron reached the smithery side');
   assert.ok(far.goods.iron < 60, 'far warehouse sent iron: ' + far.goods.iron);
+});
+
+test('placing a house shows its water source and its market', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  let r = sim.previewReach(0, 'house', 10, y - 1);
+  assert.ok(!r.water && r.market === null && r.onRoad, 'nothing yet');
+  sim.place(0, 'well', 11, y - 2);
+  sim.place(0, 'market', 14, y + 1);
+  r = sim.previewReach(0, 'house', 10, y - 1);
+  assert.ok(r.water, 'well reaches it');
+  assert.ok(r.market !== null && r.market <= 6, 'market by road: ' + r.market);
+  r = sim.previewReach(0, 'house', 10, y - 8);
+  assert.ok(!r.water && !r.onRoad);
 });
 
 console.log(passed + ' tests passed');

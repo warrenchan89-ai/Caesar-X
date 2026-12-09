@@ -742,7 +742,7 @@
 
     // What the selected building would reach, following the roads.
     reachFor(i, f) {
-      if (!['market', 'prefecture', 'farm', 'wharf', 'well', 'tradepost', 'senate', ...INDUSTRY].includes(f.type)) return null;
+      if (!['house', 'market', 'prefecture', 'farm', 'wharf', 'well', 'tradepost', 'senate', ...INDUSTRY].includes(f.type)) return null;
       const key = [f.type, f.x, f.y, this.sim.roadVersion, this.sim.buildings.size].join(',');
       const c = this.reachCache[i];
       if (c && c.key === key) return c.reach;
@@ -1015,7 +1015,14 @@
         // The picked building's price leads the info line.
         const bd = CFG.buildings[TOOLS[cur.tool]];
         const price = bd ? 'Cost ' + bd.cost + (bd.stone ? ' + ' + bd.stone + ' stone' : '') + '  ·  ' : '';
-        this.fitText(P.info, price + this.describe(i), 440);
+        // A house shows whether this spot has water and a market before you build.
+        let homeNote = '';
+        if (TOOLS[cur.tool] === 'house') {
+          const r = this.reachFor(i, this.footprint(i));
+          if (r) homeNote = (r.water ? 'WATER yes' : 'NO WATER') + '  ·  ' + (r.market !== null ? 'MARKET ' + r.market + ' tiles' : 'NO MARKET') +
+            (r.onRoad ? '' : '  ·  NO ROAD') + '  ·  ';
+        }
+        this.fitText(P.info, price + homeNote + this.describe(i), 440);
       });
       this.center.month.setText('Month ' + sim.month + '   ·   ' + this.clock(this.playSeconds));
       this.center.pop.setText('Population ' + sim.totalPop + ' / ' + CFG.winPopulation);
@@ -1070,11 +1077,11 @@
           well: 'Well: water for houses in the square (tents need it). Near water = fountain, in Senate aura = luxury',
           clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
           tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
-          quarry: 'Quarry: must touch grey rocks, within 5 road tiles of your warehouse (stone goes only there)',
-          mine: 'Iron mine: must stand on rusty ore, within 5 road tiles of your warehouse (iron goes only there)',
+          quarry: 'Quarry: must touch grey rocks. Works only within 5 road tiles of your warehouse (stone goes only there)',
+          mine: 'Iron mine: must stand on rusty ore. Works only within 5 road tiles of your warehouse (iron goes only there)',
           warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
-          smithery: 'Smithery: within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
+          smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
           senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
         };
         return soil + hints[tool];
@@ -1107,6 +1114,7 @@
       if (b.type === 'smithery') extra = b.noIron ? '  ·  NO IRON IN REACH' : b.noStore ? '  ·  NO WAREHOUSE ROOM' : '  ·  iron ' + Math.floor(b.iron) + '  ·  made ' + Math.floor(b.stock);
       if (b.type === 'well') extra = '  ·  ' + (b.kind === 'luxury' ? 'luxury fountain' : b.kind === 'fountain' ? 'fountain' : 'well') + ', reach ' + b.radius;
       if (d.makes) extra = b.noStore ? '  ·  NO WAREHOUSE IN REACH (or all full)' : '  ·  ' + d.makes + ' waiting ' + Math.floor(b.stock);
+      if (b.idle) extra = '  ·  IDLE: NO WAREHOUSE WITHIN ' + d.warehouseRange + ' ROAD TILES';
       if (b.type === 'warehouse') extra = '  ·  ' + Sim.GOODS.filter(g => b.goods[g] > 0).map(g => g + ' ' + Math.floor(b.goods[g])).join(', ') + '  ·  ' +
         Math.max(0, Math.floor(this.sim.storeRoom(b))) + ' free';
       if (b.type === 'tradepost') {

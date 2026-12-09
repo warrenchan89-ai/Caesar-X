@@ -230,7 +230,7 @@
       if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
         return { ok: false, reason: 'Mines must stand on iron ore' };
       }
-      if (d.warehouseRange && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player }, d.warehouseRange)) {
+      if (d.warehouseRange && type === 'tradepost' && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player }, d.warehouseRange)) {
         return { ok: false, reason: 'Must be within ' + d.warehouseRange + ' road tiles of your warehouse' };
       }
       if (type === 'senate' && this.senateOf(player)) return { ok: false, reason: 'Only one Senate each' };
@@ -646,6 +646,29 @@
         }
         return { roads: new Map(), buildings: houses, radius: k.radius, kind: k.kind };
       }
+      if (type === 'house') {
+        // Where a new home here would get its water (wells/fountains that reach it)
+        // and its food (the nearest market by road, families walk up to serveRange).
+        const wells = new Set();
+        for (const b of this.buildings.values()) {
+          if (b.type === 'well' && b.owner === player && !b.burning && rectGap(b, fake) <= (b.radius || this.def('well').radius)) wells.add(b.id);
+        }
+        const r = this.cfg.houseRoadReach, starts = [];
+        for (let yy = y - r; yy < y + d.h + r; yy++) for (let xx = x - r; xx < x + d.w + r; xx++) {
+          if (this.inside(xx, yy) && this.isRoad(xx, yy) && this.connected[this.idx(xx, yy)]) starts.push([xx, yy]);
+        }
+        const md = this.def('market'), roads = this.roadDistances(starts, md.serveRange);
+        let market = null, marketDist = Infinity;
+        for (const m of this.buildings.values()) {
+          if (m.type !== 'market' || m.owner !== player || !m.road || m.burning) continue;
+          for (const [ax, ay] of this.accessTiles(m)) {
+            const dd = roads.get(this.idx(ax, ay));
+            if (dd !== undefined && dd < marketDist) { marketDist = dd; market = m; }
+          }
+        }
+        return { roads: new Map(), linkRoads: market ? roads : new Map(), buildings: wells, links: new Set(market ? [market.id] : []),
+          water: wells.size > 0, onRoad: starts.length > 0, market: market ? marketDist : null };
+      }
       if (type === 'senate') {
         // Everything of yours that would sit inside the aura.
         const buildings = new Set();
@@ -994,7 +1017,12 @@
         p.workforce = Math.floor(pop * cfg.workerShare);
         // Workers fill the job tiers in order (food first, then prefectures, then
         // the rest). Inside a tier they are shared out evenly.
-        const open = jobsites.filter(b => b.road && !b.burning);
+        // Quarries, mines and smitheries with no warehouse in reach sit idle (no workers).
+        for (const b of jobsites) {
+          const d = this.def(b.type);
+          b.idle = !!(d.warehouseRange && b.type !== 'tradepost' && b.road && !this.nearWarehouse(b, d.warehouseRange));
+        }
+        const open = jobsites.filter(b => b.road && !b.burning && !b.idle);
         p.jobs = open.reduce((s, b) => s + this.def(b.type).workers, 0);
         const tiers = cfg.jobPriority || [];
         const tierOf = b => { const k = tiers.findIndex(t => t.includes(b.type)); return k < 0 ? tiers.length : k; };
@@ -1013,7 +1041,7 @@
           for (const b of inTier) b.staff = staff;
         }
         for (const b of jobsites) {
-          if (!b.road || b.burning) b.staff = 0;
+          if (!b.road || b.burning || b.idle) b.staff = 0;
           b.workers = this.def(b.type).workers * b.staff;
         }
         p.employed = Math.min(p.workforce, p.jobs);
