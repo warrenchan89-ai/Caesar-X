@@ -931,59 +931,63 @@ def warehouse3(i, j):
     return draw
 
 def wharf(i, j):
-    """2x2 at the water's edge, Caesar 3 style: a white, tile-roofed fish shed on the shore
-    (back row) and a big timber deck on piles out over the water (front row), with
-    barrels and fish baskets, and a sailing boat moored alongside."""
-    shadow_box(i+.12, j+.08, 1.4, .55, 16)
+    """2x2 at the water's edge, Caesar 3 style: a big timber deck on piles over the water,
+    an open timber frame for drying nets and fish, two small white sheds with tiled roofs,
+    and steps down to a little landing jetty."""
+    shadow_box(i+1.0, j+.12, .65, .5, 14+4)
+    shadow_box(i+1.2, j+.75, .5, .45, 12+4)
     def draw():
-        poly([P(i, j+1), P(i+2, j+1), P(i+2, j+2), P(i, j+2)], hx('#4a8fc4'))     # water
+        poly([P(i, j+.9), P(i+2, j+.9), P(i+2, j+2), P(i, j+2)], hx('#4a8fc4'))     # water
         for k in range(8):
-            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(1.1, 1.95))); d.line([(x, y), (x+3, y)], fill=hx('#7cbbe3'))
-        poly([P(i, j), P(i+2, j), P(i+2, j+1), P(i, j+1)], hx('#c9b48a'), hx('#8f7a50'))   # stone quay
-        for k in range(1, 6): ln(P(i+k*.33, j+.75), P(i+k*.33, j+1), hx('#a8936a'))
-        ln(P(i, j+.75), P(i+2, j+.75), hx('#a8936a'))
-        # fish shed: white walls, open arched front, terracotta roof
-        WH = {'L': hx('#efe8d8'), 'R': hx('#d2cab6')}
-        i0, j0, w, dd = i+.12, j+.08, 1.4, .55
-        L, Rt = faces(i0, j0, w, dd, 0, 10)
-        poly(L, WH['L'], sh(WH['L'], .6)); poly(Rt, WH['R'], sh(WH['R'], .6))
-        for a in (.12, .5, .88):
-            on_L(i0+a, i0+a+.26, j0+dd, 0, 7, hx('#3a2a22'))
-        on_R(j0+.18, j0+.36, i0+w, 4, 4, hx('#3a2a22'))
-        gable_i(i0-.06, j0-.06, w+.12, dd+.12, 10, 6, wall=WH)
-        # timber deck on piles over the water
-        Z = 4; a0, a1, b0, b1 = i+.08, i+1.3, j+.95, j+1.6
-        L, Rt = faces(a0, b0, a1-a0, b1-b0, -2, Z)
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(1.2, 1.95))); d.line([(x, y), (x+3, y)], fill=hx('#7cbbe3'))
+        poly([P(i, j), P(i+2, j), P(i+2, j+.9), P(i, j+.9)], hx('#c9b48a'), hx('#8f7a50'))   # shore
+        Z = 4; a0, a1, b0, b1 = i+.05, i+1.85, j+.08, j+1.55
+        # stone-and-timber quay wall with piles, then the deck
+        L, Rt = faces(a0, b0, a1-a0, b1-b0, -3, Z)
         poly(L, hx('#5a3a22')); poly(Rt, hx('#4a2e1c'))
-        for k in range(7):    # piles on the front face
-            ln(P(a0 + (a1-a0)*k/6, b1, -3), P(a0 + (a1-a0)*k/6, b1, Z), hx('#2e1c12'))
-        for k in range(4):
-            ln(P(a1, b0 + (b1-b0)*k/3, -3), P(a1, b0 + (b1-b0)*k/3, Z), hx('#2e1c12'))
+        for k in range(10):
+            ln(P(a0 + (a1-a0)*k/9, b1, -4), P(a0 + (a1-a0)*k/9, b1, Z), hx('#2e1c12'))
+        for k in range(6):
+            ln(P(a1, b0 + (b1-b0)*k/5, -4), P(a1, b0 + (b1-b0)*k/5, Z), hx('#2e1c12'))
         poly([P(a0, b0, Z), P(a1, b0, Z), P(a1, b1, Z), P(a0, b1, Z)], hx('#a8784a'), hx('#4a2e1c'))
-        for k in range(1, 11): ln(P(a0 + (a1-a0)*k/11, b0, Z), P(a0 + (a1-a0)*k/11, b1, Z), hx('#8a5f38'))
-        # railing posts along the open edges
-        for k in range(8):
-            q = P(a0 + (a1-a0)*k/7, b1, Z); ln(q, (q[0], q[1]-4), hx('#3a2418'))
-        for k in range(1, 5):
-            q = P(a1, b0 + (b1-b0)*k/4, Z); ln(q, (q[0], q[1]-4), hx('#3a2418'))
-        q0, q1 = P(a0, b1, Z+4), P(a1, b1, Z+4); ln(q0, q1, hx('#6b4528'))
-        # barrels, fish baskets, a coil of rope
-        for (u, v) in ((.25, .2), (.42, .25), (.3, .42)):
-            bx, by = R(P(a0+u, b0+v, Z)); d.rectangle([bx-3, by-7, bx+3, by], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
+        for k in range(1, 16): ln(P(a0 + (a1-a0)*k/16, b0, Z), P(a0 + (a1-a0)*k/16, b1, Z), hx('#8a5f38'))
+        # steps down from the deck to a landing jetty at the front
+        for k in range(3):
+            poly([P(i+.4, b1 + k*.06, Z-1-k), P(i+.62, b1 + k*.06, Z-1-k), P(i+.62, b1+.06 + k*.06, Z-1-k), P(i+.4, b1+.06 + k*.06, Z-1-k)], hx('#8a5f38'), hx('#4a2e1c'))
+        poly([P(i+.36, j+1.73, 0), P(i+.66, j+1.73, 0), P(i+.66, j+1.97, 0), P(i+.36, j+1.97, 0)], hx('#a8784a'), hx('#4a2e1c'))
+        for u in (.38, .64):
+            ln(P(i+u, j+1.95, 0), P(i+u, j+1.95, 5), hx('#2e1c12'))
+        # open timber frame (posts and beams) over the left of the deck, nets and fish hung on it
+        f0, f1, g0, g1, H = i+.15, i+.85, j+.35, j+1.3, 16
+        posts = [(f0, g0), (f1, g0), (f0, g1), (f1, g1), ((f0+f1)/2, g0), ((f0+f1)/2, g1)]
+        back = [q for q in posts if q[1] == g0]; front = [q for q in posts if q[1] == g1]
+        for (u, v) in back: ln(P(u, v, Z), P(u, v, Z+H), hx('#4a2e1c'))
+        # goods under the frame
+        for (u, v) in ((.3, .6), (.45, .62), (.3, .85)):
+            bx, by = R(P(i+u, j+v, Z)); d.rectangle([bx-3, by-7, bx+3, by], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
             d.line([(bx-3, by-4), (bx+3, by-4)], fill=hx('#3a2418'))
-        for (u, v) in ((.65, .25), (.85, .35), (.6, .5)):
-            bx, by = R(P(a0+u, b0+v, Z)); d.ellipse([bx-4, by-4, bx+4, by+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
+        for (u, v) in ((.62, .75), (.7, 1.0), (.5, 1.05)):
+            bx, by = R(P(i+u, j+v, Z)); d.ellipse([bx-4, by-4, bx+4, by+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
             for t in range(3): d.point((bx-2+t*2, by-3), fill=hx('#c9d6dc'))
-        rx, ry = R(P(a0+.95, b0+.15, Z)); d.ellipse([rx-3, ry-2, rx+3, ry+1], outline=hx('#c9a26b'))
-        # moored sailing boat alongside the deck
-        bx, by = R(P(i+1.7, j+1.82))
-        d.polygon([(bx-10, by-3), (bx+10, by-1), (bx+7, by+3), (bx-7, by+2)], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
-        d.line([(bx-8, by-2), (bx+8, by)], fill=hx('#c9a26b'))
-        d.line([(bx, by-1), (bx, by-20)], fill=hx('#5a3a22')); d.line([(bx-6, by-17), (bx+6, by-17)], fill=hx('#5a3a22'))
-        d.polygon([(bx-6, by-17), (bx+6, by-17), (bx+7, by-7), (bx-5, by-7)], fill=hx('#efe6cf'), outline=hx('#8a7a5a'))
-        d.rectangle([bx-5, by-13, bx+6, by-11], fill=hx('#b8322a'))
-        d.polygon([(bx, by-20), (bx+4, by-19), (bx, by-18)], fill=hx('#b8322a'))
-        ln(P(a1, b1-.1, Z), (bx-8, by-2), hx('#c9a26b'))   # mooring rope
+        for (u, v) in front: ln(P(u, v, Z), P(u, v, Z+H), hx('#4a2e1c'))
+        for (u0, v0), (u1, v1) in (((f0, g0), (f1, g0)), ((f0, g1), (f1, g1)), ((f0, g0), (f0, g1)), ((f1, g0), (f1, g1))):
+            ln(P(u0, v0, Z+H), P(u1, v1, Z+H), hx('#6b4528'))
+        for k in range(1, 5):   # cross rafters
+            u = f0 + (f1-f0)*k/5; ln(P(u, g0, Z+H), P(u, g1, Z+H), hx('#8b5a3a'))
+        for k in range(1, 7):   # fish hung along the front beam
+            q = R(lerp(P(f0, g1, Z+H), P(f1, g1, Z+H), k/7)); d.line([q, (q[0], q[1]+4)], fill=hx('#c9d6dc'))
+        # two small white sheds with tiled roofs on the right of the deck
+        WH = {'L': hx('#efe8d8'), 'R': hx('#d2cab6')}
+        def shed(i0, j0, w, dd, h, along_i=True):
+            L, Rt = faces(i0, j0, w, dd, Z, Z+h)
+            poly(L, WH['L'], sh(WH['L'], .6)); poly(Rt, WH['R'], sh(WH['R'], .6))
+            on_L(i0+w*.35, i0+w*.6, j0+dd, Z, Z+6, hx('#3a2a22'))
+            on_R(j0+dd*.3, j0+dd*.5, i0+w, Z+4, Z+6, hx('#3a2a22'))
+            if along_i: gable_i(i0-.05, j0-.05, w+.1, dd+.1, Z+h, 6, wall=WH)
+            else: gable_j(i0-.05, j0-.05, w+.1, dd+.1, Z+h, 6, wall=WH)
+        shed(i+1.0, j+.12, .65, .5, 10)
+        shed(i+1.2, j+.75, .5, .45, 9, along_i=False)
+        rx, ry = R(P(i+1.05, j+1.35, Z)); d.ellipse([rx-3, ry-2, rx+3, ry+1], outline=hx('#c9a26b'))
     return draw
 
 def boat(f=0, facing='r'):
