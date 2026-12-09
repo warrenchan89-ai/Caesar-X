@@ -700,4 +700,15 @@ test('roads inside the Senate aura are paved; the river is at least 4 tiles wide
   assert.ok(wet >= CONFIG.map.riverWidth, 'river row width ' + wet);
 });
 
+test('people on foot walk at half speed; carts keep their speed', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const path = []; for (let x = 11; x < 30; x++) path.push([x, y]);
+  const man = sim.spawnWalker('migrant', 0, null, 10, y, { path: path.slice(), count: 1 });
+  const cart = sim.spawnWalker('caravan', 0, null, 10, y, { path: path.slice() });
+  for (let k = 0; k < 4; k++) sim.advance(sim.cfg.walkerStepSeconds);
+  assert.strictEqual(man.x, 12, 'settler: 2 tiles in 4 steps');
+  assert.strictEqual(cart.x, 18, 'caravan: 8 tiles in 4 steps');
+});
+
 console.log(passed + ' tests passed');
