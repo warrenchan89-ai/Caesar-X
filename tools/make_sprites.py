@@ -1242,14 +1242,23 @@ add('plot', plot)
 add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
-add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse, 2)
+add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse3, 3)
 add('senate', senate, 3)
+# Phase 2 round 3
+add('wharf', wharf, 2); add('smithery', smithery, 2); add('villa', villa1)
+add('fountain', fountain); add('fountain_lux', lambda i, j: fountain(i, j, True))
+add('farm_tools', farm_tools, 3, seed=1)
+for gd in GOOD_KINDS:
+    for n in (1, 2, 3, 4): add('good_%s%d' % (gd, n), lambda i, j, gd=gd, n=n: good_stack(i, j, gd, n))
+for f in range(4): add('boat%d' % f, lambda f=f: boat(f), flat=True)
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
-        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse, 2), 'senate': (senate, 3)}
+        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3), 'senate': (senate, 3),
+        'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
+for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, seed=70+f)
 
 # walkers
 # walkers: 4 animation frames each (prefect0 .. prefect3 and so on)
@@ -1267,7 +1276,7 @@ for f in range(4):
         add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 
 # stone and iron carts (same cart, different load)
-for load in ('stone', 'iron'):
+for load in ('stone', 'iron', 'fish', 'tools', 'weapons'):
     CART_LOAD = load
     for f in range(4):
         add('%scart%d' % (load, f), lambda i, j, f=f: cart(i+.5, j+.5, False, f))

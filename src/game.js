@@ -38,15 +38,17 @@
   const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
-  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse', 'senate'];
+  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse', 'senate', 'wharf', 'smithery'];
   const SENATE = TOOLS.indexOf('senate');
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
-    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate' };
-  // Key 9 steps through this group (number keys 1-8 are full).
-  const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('warehouse')];
-  const INDUSTRY = ['quarry', 'mine', 'warehouse'];
-  const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a };
-  const HOUSE_ART = ['tent', 'hovel', 'house'];
+    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery' };
+  // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery / warehouse.
+  const GROUP4 = [TOOLS.indexOf('farm'), TOOLS.indexOf('wharf')];
+  const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery'), TOOLS.indexOf('warehouse')];
+  const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
+  const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
+  const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
+  const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
@@ -136,6 +138,8 @@
       this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 1, nextMove: 0, lastBuilt: null }));
       this.sprites = new Map();     // building id -> image
       this.walkerSprites = new Map(); // walker id -> image
+      this.bayImages = new Map();     // warehouse id -> goods images in its bays
+      this.boatImages = new Map();    // wharf id -> its fishing boat
       this.roadImages = [];
       this.roadVersionDrawn = -1;
       this.trees = new Map();       // tile index -> tree image
@@ -195,7 +199,8 @@
       CONTROLS.forEach((c, i) => {
         const cur = this.cursors[i];
         const ti = c.tools.indexOf(code);
-        if (ti >= 0) cur.tool = ti;
+        if (ti === GROUP4[0] && GROUP4.includes(cur.tool)) cur.tool = GROUP4[(GROUP4.indexOf(cur.tool) + 1) % GROUP4.length];
+        else if (ti >= 0) cur.tool = ti;
         if (c.senate.includes(code)) cur.tool = SENATE;
         if (c.group.includes(code)) {
           const g = GROUP9.indexOf(cur.tool);
@@ -295,6 +300,7 @@
         }
       }
       this.drawWalkers();
+      if (this.sim) this.drawBoats();
       this.drawCursors();
       this.updateHud();
       this.drawMinimapTop();
@@ -434,6 +440,8 @@
       let base;
       if (b.type === 'house') base = b.pop === 0 && b.level === 0 ? 'plot' : HOUSE_ART[b.level];
       else if (b.type === 'rubble') return 'rubble' + Math.min(3, b.w);
+      else if (b.type === 'well') return b.kind === 'luxury' ? 'fountain_lux' : b.kind === 'fountain' ? 'fountain' : 'well';
+      else if (b.type === 'farm' && b.tools > 0) base = 'farm_tools';
       else base = b.type;
       if (b.burning) return (base === 'plot' ? 'tent' : base) + '_fire' + this.fireFrame;
       return base;
@@ -464,10 +472,59 @@
         const key = this.artFor(b);
         if (img.texture.key !== key || img.x === 0) this.place(img, key, b.x, b.y);
         img.setDepth(depthAt(b.x + b.w - 1, b.y + b.h - 1) + 5);
+        if (b.type === 'warehouse') this.drawBays(b, img.depth);
       }
       for (const [id, img] of this.sprites) if (!seen.has(id)) { img.destroy(); this.sprites.delete(id); }
+      for (const [id, imgs] of this.bayImages) if (!seen.has(id)) { imgs.forEach(i => i.destroy()); this.bayImages.delete(id); }
       this.drawMarks();
       this.drawMinimapMarks();
+    }
+
+    // Goods stacked in a warehouse's 8 bays: each bay holds one kind of good, 1-4 stacks.
+    drawBays(b, depth) {
+      if (!this.bayImages) this.bayImages = new Map();
+      let imgs = this.bayImages.get(b.id);
+      if (!imgs) { imgs = BAYS.map(() => this.w(this.add.image(0, 0, 'good_grain1')).setVisible(false)); this.bayImages.set(b.id, imgs); }
+      const per = CFG.buildings.warehouse.capacity / BAYS.length;
+      const fill = [];
+      for (const g of Sim.GOODS) {
+        let left = b.burning ? 0 : b.goods[g];
+        while (left > 0 && fill.length < BAYS.length) {
+          const amt = Math.min(per, left);
+          fill.push(g + Math.max(1, Math.min(4, Math.ceil(amt / per * 4))));
+          left -= amt;
+        }
+      }
+      BAYS.forEach(([bi, bj], k) => {
+        const img = imgs[k];
+        if (!fill[k]) { img.setVisible(false); return; }
+        this.place(img, 'good_' + fill[k], b.x + bi, b.y + bj).setVisible(true).setDepth(depth + 0.1 + (bi + bj) * 0.01);
+      });
+    }
+
+    // Each working wharf's fishing boat sails out to open water and back.
+    drawBoats() {
+      if (!this.boatImages) this.boatImages = new Map();
+      const seen = new Set();
+      const s = (this.sim.stepCount + Math.min(1, this.sim.stepClock / CFG.walkerStepSeconds)) / 3;
+      for (const b of this.sim.buildings.values()) {
+        if (b.type !== 'wharf' || !b.boatPath || b.boatPath.length < 2 || b.burning) continue;
+        seen.add(b.id);
+        let img = this.boatImages.get(b.id);
+        if (!img) { img = this.w(this.add.image(0, 0, 'boat0')); this.boatImages.set(b.id, img); }
+        const n = b.boatPath.length - 1;
+        const t = (s + b.id * 1.7) % (2 * n), out = t < n, u = out ? t : 2 * n - t;
+        const k = Math.min(n - 1, Math.floor(u)), f = u - k;
+        const [x0, y0] = b.boatPath[k], [x1, y1] = b.boatPath[k + 1];
+        const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+        const frame = Math.floor(this.time.now / 160 + b.id) % 4;
+        this.place(img, 'boat' + frame, x, y).setDepth(depthAt(x, y) + 6);
+        // Face the way it sails (the sprite faces right).
+        const dx = (out ? 1 : -1) * ((x1 - x0) - (y1 - y0));
+        if (dx) img.setFlipX(dx < 0);
+        img.setVisible(b.staff > 0);
+      }
+      for (const [id, img] of this.boatImages) if (!seen.has(id)) { img.destroy(); this.boatImages.delete(id); }
     }
 
     refreshFireFrames() {
@@ -513,9 +570,18 @@
         g.strokePoints(this.diamondPts(b.x, b.y, b.w, b.h, 0.04), true);
         const c = isoC(b.x, b.y, b.w, b.h);
         const top = c.y - 34 - 22 * Math.max(b.w, b.h);
-        if (b.type === 'house' && (b.water || b.fed)) {
-          if (b.water) { m.fillStyle(0x4fb3ff); m.fillCircle(c.x - 7, top, 5); m.lineStyle(1, 0x000000, 0.6); m.strokeCircle(c.x - 7, top, 5); }
-          if (b.fed) { m.fillStyle(0xffd23f); m.fillCircle(c.x + 7, top, 5); m.lineStyle(1, 0x000000, 0.6); m.strokeCircle(c.x + 7, top, 5); }
+        if (b.type === 'house' && (b.water || b.fed || b.hasFish)) {
+          const dot = (x, col) => { m.fillStyle(col); m.fillCircle(x, top, 5); m.lineStyle(1, 0x000000, 0.6); m.strokeCircle(x, top, 5); };
+          if (b.water) dot(c.x - 12, 0x4fb3ff);
+          if (b.fed) dot(c.x, 0xffd23f);
+          if (b.hasFish) dot(c.x + 12, 0xff9a6a);
+        }
+        if (b.aura && b.type !== 'house' && b.type !== 'rubble') {
+          // Gold laurel badge: this building gets the Senate bonus.
+          const bx = c.x + 18, by = top - 4;
+          m.fillStyle(0x7a1410); m.fillCircle(bx, by, 7);
+          m.lineStyle(2, 0xe8b923, 1); m.strokeCircle(bx, by, 7);
+          m.fillStyle(0xe8b923); m.fillTriangle(bx - 2, by - 4, bx - 2, by + 4, bx + 4, by);
         }
         if (!b.road && b.type !== 'well' && b.type !== 'rubble') {
           m.fillStyle(0xe02020); m.fillCircle(c.x, top - 14, 9);
@@ -526,15 +592,18 @@
         }
         if (b.type === 'warehouse') {
           const cap = CFG.buildings.warehouse.capacity;
-          const st = b.goods.stone / cap, ir = b.goods.iron / cap;
           m.fillStyle(0x000000, 0.6); m.fillRect(c.x - 30, top + 6, 60, 8);
-          if (st > 0) { m.fillStyle(GOOD_COL.stone); m.fillRect(c.x - 29, top + 7, 58 * st, 6); }
-          if (ir > 0) { m.fillStyle(GOOD_COL.iron); m.fillRect(c.x - 29 + 58 * st, top + 7, 58 * ir, 6); }
+          let x0 = c.x - 29;
+          for (const gd of Sim.GOODS) {
+            const wdt = 58 * b.goods[gd] / cap;
+            if (wdt > 0) { m.fillStyle(GOOD_COL[gd]); m.fillRect(x0, top + 7, wdt, 6); x0 += wdt; }
+          }
         }
         if (b.type === 'market') {
-          const full = Math.min(1, b.stock / (CFG.marketReserve * 1.5));
-          m.fillStyle(0x000000, 0.6); m.fillRect(c.x - 30, top + 6, 60, 8);
-          if (full > 0) { m.fillStyle(0xffd23f); m.fillRect(c.x - 29, top + 7, 58 * full, 6); }
+          const full = Math.min(1, b.stock / (CFG.marketReserve * 1.5)), fish = Math.min(1, b.fish / (CFG.marketReserve * 1.5));
+          m.fillStyle(0x000000, 0.6); m.fillRect(c.x - 30, top + 6, 60, 12);
+          if (full > 0) { m.fillStyle(0xffd23f); m.fillRect(c.x - 29, top + 7, 58 * full, 5); }
+          if (fish > 0) { m.fillStyle(0x7cc4f0); m.fillRect(c.x - 29, top + 12, 58 * fish, 5); }
         }
       }
     }
@@ -545,7 +614,7 @@
       const seen = new Set();
       for (const wk of this.sim.walkers.values()) {
         seen.add(wk.id);
-        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind === 'cart' && wk.good ? wk.good + 'cart'
+        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
           : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect') : wk.kind;
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
@@ -570,7 +639,7 @@
 
     // What the selected building would reach, following the roads.
     reachFor(i, f) {
-      if (!['market', 'prefecture', 'farm', 'well', 'tradepost', 'senate', ...INDUSTRY].includes(f.type)) return null;
+      if (!['market', 'prefecture', 'farm', 'wharf', 'well', 'tradepost', 'senate', ...INDUSTRY].includes(f.type)) return null;
       const key = [f.type, f.x, f.y, this.sim.roadVersion, this.sim.buildings.size].join(',');
       const c = this.reachCache[i];
       if (c && c.key === key) return c.reach;
@@ -595,14 +664,15 @@
         // Ground-level preview: well square, gold-dotted supply roads, walker roads.
         if (f.type === 'senate') this.drawAura(rg, f, col, 0.16, 0.9);
         if (f.type === 'well') {
+          const r = reach && reach.radius || d.radius;
           rg.fillStyle(col, 0.22);
-          rg.fillPoints(this.diamondPts(f.x - d.radius, f.y - d.radius, f.w + 2 * d.radius, f.h + 2 * d.radius), true);
+          rg.fillPoints(this.diamondPts(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r), true);
         }
         if (reach && reach.linkRoads) {
           rg.fillStyle(0xffffff, 0.18);
           for (const idx of reach.linkRoads.keys()) this.fillTile(rg, idx);
         }
-        if (['farm', 'market'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, true);
+        if (['farm', 'wharf', 'market'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, true);
         if (INDUSTRY.includes(f.type)) this.drawGoodsNetwork(g, i);
         if (reach) {
           rg.fillStyle(col, 0.4);
@@ -620,8 +690,8 @@
             const b = this.sim.buildings.get(id);
             if (!b) continue;
             const c = isoC(b.x, b.y, b.w, b.h);
-            const lc = b.type === 'farm' ? 0x9be07a : b.type === 'tradepost' || b.type === 'warehouse' ? 0xffffff
-              : b.type === 'quarry' ? GOOD_COL.stone : b.type === 'mine' ? GOOD_COL.iron : 0xffd23f;
+            const lc = b.type === 'farm' ? 0x9be07a : b.type === 'wharf' ? GOOD_COL.fish : b.type === 'tradepost' || b.type === 'warehouse' ? 0xffffff
+              : b.type === 'quarry' ? GOOD_COL.stone : b.type === 'mine' ? GOOD_COL.iron : b.type === 'smithery' ? GOOD_COL.tools : 0xffd23f;
             g.lineStyle(5, lc, 0.95);
             g.lineBetween(a.x, a.y, c.x, c.y);
             g.lineStyle(3, 0xffffff, 0.9); g.strokeCircle(c.x, c.y, 12);
@@ -671,7 +741,7 @@
         const a = this.sim.buildings.get(l.from), b = this.sim.buildings.get(l.to);
         if (!a || !b) continue;
         const p = isoC(a.x, a.y, a.w, a.h), q = isoC(b.x, b.y, b.w, b.h);
-        lines.lineStyle(4, l.kind === 'farm' ? 0x9be07a : 0xffd23f, 0.65);
+        lines.lineStyle(4, l.food === 'fish' ? GOOD_COL.fish : l.kind === 'farm' ? 0x9be07a : 0xffd23f, 0.65);
         lines.lineBetween(p.x, p.y, q.x, q.y);
       }
     }
@@ -815,24 +885,24 @@
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
-        P.money.setText(Math.floor(p.money) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%' +
-          '  Stone ' + Math.floor(p.stone) + '  Iron ' + Math.floor(p.iron));
+        P.money.setText(Math.floor(p.money) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
         P.money.setColor(p.money < 0 ? '#ff6b5e' : COLORS.gold);
         P.people.setText('People ' + p.pop);
         const happy = p.mood >= CFG.moodToArrive;
         P.mood.setText('Mood ' + Math.round(p.mood) + (p.moodReason === 'happy' ? '  (happy)' : '  - ' + p.moodReason));
         P.mood.setColor(happy ? '#9be07a' : p.mood < CFG.moodToLeave ? '#ff6b5e' : '#ffb347');
-        P.stats.setText('Jobs filled ' + p.employed + ' of ' + p.jobs + '   ·   Workers ' + p.workforce +
-          '   ·   Food in markets ' + Math.floor(p.food) + (p.trade > 0 ? '   ·   Trade +' + p.trade.toFixed(1) : ''));
+        this.fitText(P.stats, 'Jobs ' + p.employed + '/' + p.jobs + '  ·  Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
+          (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') +
+          '  ·  Stone ' + Math.floor(p.stone) + '  Iron ' + Math.floor(p.iron) + '  Tools ' + Math.floor(p.tools) + '  Arms ' + Math.floor(p.weapons), 440);
         const cur = this.cursors[i];
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
-          // Slot 9 shows whichever of quarry / mine / store is picked.
+          // Slot 4 shows farm or wharf, slot 9 whichever of quarry / mine / smithery / store is picked.
           // Slot 10 is the Senate, on key 0.
-          const inGroup = k === 8 && GROUP9.includes(cur.tool);
+          const inGroup = (k === 8 && GROUP9.includes(cur.tool)) || (k === 3 && GROUP4.includes(cur.tool));
           const type = k === 9 ? 'senate' : inGroup ? TOOLS[cur.tool] : TOOLS[k];
           const sel = k === 9 ? cur.tool === SENATE : k === cur.tool || inGroup;
-          const label = k === 8 && !inGroup ? 'Stone/Iron' : SHORT[type];
+          const label = k === 8 && !inGroup ? 'Industry' : SHORT[type];
           t.setText((k === 9 ? 0 : k + 1) + ' ' + label);
           t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
           t.setX(tx); tx += t.width;
@@ -880,22 +950,24 @@
       const tool = TOOLS[cur.tool];
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
-        if (t === Sim.TERRAIN.WATER) return 'Water - cannot build here';
+        if (t === Sim.TERRAIN.WATER) return tool === 'wharf' ? 'Water - a wharf must be part water, part land' : 'Water - cannot build here';
         if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (1) to chop them down for ' + CFG.treeClearCost;
         if (t === Sim.TERRAIN.ROCK) return 'Rocks - cannot be built on. Build a quarry (9) touching them';
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : t === Sim.TERRAIN.ORE ? 'Iron ore.  ' : '';
         const hints = {
           house: 'House: needs a road within 2 tiles that joins the main road',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
-          farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market',
+          farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market (4 again = wharf)',
           market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
-          well: 'Well: gives water to houses in the square. No road needed',
+          well: 'Well: water for houses in the square (tents need it). Near water = fountain, in Senate aura = luxury',
           clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
           tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
           quarry: 'Quarry: must touch grey rocks. Carts take stone to your nearest warehouse',
           mine: 'Iron mine: must stand on rusty ore. Carts take iron to your nearest warehouse',
-          warehouse: 'Warehouse: stores stone and iron. White lines = quarries and mines that can reach it',
+          warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
+          wharf: 'Fishing wharf: part water, part land. Its boat fishes; carts take fish to a market (4 again = farm)',
+          smithery: 'Smithery: iron from a warehouse becomes tools (farms +50%) or weapons, sent back to a warehouse',
           senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
         };
         return soil + hints[tool];
@@ -910,19 +982,24 @@
         const L = CFG.houseLevels[b.level];
         let need;
         if (!b.road) need = 'needs a road joined to the main road';
-        else if (!b.water) need = 'needs water (well) to grow';
-        else if (!b.fed) need = b.level === 2 ? 'needs food to stay a house' : 'needs food (market by road) to grow';
+        else if (!b.water) need = 'NO WATER: build a well or settlers won\'t come' + (b.pop ? ' (people are leaving)' : '');
+        else if (!b.fed) need = 'needs grain (market by road) to grow';
+        else if (!b.hasFish) need = 'needs fish (wharf + market) to grow';
+        else if (!b.aura) need = 'a villa needs your Senate aura';
         else need = 'top level!';
         const mkt = b.marketDist != null ? ' (market ' + b.marketDist + ' tiles)' : b.road ? ' (no market in reach)' : '';
         return L.name + whose + ' ' + b.pop + '/' + L.capacity + ' · water ' + (b.water ? 'yes' : 'no') +
-          ' · food ' + (b.fed ? 'yes' : 'no') + mkt + this.pantry(b) + ' · ' + need + fire;
+          ' · grain ' + (b.fed ? 'yes' : 'no') + ' · fish ' + (b.hasFish ? 'yes' : 'no') + mkt + this.pantry(b) + ' · ' + need + fire;
       }
       const d = CFG.buildings[b.type];
       let extra = '';
-      if (b.type === 'farm') extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  food ' + Math.floor(b.stock);
-      if (b.type === 'market') extra = '  ·  food ' + Math.floor(b.stock);
+      if (d.food) extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  ' + d.food + ' ' + Math.floor(b.stock);
+      if (b.type === 'farm') extra += b.tools > 0 ? '  ·  tools (' + b.tools + ' months)' : '  ·  no tools';
+      if (b.type === 'market') extra = '  ·  grain ' + Math.floor(b.stock) + '  ·  fish ' + Math.floor(b.fish);
+      if (b.type === 'smithery') extra = b.noIron ? '  ·  NO IRON IN REACH' : b.noStore ? '  ·  NO WAREHOUSE ROOM' : '  ·  iron ' + Math.floor(b.iron) + '  ·  made ' + Math.floor(b.stock);
+      if (b.type === 'well') extra = '  ·  ' + (b.kind === 'luxury' ? 'luxury fountain' : b.kind === 'fountain' ? 'fountain' : 'well') + ', reach ' + b.radius;
       if (d.makes) extra = b.noStore ? '  ·  NO WAREHOUSE IN REACH (or all full)' : '  ·  ' + d.makes + ' waiting ' + Math.floor(b.stock);
-      if (b.type === 'warehouse') extra = '  ·  stone ' + b.goods.stone + '  ·  iron ' + b.goods.iron + '  ·  ' +
+      if (b.type === 'warehouse') extra = '  ·  ' + Sim.GOODS.filter(g => b.goods[g] > 0).map(g => g + ' ' + Math.floor(b.goods[g])).join(', ') + '  ·  ' +
         Math.max(0, Math.floor(this.sim.storeRoom(b))) + ' free';
       if (b.type === 'tradepost') {
         const pl = this.sim.players[b.owner];
@@ -994,10 +1071,10 @@
         '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
         'ROADS     The stone main road crosses the map. Settlers walk in along it.\n' +
         '               Your roads must join it, or nothing on them works (pink road = not joined).\n\n' +
-        'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+.\n' +
-        '               Wells (water, square reach) turn tents into hovels.\n' +
-        '               Farms (dark fertile soil only) send carts of food to a market by road.\n' +
-        '               Families fetch food from their nearest market by road: hovels become houses.\n' +
+        'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+ - but only with water.\n' +
+        '               Tent = road + well · Hovel = + grain · House = + fish · Villa = + inside your Senate aura.\n' +
+        '               Wells near a river or lake are fountains (reach 3), in the Senate aura luxury fountains (4).\n' +
+        '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Farms, markets, prefectures and trading posts give jobs. No jobs = unhappy people.\n\n' +
         'FIRE        Buildings slowly heat up (orange flame sign) and catch fire. Prefects walking past reset\n' +
@@ -1008,8 +1085,9 @@
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
         'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n\n' +
-        'STONE     Quarries (touching grey rocks) and iron mines (on rusty ore) send carts to your\n' +
-        '  & IRON   nearest warehouse by road. Key 9 picks quarry, mine or warehouse (press again for the next).\n\n' +
+        'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
+        '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
+        '               Key 9 picks quarry, mine, smithery or warehouse (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
         'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 and . pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · C camera · M music on/off';
