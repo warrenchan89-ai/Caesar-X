@@ -987,28 +987,53 @@ def wharf(i, j):
     return draw
 
 def boat(f=0, facing='r'):
-    """A small fishing boat with one rower; oars dip in turn."""
+    """Fishing boat seen from above at an angle (Caesar 3 style): a long pointed hull with a
+    curled prow, open deck with benches, a fisherman, and a curved white sail with a red cross."""
+    import math
     def draw():
-        x, y = R(P(.5, .5))
-        flip = -1 if facing == 'l' else 1
-        d.polygon([(x-10*flip, y-3), (x+10*flip, y-1), (x+7*flip, y+3), (x-7*flip, y+2)], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
-        d.line([(x-8*flip, y-2), (x+8*flip, y)], fill=hx('#c9a26b'))
-        # mast + square sail (cream with a red stripe), billowing with the wind
-        mx = x - 3*flip
-        d.line([(mx, y-1), (mx, y-24)], fill=hx('#5a3a22'))
-        d.line([(mx-7, y-21), (mx+7, y-21)], fill=hx('#5a3a22'))
-        bl = (2, 3, 2, 1)[f] * flip
-        sail = [(mx-7, y-21), (mx+7, y-21), (mx+7+bl, y-8), (mx-7+bl, y-8)]
-        d.polygon(sail, fill=hx('#efe6cf'), outline=hx('#8a7a5a'))
-        d.polygon([(mx-7+bl//2, y-16), (mx+7+bl//2, y-16), (mx+7+bl//2, y-13), (mx-7+bl//2, y-13)], fill=hx('#b8322a'))
-        d.line([(mx+7+bl, y-8), (mx+7*flip+2, y-1)], fill=hx('#8a7a5a')); d.line([(mx-7+bl, y-8), (mx-6*flip, y-2)], fill=hx('#8a7a5a'))
-        d.polygon([(mx, y-24), (mx+5*flip, y-23 + f % 2), (mx, y-22)], fill=hx('#b8322a'))
-        d.rectangle([x+3*flip-1, y-7, x+3*flip+1, y-3], fill=hx('#4f7fb0')); d.rectangle([x+3*flip-1, y-9, x+3*flip+1, y-8], fill=hx('#e9b98f'))
-        oy = (0, -1, -2, -1)[f]
-        rx = x + 3*flip
-        d.line([(rx-1, y-4), (rx-7, y+2+oy)], fill=hx('#c9a26b')); d.line([(rx+1, y-4), (rx+7, y+2+oy)], fill=hx('#c9a26b'))
-        for k in range(2): d.point((x-12*flip - k*3*flip, y+2 + (f+k) % 2), fill=hx('#bfe6ff'))
-        d.ellipse([x-7*flip-2, y-3, x-7*flip+2, y], fill=hx('#b8874f'))
+        cx, cy = R(P(.5, .5)); cy += 2
+        fl = -1 if facing == 'l' else 1
+        ang = math.radians(22)
+        ux, uy = math.cos(ang)*fl, math.sin(ang)          # along the hull (towards the prow)
+        vx, vy = -math.sin(ang)*.5*fl, math.cos(ang)*.5   # across the hull, squashed for the view
+        def at(a, b, z=0): return (cx + ux*a + vx*b, cy + uy*a + vy*b - z)
+        bob = (0, 1, 0, -1)[f] * .4
+        # wake ripples
+        for k in range(3):
+            d.point(R(at(-15-k*3, (k % 2)*3 - 1 + (f+k) % 2)), fill=hx('#bfe6ff'))
+        # outer hull (dark rim) and its shadowed side
+        hull = [at(-12, 0, 2), at(-9, -5, 3), at(4, -6, 3), at(12, -1, 4), at(14, 0, 7), at(12, 2, 4), at(4, 6, 2), at(-9, 5, 2)]
+        side = [at(-9, 5, 2), at(4, 6, 2), at(12, 2, 4), at(11, 3, 0), at(3, 7, -1), at(-9, 6, -1)]
+        d.polygon([R(q) for q in side], fill=hx('#4a2e1c'))
+        d.polygon([R(q) for q in hull], fill=hx('#6b4528'), outline=hx('#2b1a10'))
+        # deck inside the rim
+        deck = [at(-10, 0, 2), at(-8, -3.5, 2), at(4, -4.5, 2), at(10, 0, 3), at(4, 4.5, 2), at(-8, 3.5, 2)]
+        d.polygon([R(q) for q in deck], fill=hx('#c9a26b'))
+        for a in (-5, 0, 5): d.line([R(at(a, -3.8, 2)), R(at(a, 3.8, 2))], fill=hx('#8b5a3a'))
+        # curled prow post
+        pr = at(14, 0, 7); d.line([R(pr), R(at(15, 0, 10))], fill=hx('#2b1a10')); d.point(R(at(14, 0, 11)), fill=hx('#2b1a10'))
+        # net basket and catch
+        b = R(at(-6, 1.5, 3)); d.ellipse([b[0]-2, b[1]-2, b[0]+2, b[1]+1], fill=hx('#b8874f'), outline=hx('#6b4528'))
+        d.point((b[0]-1, b[1]-2), fill=hx('#c9d6dc')); d.point((b[0]+1, b[1]-2), fill=hx('#c9d6dc'))
+        # fisherman at the stern with an oar
+        m = R(at(-8, -1, 3)); d.rectangle([m[0]-1, m[1]-6, m[0]+1, m[1]-1], fill=hx('#4f7fb0')); d.rectangle([m[0]-1, m[1]-8, m[0]+1, m[1]-7], fill=hx('#e9b98f'))
+        o = (0, -1, -2, -1)[f]; d.line([(m[0], m[1]-4), R(at(-14, 5 + o, -1))], fill=hx('#c9a26b'))
+        # mast, yard and curved sail
+        mb = at(1, 0, 2); mt = at(1, 0, 26)
+        d.line([R(mb), R(mt)], fill=hx('#3a2418'))
+        bl = (3, 4, 3, 2)[f]
+        y0, y1 = at(-6, -2, 23), at(8, 2, 23)
+        d.line([R(y0), R(y1)], fill=hx('#3a2418'))
+        lo0, lo1 = at(-5, -1, 9), at(7, 1, 9)
+        belly = (fl*bl, -1)
+        sail = [y0, y1, (y1[0]+belly[0], y1[1]+7), (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1]), (y0[0]+belly[0], y0[1]+7)]
+        d.polygon([R(q) for q in sail], fill=hx('#f1ead6'), outline=hx('#7a6a4a'))
+        # red cross on the sail
+        c = ((y0[0]+y1[0]+lo0[0]+lo1[0])/4 + belly[0]*.8, (y0[1]+y1[1]+lo0[1]+lo1[1])/4)
+        d.rectangle([c[0]-1, c[1]-5, c[0]+1, c[1]+4], fill=hx('#b8322a')); d.rectangle([c[0]-4, c[1]-1, c[0]+4, c[1]+1], fill=hx('#b8322a'))
+        # shading on the sail's lee side
+        d.line([R((y1[0]+belly[0], y1[1]+7)), R((lo1[0]+belly[0], lo1[1]))], fill=hx('#cfc4a6'))
+        d.polygon([R(mt), R((mt[0]+5*fl, mt[1]+1 + f % 2)), R((mt[0], mt[1]+2))], fill=hx('#b8322a'))
     return draw
 
 def smithery(i, j):
