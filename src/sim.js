@@ -707,8 +707,13 @@
           if (wk.path.length === 0) this.arrive(wk, home);
           return;
         }
-        t.burning = 0; t.risk = 0; t.crew = 0;
-        this.events.push({ kind: 'saved', player: t.owner, x: t.x, y: t.y, text: 'A prefect put out the fire!' });
+        if (this.cfg.fire.saves) {
+          t.burning = 0; t.risk = 0; t.crew = 0;
+          this.events.push({ kind: 'saved', player: t.owner, x: t.x, y: t.y, text: 'A prefect put out the fire!' });
+        } else {
+          // The building is lost, but the fire is out before it spreads.
+          this.burnDown(t, 'A prefect put the fire out - it did not spread');
+        }
       } else if (wk.kind === 'caravan') {
         // Just for show: the money is paid monthly.
       } else if (wk.kind === 'cart') {
@@ -737,7 +742,7 @@
         const b = this.buildingAt(wk.x + dx, wk.y + dy);
         if (!b || seen.has(b.id) || b.owner !== wk.owner) continue;
         seen.add(b.id);
-        if (!b.burning) b.risk = 0;   // putting out a fire needs water from a well (see sendFireCrew)
+        if (!b.burning) b.risk *= this.cfg.fire.prefectCut;   // putting out a fire needs water from a well (see sendFireCrew)
       }
     }
 
@@ -810,12 +815,12 @@
         }
         if (!d || !d.fireRate) continue;
         const levelBoost = b.type === 'house' ? cfg.houseLevels[b.level].fireRateFactor : 1;
-        b.risk += d.fireRate * levelBoost * (0.5 + this.rnd());
+        b.risk += d.fireRate * (cfg.fire.riskFactor || 1) * levelBoost * (0.5 + this.rnd());
         if (b.risk >= 100) {
           b.burning = cfg.fire.burnMonths;
           const coming = this.sendFireCrew(b);
           this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y,
-            text: coming ? 'Fire! A prefect is fetching water' : 'Fire! No prefect can bring water from a well' });
+            text: coming ? 'Fire! A prefect is fetching water' : 'Fire! No prefect can bring water - it will spread' });
         }
       }
     }

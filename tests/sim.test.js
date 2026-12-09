@@ -11,8 +11,11 @@ const CONFIG = sandbox.window.CONFIG;
 const Sim = require('../src/sim.js');
 const { GRASS, FERTILE, TREE, ROCK, ORE } = Sim.TERRAIN;
 
+// Most tests are about other rules, so they use the easy test-mode fires.
+// Pass { realFire: true } for the normal (hard) fires.
 function freshSim(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify(CONFIG));
+  if (!overrides.realFire) Object.assign(cfg.fire, cfg.testModeFire);
   Object.assign(cfg, overrides);
   const sim = new Sim(cfg);
   sim.terrain.fill(GRASS); // a plain map, so tests don't depend on the random one
@@ -606,6 +609,30 @@ test('spare food goes to a warehouse, and a hungry market fetches it back', () =
   m.stock = 0; m.fish = 0; m.inTransit = 0; m.fishTransit = 0;
   run(sim, 2);
   assert.ok(m.stock > 0 && m.fish > 0, 'market restocked from the warehouse: ' + m.stock + ' ' + m.fish);
+});
+
+// ---------------- Round 4: harder fires
+test('normal fires: a prefect with water ends the fire but the building is lost', () => {
+  const sim = freshSim({ realFire: true });
+  const h = fireTown(sim, true);
+  const next = sim.buildingAt(36, sim.mainRoadY - 1);
+  assert.ok(sim.sendFireCrew(h));
+  for (let i = 0; i < 80 && sim.buildings.has(h.id); i++) sim.stepWalkers();
+  assert.strictEqual(sim.buildingAt(35, sim.mainRoadY - 1).type, 'rubble', 'house lost');
+  assert.strictEqual(next.burning, 0, 'neighbour did not catch');
+});
+
+test('normal fires: prefects only halve the risk; the water run is shorter', () => {
+  const sim = freshSim({ realFire: true });
+  const h = fireTown(sim, true);
+  h.burning = 0; h.risk = 80;
+  const wk = { kind: 'prefect', owner: 0, x: 35, y: sim.mainRoadY };
+  sim.serviceAround(wk);
+  assert.strictEqual(h.risk, 40);
+  assert.strictEqual(sim.cfg.fire.crewRange, 20);
+  const easy = freshSim();
+  assert.strictEqual(easy.cfg.fire.crewRange, 40, 'test mode keeps the old reach');
+  assert.ok(easy.cfg.fire.saves);
 });
 
 console.log(passed + ' tests passed');
