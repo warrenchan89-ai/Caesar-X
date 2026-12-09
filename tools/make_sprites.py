@@ -974,7 +974,16 @@ def smithery(i, j):
         wall_box(i+.15, j+.15, 1.4, 1.0, 0, 13, 'brick', band=False)
         # open forge front with a glowing hearth
         on_L(i+.35, i+1.0, j+1.15, 0, 9, hx('#2a1a14'), arch=True)
-        g = R(P(i+.65, j+1.15, 2)); d.ellipse([g[0]-5, g[1]-4, g[0]+5, g[1]+1], fill=hx('#ff8a1a')); d.ellipse([g[0]-3, g[1]-3, g[0]+3, g[1]], fill=hx('#ffd04a'))
+        # hearth fire: a bed of embers with tongues of flame licking up
+        g = R(P(i+.65, j+1.15, 1))
+        d.rectangle([g[0]-7, g[1]-2, g[0]+7, g[1]+1], fill=hx('#5a1a0e'))
+        for k in range(14): d.point((g[0]-6+k, g[1]-1 + (k % 2)), fill=random.choice((hx('#ff6a1a'), hx('#ffb03a'), hx('#c8320e'))))
+        for dx, h in ((-5, 6), (-3, 10), (-1, 13), (1, 11), (3, 14), (5, 8), (6, 5)):
+            x0, y0 = g[0]+dx, g[1]-1
+            d.polygon([(x0-2, y0), (x0+2, y0), (x0+1, y0-h*.6), (x0 + (1 if dx % 2 else -1), y0-h)], fill=hx('#e8501a'))
+            d.polygon([(x0-1, y0), (x0+1, y0), (x0, y0-h*.65)], fill=hx('#ff9a2a'))
+            if h > 8: d.line([(x0, y0-1), (x0, y0-h*.35)], fill=hx('#ffe27a'))
+        for dx, dy in ((-4, -15), (2, -17), (5, -13)): d.point((g[0]+dx, g[1]+dy), fill=hx('#ffd04a'))
         gable_i(i+.1, j+.1, 1.5, 1.1, 13, 7)
         # chimney + smoke
         wall_box(i+1.15, j+.2, .3, .3, 13, 30, 'brick', band=False)
