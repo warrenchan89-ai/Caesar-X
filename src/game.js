@@ -38,9 +38,10 @@
   const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
-  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse'];
+  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse', 'senate'];
+  const SENATE = TOOLS.indexOf('senate');
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
-    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store' };
+    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate' };
   // Key 9 steps through this group (number keys 1-8 are full).
   const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('warehouse')];
   const INDUSTRY = ['quarry', 'mine', 'warehouse'];
@@ -56,14 +57,14 @@
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
       taxDown: ['KeyZ'], taxUp: ['KeyX'],
       tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
-      group: ['Digit9'],
+      group: ['Digit9'], senate: ['Digit0'],
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
       prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
       taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
       tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
-      group: ['Numpad9'],
+      group: ['Numpad9'], senate: ['NumpadDecimal'],
     },
   ];
 
@@ -195,6 +196,7 @@
         const cur = this.cursors[i];
         const ti = c.tools.indexOf(code);
         if (ti >= 0) cur.tool = ti;
+        if (c.senate.includes(code)) cur.tool = SENATE;
         if (c.group.includes(code)) {
           const g = GROUP9.indexOf(cur.tool);
           cur.tool = GROUP9[(g + 1) % GROUP9.length];   // 9 again = next one in the group
@@ -355,6 +357,7 @@
       for (const ev of this.sim.events.splice(0)) {
         const c = isoC(ev.x, ev.y);
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
+        if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
         if (ev.kind !== 'leave' || this.leavers > 40) continue;
         const edge = ev.x < MW / 2 ? iso(-2, ev.y + 0.5) : iso(MW + 2, ev.y + 0.5);
         const dot = this.w(this.add.image(c.x, c.y, 'settler0')).setOrigin(0.5, 0.9).setTint(0x888888).setDepth(700000);
@@ -476,6 +479,23 @@
       }
     }
 
+    // The Senate aura: a circle on the ground (an oval on screen).
+    auraPts(r, toScreen) {
+      const R = CFG.buildings.senate.auraRadius, cx = r.x + r.w / 2, cy = r.y + r.h / 2, pts = [];
+      for (let k = 0; k < 64; k++) {
+        const a = k / 64 * Math.PI * 2;
+        pts.push(toScreen(cx + Math.cos(a) * R, cy + Math.sin(a) * R));
+      }
+      return pts;
+    }
+
+    drawAura(g, r, col, fill, line) {
+      const pts = this.auraPts(r, iso);
+      g.fillStyle(col, fill); g.fillPoints(pts, true);
+      g.lineStyle(4, col, line); g.strokePoints(pts, true);
+      g.lineStyle(1.5, 0xf2c14e, line); g.strokePoints(pts, true);
+    }
+
     diamondPts(x, y, w = 1, h = 1, inset = 0) {
       return [iso(x + inset, y + inset), iso(x + w - inset, y + inset), iso(x + w - inset, y + h - inset), iso(x + inset, y + h - inset)];
     }
@@ -484,6 +504,9 @@
     drawMarks() {
       const g = this.ownerG, m = this.markG;
       g.clear(); m.clear();
+      for (const b of this.sim.buildings.values()) {
+        if (b.type === 'senate' && b.road && !b.burning) this.drawAura(g, b, PCOL[b.owner], 0.07, 0.55);
+      }
       for (const b of this.sim.buildings.values()) {
         if (b.type === 'road' || b.owner < 0) continue;
         g.lineStyle(3, PCOL[b.owner], 0.75);
@@ -522,10 +545,11 @@
       const seen = new Set();
       for (const wk of this.sim.walkers.values()) {
         seen.add(wk.id);
-        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind === 'cart' && wk.good ? wk.good + 'cart' : wk.kind;
+        const kind = wk.kind === 'migrant' ? 'settler' : wk.kind === 'cart' && wk.good ? wk.good + 'cart'
+          : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect') : wk.kind;
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
-        const rate = wk.kind === 'cart' || kind === 'caravan' ? 110 : 140;
+        const rate = wk.kind === 'cart' || kind === 'caravan' || wk.kind === 'firefighter' ? 90 : 140;
         const frame = moving && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
         // Which way it faces: map y runs up/down the screen (back or front view),
         // map x runs sideways (side view, flipped when going left).
@@ -546,7 +570,7 @@
 
     // What the selected building would reach, following the roads.
     reachFor(i, f) {
-      if (!['market', 'prefecture', 'farm', 'well', 'tradepost', ...INDUSTRY].includes(f.type)) return null;
+      if (!['market', 'prefecture', 'farm', 'well', 'tradepost', 'senate', ...INDUSTRY].includes(f.type)) return null;
       const key = [f.type, f.x, f.y, this.sim.roadVersion, this.sim.buildings.size].join(',');
       const c = this.reachCache[i];
       if (c && c.key === key) return c.reach;
@@ -569,6 +593,7 @@
         const d = CFG.buildings[f.type];
         const reach = this.reachFor(i, f);
         // Ground-level preview: well square, gold-dotted supply roads, walker roads.
+        if (f.type === 'senate') this.drawAura(rg, f, col, 0.16, 0.9);
         if (f.type === 'well') {
           rg.fillStyle(col, 0.22);
           rg.fillPoints(this.diamondPts(f.x - d.radius, f.y - d.radius, f.w + 2 * d.radius, f.h + 2 * d.radius), true);
@@ -714,6 +739,7 @@
         const pts = [this.miniPt(b.x, b.y), this.miniPt(b.x + b.w, b.y), this.miniPt(b.x + b.w, b.y + b.h), this.miniPt(b.x, b.y + b.h)];
         g.strokePoints(pts, true);   // a thin edge so even one house shows up
         g.fillPoints(pts, true);
+        if (b.type === 'senate') { g.lineStyle(1.5, col, 0.9); g.strokePoints(this.auraPts(b, (x, y) => this.miniPt(x, y)), true); }
       }
     }
 
@@ -760,7 +786,7 @@
           people: txt(x, 31, '', 14, COLORS.ink),
           mood: txt(x + 110, 31, '', 14, COLORS.ink),
           stats: txt(x, 51, '', 13, COLORS.dim),
-          tools: TOOLS.slice(0, 9).map(() => txt(x, 73, '', 11, COLORS.dim).setPadding(2, 2, 2, 2)),
+          tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(2, 2, 2, 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
         };
       });
@@ -779,8 +805,8 @@
       this.makeMinimap();
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
-        'P1: WASD move · Q/E or 1-9 tool · Space build (hold to drag) · Z/X tax     ' +
-        'P2: arrows move · ,/. or Num1-9 tool · Enter/Num0 build · [ ] tax     ' +
+        'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
+        'P2: arrows move · ,/. or Num1-9 / Num. tool · Enter/Num0 build · [ ] tax     ' +
         'Esc menu · H help · P pause · F speed · C camera · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -802,16 +828,19 @@
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
           // Slot 9 shows whichever of quarry / mine / store is picked.
+          // Slot 10 is the Senate, on key 0.
           const inGroup = k === 8 && GROUP9.includes(cur.tool);
-          const type = inGroup ? TOOLS[cur.tool] : TOOLS[k];
-          const sel = k === cur.tool || inGroup;
-          const cost = sel && CFG.buildings[type] ? ' ' + CFG.buildings[type].cost : '';
+          const type = k === 9 ? 'senate' : inGroup ? TOOLS[cur.tool] : TOOLS[k];
+          const sel = k === 9 ? cur.tool === SENATE : k === cur.tool || inGroup;
           const label = k === 8 && !inGroup ? 'Stone/Iron' : SHORT[type];
-          t.setText((k + 1) + ' ' + label + cost);
+          t.setText((k === 9 ? 0 : k + 1) + ' ' + label);
           t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
           t.setX(tx); tx += t.width;
         });
-        P.info.setText(this.describe(i));
+        // The picked building's price leads the info line.
+        const bd = CFG.buildings[TOOLS[cur.tool]];
+        const price = bd ? 'Cost ' + bd.cost + (bd.stone ? ' + ' + bd.stone + ' stone' : '') + '  ·  ' : '';
+        this.fitText(P.info, price + this.describe(i), 440);
       });
       this.center.month.setText('Month ' + sim.month + '   ·   ' + this.clock(this.playSeconds));
       this.center.pop.setText('Population ' + sim.totalPop + ' / ' + CFG.winPopulation);
@@ -831,6 +860,17 @@
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
       this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : COLORS.dim);
+    }
+
+    // Set a one-line text, cutting it short with … so it stays inside its panel.
+    fitText(t, msg, max) {
+      if (t.text === msg || (t.fitFrom === msg)) return;
+      t.fitFrom = msg;
+      t.setText(msg);
+      if (t.width <= max) return;
+      let lo = 0, hi = msg.length;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; t.setText(msg.slice(0, mid) + '…'); if (t.width <= max) lo = mid; else hi = mid - 1; }
+      t.setText(msg.slice(0, lo) + '…');
     }
 
     // What is under the player's cursor, in plain words.
@@ -856,6 +896,7 @@
           quarry: 'Quarry: must touch grey rocks. Carts take stone to your nearest warehouse',
           mine: 'Iron mine: must stand on rusty ore. Carts take iron to your nearest warehouse',
           warehouse: 'Warehouse: stores stone and iron. White lines = quarries and mines that can reach it',
+          senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
         };
         return soil + hints[tool];
       }
@@ -889,6 +930,8 @@
           : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
           : '  ·  waiting for the other city\'s trading post';
       }
+      if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' : '';
+      if (b.aura) extra += '  ·  in Senate aura';
       const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers : '';
       return d.name + whose + workers + extra + noRoad + fire;
     }
@@ -924,8 +967,8 @@
       const shade = this.add.rectangle(0, 0, WIDTH, HEIGHT, 0x120f0c, 0.85).setOrigin(0);
       this.ovTitle = this.add.text(WIDTH / 2, 40, '', { fontFamily: 'Georgia, serif', fontSize: '56px', color: '#f2c14e' }).setOrigin(0.5, 0);
       this.ovSub = this.add.text(WIDTH / 2, 110, '', { fontFamily: FONT, fontSize: '20px', color: COLORS.ink, align: 'center' }).setOrigin(0.5, 0);
-      this.ovBody = this.add.text(WIDTH / 2, 160, '', {
-        fontFamily: FONT, fontSize: '15px', color: COLORS.ink, align: 'left', lineSpacing: 3,
+      this.ovBody = this.add.text(WIDTH / 2, 150, '', {
+        fontFamily: FONT, fontSize: '14px', color: COLORS.ink, align: 'left', lineSpacing: 1,
       }).setOrigin(0.5, 0);
       this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 55, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
       this.laurel = this.add.graphics();
@@ -957,15 +1000,18 @@
         '               Families fetch food from their nearest market by road: hovels become houses.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Farms, markets, prefectures and trading posts give jobs. No jobs = unhappy people.\n\n' +
-        'FIRE        Buildings slowly heat up (orange flame sign) and catch fire. Prefects walking past\n' +
-        '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
+        'FIRE        Buildings slowly heat up (orange flame sign) and catch fire. Prefects walking past reset\n' +
+        '               the risk. When a fire starts, a prefect runs to the nearest well, fills a bucket and puts\n' +
+        '               it out. No well or prefecture nearby = it burns to rubble: Clear it.\n\n' +
+        'SENATE    Key 0. One each, costs money + stone, and fixes your city centre. Inside its gold circle:\n' +
+        '               more tax and mood, houses level up at once, farms/quarries/mines make 50% more.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
         'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n\n' +
         'STONE     Quarries (touching grey rocks) and iron mines (on rusty ore) send carts to your\n' +
         '  & IRON   nearest warehouse by road. Key 9 picks quarry, mine or warehouse (press again for the next).\n\n' +
-        'PLAYER 1   W A S D move · Q/E or 1-9 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 and . pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · C camera · M music on/off';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));

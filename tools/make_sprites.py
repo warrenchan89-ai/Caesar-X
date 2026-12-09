@@ -246,6 +246,12 @@ def person(i, j, tunic, extra=None, f=0):
         if extra == 'helmet':
             d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
             d.rectangle([x+3, u-4, x+4, u-3], fill=hx('#3b7fc4'))
+        if extra == 'water':   # helmet + a full bucket held out in front, water slopping
+            d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
+            d.rectangle([x+3, u-6, x+6, u-2], fill=hx('#8a6a42'), outline=hx('#4a2e1c'))
+            d.line([(x+3, u-6), (x+6, u-6)], fill=hx('#7cc4f0'))
+            d.point((x+2, u-5), fill=hx('#e9b98f'))
+            d.point((x+5 + (f % 2), u-8 + (f % 2)), fill=hx('#9fd8ff'))
         if extra == 'basket':
             d.rectangle([x-2, u-10, x+2, u-9], fill=hx('#b8874f')); d.point((x-1, u-11), fill=hx('#e0782a')); d.point((x+1, u-11), fill=hx('#7aa83a'))
         if extra == 'bundle':
@@ -330,6 +336,12 @@ def person_v(i, j, tunic, extra=None, f=0, facing='d'):
         if extra == 'helmet':
             d.rectangle([x-1, u-10, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-11), fill=hx('#c0392b'))
             d.rectangle([x+3, u-5, x+4, u-3], fill=hx('#3b7fc4'))
+        if extra == 'water':
+            d.rectangle([x-1, u-10, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-11), fill=hx('#c0392b'))
+            bx = x+2 if facing == 'd' else x-6
+            d.rectangle([bx, u-5, bx+4, u-1], fill=hx('#8a6a42'), outline=hx('#4a2e1c'))
+            d.line([(bx, u-5), (bx+4, u-5)], fill=hx('#7cc4f0'))
+            d.point((bx+1 + (f % 2) * 2, u-7), fill=hx('#9fd8ff'))
         if extra == 'bundle':
             if facing == 'u': d.rectangle([x-2, u-7, x+2, u-4], fill=hx('#c9a26b'), outline=hx('#9a7a48'))
             else: d.rectangle([x+2, u-8, x+4, u-6], fill=hx('#c9a26b'))
@@ -781,6 +793,49 @@ def warehouse(i, j):
         c = R(P(i+1.75, j+1.75)); d.polygon([(c[0]-5, c[1]+1), (c[0]-1, c[1]-4), (c[0]+5, c[1]+1)], fill=hx('#5a3a33'), outline=hx('#2a1a18'))
     return draw
 
+def senate(i, j):
+    """3x3: marble steps, a row of white columns, a red-tiled pediment roof, gold eagle and red banners."""
+    shadow_box(i+.2, j+.3, 2.6, 2.2, 30)
+    MAR = {'L': hx('#f2efe6'), 'R': hx('#d6d1c4')}
+    def draw():
+        # paved forecourt
+        poly([P(i+.05, j+.05), P(i+2.95, j+.05), P(i+2.95, j+2.95), P(i+.05, j+2.95)], hx('#e3dccb'), hx('#a89f88'))
+        for k in range(1, 9): ln(P(i+.05+k*.32, j+.05), P(i+.05+k*.32, j+2.95), hx('#d3cab4'))
+        # podium with steps at the front
+        wall_box(i+.25, j+.3, 2.5, 2.0, 0, 6, 'stone', top='#ece6d8', band=False)
+        for st in range(3):
+            wall_box(i+.7, j+2.3+st*.12-.12, 1.6, .14, 0, 6-st*2, 'stone', top='#f0ebdf', band=False)
+        # cella walls behind the columns
+        L, Rt = faces(i+.45, j+.45, 2.1, 1.4, 6, 26)
+        poly(L, MAR['L'], sh(MAR['L'], .6)); poly(Rt, MAR['R'], sh(MAR['R'], .6))
+        on_L(i+1.25, i+1.75, j+1.85, 6, 18, hx('#3a2a20'), arch=True)
+        # red band
+        L2, R2 = faces(i+.45, j+.45, 2.1, 1.4, 22, 25)
+        poly(L2, hx('#b8322a')); poly(R2, hx('#8f2620'))
+        # columns along the front and right side
+        for k in range(7):
+            a = i+.4+k*.36
+            p0, p1 = P(a, j+2.15, 6), P(a, j+2.15, 27)
+            d.rectangle([R(p1)[0]-1, R(p1)[1], R(p0)[0]+1, R(p0)[1]], fill=hx('#fbf8f0'), outline=hx('#9a9484'))
+            d.line([(R(p1)[0], R(p1)[1]+1), (R(p0)[0], R(p0)[1]-1)], fill=hx('#dcd6c8'))
+        for k in range(1, 5):
+            b = j+.45+k*.38
+            p0, p1 = P(i+2.65, b, 6), P(i+2.65, b, 27)
+            d.rectangle([R(p1)[0]-1, R(p1)[1], R(p0)[0]+1, R(p0)[1]], fill=hx('#e9e4d8'), outline=hx('#8a8474'))
+        # entablature and roof
+        wall_box(i+.3, j+.35, 2.45, 1.9, 27, 30, 'stone', band=False)
+        gable_i(i+.25, j+.3, 2.55, 2.0, 30, 13, col=hx('#c0503a'), wall=MAR)
+        # gold eagle on the ridge, red banners at the steps
+        e = R(P(i+1.5, j+1.3, 44))
+        d.line([(e[0], e[1]), (e[0], e[1]-7)], fill=hx('#6b4a2e'))
+        d.polygon([(e[0]-5, e[1]-9), (e[0], e[1]-6), (e[0]+5, e[1]-9), (e[0]+2, e[1]-12), (e[0]-2, e[1]-12)], fill=hx('#e8b923'), outline=hx('#8a6a10'))
+        for a in (i+.45, i+2.55):
+            b0 = P(a, j+2.75); ln(b0, (b0[0], b0[1]-26), hx('#4a3020'))
+            bx, by = R((b0[0], b0[1]-26))
+            d.rectangle([bx+1, by, bx+5, by+11], fill=hx('#b8322a'), outline=hx('#6a1a14'))
+            d.point((bx+3, by+3), fill=hx('#e8b923')); d.line([(bx+2, by+6), (bx+4, by+6)], fill=hx('#e8b923'))
+    return draw
+
 # ---------------------------------------------------------------- ground tiles
 def diamond(fill, noise=()):
     def draw():
@@ -859,10 +914,11 @@ add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
 add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse, 2)
+add('senate', senate, 3)
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
-        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse, 2)}
+        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse, 2), 'senate': (senate, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 
@@ -871,11 +927,13 @@ for name, (mk, n) in FIRE.items():
 for f in range(4):
     add('prefect%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'helmet', f))
     add('settler%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#8a6a4a', 'bundle', f))
+    add('firefighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'water', f))
     add('cart%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, False, f))
     add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
     for fc in ('u', 'd'):   # walking up the screen (away) and down (toward us)
         add('prefect%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'helmet', f, fc))
         add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))
+        add('firefighter%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'water', f, fc))
         add('cart%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
         add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 

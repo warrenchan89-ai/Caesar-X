@@ -396,4 +396,108 @@ test('a warehouse out of cart range gets nothing', () => {
   assert.ok(preview);
 });
 
+// ---------------- Phase 2, round 2: Senate and fire crews
+function stoneIn(sim, p, x, n) {
+  const y = sim.mainRoadY;
+  assert.ok(sim.place(p, 'warehouse', x, y + 1).ok);
+  sim.buildingAt(x, y + 1).goods.stone = n;
+  sim.updateTotals();
+}
+
+test('the Senate costs money and stone from your warehouses, one each', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 1000;
+  assert.ok(/stone/.test(sim.canPlace(0, 'senate', 10, y + 1).reason), 'no stone yet');
+  stoneIn(sim, 0, 30, 25); stoneIn(sim, 0, 34, 25);
+  assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
+  assert.strictEqual(sim.players[0].stone, 10);
+  assert.strictEqual(sim.players[0].money, 1000 - 40 - 40 - CONFIG.buildings.senate.cost);
+  assert.strictEqual(sim.canPlace(0, 'senate', 16, y + 1).reason, 'Only one Senate each');
+  assert.strictEqual(sim.canPlace(1, 'senate', 50, y + 1).ok, false, 'player 2 has no stone');
+});
+
+test('inside the aura: more tax, more output, faster carts and instant house levels', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000; sim.players[1].money = 5000;
+  stoneIn(sim, 0, 40, 60);
+  assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
+  for (const p of [0, 1]) {
+    const x0 = p === 0 ? 8 : 60;
+    for (let i = 0; i < 6; i++) sim.place(p, 'house', x0 + i, y - 1);
+    sim.place(p, 'well', x0 + 2, y - 2);
+    fertile(sim, x0 + 3, y - 5, 3, 3);
+    sim.place(p, 'farm', x0 + 3, y - 5);
+    for (let yy = y - 2; yy < y; yy++) if (!sim.buildingAt(x0 + 7, yy)) sim.place(p, 'road', x0 + 7, yy);
+    [...sim.buildings.values()].filter(b => b.type === 'house' && b.owner === p).forEach(b => { b.pop = 5; });
+  }
+  sim.refreshAccess();
+  const h0 = sim.buildingAt(8, y - 1), h1 = sim.buildingAt(60, y - 1);
+  assert.ok(h0.aura && !h1.aura);
+  assert.ok(sim.buildingAt(11, y - 5).aura, 'farm in the aura');
+  run(sim, 1);
+  assert.ok(sim.players[0].taxIncome > sim.players[1].taxIncome * 1.15, sim.players[0].taxIncome + ' vs ' + sim.players[1].taxIncome);
+  // Instant level: a fed, watered house in the aura jumps two levels at once.
+  h0.level = 0; h0.food = 10; sim.buildingAt(70, y + 1) || sim.place(0, 'market', 14, y + 1);
+  h1.level = 0; h1.food = 10; sim.place(1, 'market', 66, y + 1);
+  for (const m of [...sim.buildings.values()].filter(b => b.type === 'market')) m.stock = 50;
+  run(sim, 1);
+  assert.strictEqual(h0.level, 2, 'aura house jumped to house');
+  assert.strictEqual(h1.level, 1, 'outside house moved one step');
+});
+
+test('the aura stops at its radius and needs the Senate on a road', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
+  sim.players[0].money = 5000;
+  stoneIn(sim, 0, 40, 100);
+  sim.place(0, 'house', 12, y - 1);
+  sim.place(0, 'house', 11 + R + 2, y - 1);
+  assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
+  assert.ok(sim.buildingAt(12, y - 1).aura);
+  assert.ok(!sim.buildingAt(11 + R + 2, y - 1).aura, 'beyond the radius');
+  const off = freshSim();
+  off.players[0].money = 5000;
+  stoneIn(off, 0, 40, 100);
+  off.place(0, 'house', 12, y - 9);
+  assert.ok(off.place(0, 'senate', 10, y - 7).ok);
+  assert.ok(!off.buildingAt(12, y - 9).aura, 'Senate not on a road: no aura');
+});
+
+function fireTown(sim, withWell) {
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  for (let i = 0; i < 12; i++) sim.place(0, 'house', 30 + i, y - 1);
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 5; });
+  sim.place(0, 'prefecture', 10, y + 1);
+  if (withWell) sim.place(0, 'well', 20, y + 2);
+  sim.updateTotals();
+  run(sim, 1);
+  const h = sim.buildingAt(35, y - 1);
+  h.burning = sim.cfg.fire.burnMonths;
+  return h;
+}
+
+test('a prefect fetches water from a well and saves a burning house', () => {
+  const sim = freshSim();
+  const h = fireTown(sim, true);
+  assert.ok(sim.sendFireCrew(h));
+  const crew = sim.walkers.get(h.crew);
+  assert.strictEqual(crew.kind, 'firefighter');
+  let sawWater = false;
+  for (let i = 0; i < 80 && h.burning; i++) { sim.stepWalkers(); if (crew.water) sawWater = true; }
+  assert.ok(sawWater, 'carried water');
+  assert.strictEqual(h.burning, 0);
+  assert.strictEqual(sim.buildingAt(35, sim.mainRoadY - 1).type, 'house', 'house saved');
+});
+
+test('with no well in reach the fire burns the house down', () => {
+  const sim = freshSim();
+  const h = fireTown(sim, false);
+  assert.strictEqual(sim.sendFireCrew(h), false);
+  run(sim, sim.cfg.fire.burnMonths + 1);
+  assert.strictEqual(sim.buildingAt(35, sim.mainRoadY - 1).type, 'rubble');
+});
+
 console.log(passed + ' tests passed');
