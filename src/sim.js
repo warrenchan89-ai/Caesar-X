@@ -235,13 +235,22 @@
       }
       if (type === 'senate' && this.senateOf(player)) return { ok: false, reason: 'Only one Senate each' };
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
-      if (d.stone && this.players[player].stone < d.stone) return { ok: false, reason: 'Need ' + d.stone + ' stone (in your warehouses)' };
+      if (d.stone && this.goodsFor(player, 'stone') < d.stone) return { ok: false, reason: 'Need ' + d.stone + ' stone (in your warehouses)' };
       return { ok: true };
     }
 
     footprintHas(x, y, w, h, kind) {
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.terrainAt(x + i, y + j) === kind) return true;
       return false;
+    }
+
+    // Linked cities: once both Senates' auras touch, the two cities share prefects,
+    // water, markets and warehouse goods (money and armies stay apart).
+    ally(a, b) { return a === b || (this.linked && a >= 0 && b >= 0); }
+
+    // Stone, iron etc. a player can spend: their own, plus the partner's when linked.
+    goodsFor(player, good) {
+      return this.players.reduce((t, p) => t + (this.ally(player, p.index) ? p[good] : 0), 0);
     }
 
     senateOf(player) {
@@ -251,8 +260,8 @@
 
     // Take goods out of a player's warehouses, fullest first.
     spendGoods(player, good, n) {
-      const stores = [...this.buildings.values()].filter(b => b.type === 'warehouse' && b.owner === player)
-        .sort((a, c) => c.goods[good] - a.goods[good]);
+      const stores = [...this.buildings.values()].filter(b => b.type === 'warehouse' && this.ally(b.owner, player))
+        .sort((a, c) => (c.owner === player) - (a.owner === player) || c.goods[good] - a.goods[good]);   // own first
       for (const s of stores) {
         const take = Math.min(n, s.goods[good]);
         s.goods[good] -= take; n -= take;
@@ -272,6 +281,14 @@
       const senates = new Map();
       let paved = 0;
       for (const b of this.buildings.values()) if (b.type === 'senate' && b.road && !b.burning) senates.set(b.owner, b);
+      // Linked when the two working Senates' auras touch.
+      const sa = senates.get(0), sb = senates.get(1), R = this.def('senate').auraRadius;
+      const wasLinked = this.linked;
+      this.linked = !!(sa && sb && Math.hypot(sa.x + sa.w / 2 - sb.x - sb.w / 2, sa.y + sa.h / 2 - sb.y - sb.h / 2) <= 2 * R);
+      if (this.linked !== !!wasLinked && wasLinked !== undefined) {
+        this.events.push({ kind: this.linked ? 'linked' : 'unlinked', player: -1, x: 0, y: 0,
+          text: this.linked ? 'The two cities are LINKED: shared prefects, water, markets and goods' : 'The cities are no longer linked' });
+      }
       for (const b of this.buildings.values()) {
         const s = senates.get(b.owner);
         b.aura = !!s && s !== b && b.type !== 'road' && this.inAuraOf(s, b);
@@ -335,7 +352,11 @@
       if (!b && this.inside(x, y) && this.terrainAt(x, y) === ROCK) return { ok: false, reason: 'Rocks cannot be cleared' };
       if (!b) return { ok: false, reason: 'Nothing here' };
       if (b.owner === PUBLIC) return { ok: false, reason: 'The main road stays' };
-      if (b.owner !== player) return { ok: false, reason: 'Not your building' };
+      if (b.owner !== player) {
+        // Linked cities may clear each other's buildings inside the Senate auras.
+        const inAura = this.linked && [0, 1].some(k => { const s = this.senateOf(k); return s && s !== b && this.inAuraOf(s, b); });
+        if (!inAura || b.type === 'senate') return { ok: false, reason: this.linked ? 'Not your building (only inside the auras)' : 'Not your building' };
+      }
       this.removeBuilding(b);
       if (b.pop > 0) this.events.push({ kind: 'leave', player, x: b.x, y: b.y, count: b.pop });
       this.refreshAccess();
@@ -414,7 +435,7 @@
       const wells = [...this.buildings.values()].filter(b => b.type === 'well');
       for (const wl of wells) { const k = this.wellKind(wl, wl.owner); wl.kind = k.kind; wl.radius = k.radius; }
       for (const b of this.buildings.values()) {
-        if (b.type === 'house') b.water = wells.some(wl => wl.owner === b.owner && rectGap(wl, b) <= wl.radius);
+        if (b.type === 'house') b.water = wells.some(wl => this.ally(wl.owner, b.owner) && rectGap(wl, b) <= wl.radius);
       }
     }
 
@@ -584,7 +605,7 @@
       const roads = this.roadDistances(starts, range);
       const out = new Map();
       for (const m of this.buildings.values()) {
-        if (m.type !== type || m.owner !== owner || m.id === exceptId || !m.road) continue;
+        if (m.type !== type || !this.ally(m.owner, owner) || m.id === exceptId || !m.road) continue;
         let best = Infinity;
         for (const [x, y] of this.accessTiles(m)) { const d = roads.get(this.idx(x, y)); if (d !== undefined && d < best) best = d; }
         if (best <= range) out.set(m.id, best);
@@ -651,7 +672,7 @@
         // and its food (the nearest market by road, families walk up to serveRange).
         const wells = new Set();
         for (const b of this.buildings.values()) {
-          if (b.type === 'well' && b.owner === player && !b.burning && rectGap(b, fake) <= (b.radius || this.def('well').radius)) wells.add(b.id);
+          if (b.type === 'well' && this.ally(b.owner, player) && !b.burning && rectGap(b, fake) <= (b.radius || this.def('well').radius)) wells.add(b.id);
         }
         const r = this.cfg.houseRoadReach, starts = [];
         for (let yy = y - r; yy < y + d.h + r; yy++) for (let xx = x - r; xx < x + d.w + r; xx++) {
@@ -660,7 +681,7 @@
         const md = this.def('market'), roads = this.roadDistances(starts, md.serveRange);
         let market = null, marketDist = Infinity;
         for (const m of this.buildings.values()) {
-          if (m.type !== 'market' || m.owner !== player || !m.road || m.burning) continue;
+          if (m.type !== 'market' || !this.ally(m.owner, player) || !m.road || m.burning) continue;
           for (const [ax, ay] of this.accessTiles(m)) {
             const dd = roads.get(this.idx(ax, ay));
             if (dd !== undefined && dd < marketDist) { marketDist = dd; market = m; }
@@ -905,7 +926,7 @@
       const seen = new Set();
       for (let dy = -range; dy <= range; dy++) for (let dx = -range; dx <= range; dx++) {
         const b = this.buildingAt(wk.x + dx, wk.y + dy);
-        if (!b || seen.has(b.id) || b.owner !== wk.owner) continue;
+        if (!b || seen.has(b.id) || !this.ally(b.owner, wk.owner)) continue;
         seen.add(b.id);
         if (!b.burning) b.risk *= this.cfg.fire.prefectCut;   // putting out a fire needs water from a well (see sendFireCrew)
       }
@@ -933,7 +954,7 @@
       // Road tiles a prefect can fill a bucket from: within reach of one of the owner's wells.
       const wellTiles = new Set();
       for (const w of this.buildings.values()) {
-        if (w.type !== 'well' || w.owner !== b.owner) continue;
+        if (w.type !== 'well' || !this.ally(w.owner, b.owner)) continue;
         for (let y = w.y - reach; y <= w.y + reach; y++) for (let x = w.x - reach; x <= w.x + reach; x++) {
           const i = this.inside(x, y) ? this.idx(x, y) : -1;
           if (i >= 0 && toFire.has(i)) wellTiles.add(i);
@@ -942,7 +963,7 @@
       if (!wellTiles.size) return false;
       let best = null;
       for (const p of this.buildings.values()) {
-        if (p.type !== 'prefecture' || p.owner !== b.owner || !p.road || p.burning || p.staff <= 0) continue;
+        if (p.type !== 'prefecture' || !this.ally(p.owner, b.owner) || !p.road || p.burning || p.staff <= 0) continue;
         const fromP = this.roadDistances(this.accessTiles(p), R);
         for (const i of wellTiles) {
           const d1 = fromP.get(i);
@@ -1048,7 +1069,8 @@
 
         // 2. Farms grow grain and wharfs catch fish; a cart takes each load to
         //    the nearest market by road. A farm with tools grows more.
-        const markets = mine.filter(b => b.type === 'market' && b.road && !b.burning);
+        const shared = this.linked ? [...this.buildings.values()].filter(b => b.owner >= 0) : mine;   // linked: both cities' markets/warehouses
+        const markets = shared.filter(b => b.type === 'market' && b.road && !b.burning);
         const marketGoals = markets.flatMap(m => this.accessTiles(m));
         const fd = this.def('farm');
         for (const f of jobsites) {
@@ -1088,7 +1110,7 @@
 
         // 2a. Quarries and mines dig stone and iron; a cart takes each load to
         //     the nearest warehouse (by road) that still has room.
-        const stores = mine.filter(b => b.type === 'warehouse' && b.road && !b.burning);
+        const stores = shared.filter(b => b.type === 'warehouse' && b.road && !b.burning);
         const shipGoods = (q, d, good, amount) => {
           // Returns how much was sent.
           let sent = 0;
@@ -1148,7 +1170,7 @@
         // 2d. Warehouses share goods with each other (any distance, by road).
         //     Iron goes first to warehouses near a smithery, tools to those near
         //     farms; a nearly full warehouse sends goods on to an emptier one.
-        this.shareGoods(p.index, mine);
+        this.shareGoods(p.index, mine, shared);
 
         // 2c. Markets work as granaries: a full market carts food on to a
         //     linked market that has less, so food can travel along a chain.
@@ -1381,7 +1403,8 @@
       if (!posts[0] || !posts[1]) return;
       const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
       const dist = path ? path.length : this.w + this.h;
-      const factor = Math.max(t.minDistanceFactor, 1 - dist * t.distancePenaltyPerTile);
+      // Separate cities: the further apart, the more the trade is worth (linked: no bonus).
+      const factor = this.linked ? 1 : Math.min(t.maxDistanceFactor || 2, 1 + dist * (t.distanceBonusPerTile || 0));
       const value = t.perPerson * (this.players[0].pop + this.players[1].pop) * factor;
       for (const p of this.players) p.trade = value;
       this.tradeRoute = { dist, factor };
@@ -1431,9 +1454,9 @@
       return true;
     }
 
-    shareGoods(owner, mine) {
+    shareGoods(owner, mine, shared) {
       const wd = this.def('warehouse');
-      const stores = mine.filter(b => b.type === 'warehouse' && b.road && !b.burning);
+      const stores = (shared || mine).filter(b => b.type === 'warehouse' && b.road && !b.burning);
       if (stores.length < 2) return;
       // What each warehouse wants, and what is already on its way to it.
       const want = new Map(stores.map(s => [s.id, { iron: 0, tools: 0, weapons: 0 }]));

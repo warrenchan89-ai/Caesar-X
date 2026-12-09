@@ -393,6 +393,10 @@
         const c = isoC(ev.x, ev.y);
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
+        if (ev.kind === 'linked' || ev.kind === 'unlinked') {
+          for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
+          continue;
+        }
         // Settlers (green) or a family moving house (light blue) arriving at a home.
         if (ev.kind === 'arrive') { this.floatAt(c.x, c.y - 50, '+' + ev.count, ev.moving ? '#9fd8ff' : '#9be07a', 18); continue; }
         if (ev.kind !== 'leave' || this.leavers > 40) continue;
@@ -662,7 +666,7 @@
       const g = this.ownerG, m = this.markG;
       g.clear(); m.clear();
       for (const b of this.sim.buildings.values()) {
-        if (b.type === 'senate' && b.road && !b.burning) this.drawAura(g, b, PCOL[b.owner], 0.07, 0.55);
+        if (b.type === 'senate' && b.road && !b.burning) this.drawAura(g, b, this.sim.linked ? 0xffd23f : PCOL[b.owner], 0.07, 0.55);   // gold = linked
       }
       for (const b of this.sim.buildings.values()) {
         if (b.type === 'road' || b.owner < 0) continue;
@@ -1041,9 +1045,11 @@
       if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       if (this.testMode) status.push('Test mode');
+      if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
+      else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
       this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
-      this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : COLORS.dim);
+      this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
     }
 
     // Set a one-line text, cutting it short with … so it stays inside its panel.
@@ -1202,7 +1208,10 @@
         '               more tax and mood, houses level up at once, farms/quarries/mines make 50% more.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
-        'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n\n' +
+        'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n' +
+        '               Further apart = more money. If both Senate gold areas touch, the cities are LINKED:\n' +
+        '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
+        '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 9 picks quarry, mine, smithery or warehouse (press again for the next).\n\n' +

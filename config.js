@@ -54,11 +54,11 @@ window.CONFIG = {
 
   // ---------------- TRADE ----------------
   //  When BOTH cities have a working trading post, each earns this every month:
-  //  perPerson x (both cities' people added together) x distance factor.
+  //  perPerson x (both cities' people added together) x distance factor (further apart = more).
   trade: {
     perPerson: 0.03,
-    distancePenaltyPerTile: 0.004, // the factor drops this much per road tile between the two posts
-    minDistanceFactor: 0.5,        // but never below this
+    distanceBonusPerTile: 0.01,    // separate cities: the factor grows this much per road tile between the two posts...
+    maxDistanceFactor: 2.5,        // ...up to this (linked cities get no distance bonus)
   },
 
   // ---------------- BUILDINGS ----------------

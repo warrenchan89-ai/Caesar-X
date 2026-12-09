@@ -203,7 +203,7 @@ test('trading posts must be near your warehouse by road and earn both players mo
   for (const x of [50, 55]) sim.place(1, 'well', x, y - 2);
   run(sim, 12);
   assert.ok(sim.players[0].trade > 0 && sim.players[1].trade > 0, 'trade ' + sim.players[0].trade);
-  assert.ok(sim.tradeRoute.factor < 1);
+  assert.ok(sim.tradeRoute.factor > 1, 'separate cities: distance adds value ' + sim.tradeRoute.factor);
 });
 
 test('a house counts as on a road when one is within 2 tiles', () => {
@@ -802,6 +802,33 @@ test('placing a house shows its water source and its market', () => {
   assert.ok(r.market !== null && r.market <= 6, 'market by road: ' + r.market);
   r = sim.previewReach(0, 'house', 10, y - 8);
   assert.ok(!r.water && !r.onRoad);
+});
+
+test('linked cities: Senate auras touch -> shared water, prefects, markets and goods', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
+  for (const p of [0, 1]) sim.players[p].money = 9999;
+  stoneIn(sim, 0, 4, 100);
+  stoneIn(sim, 1, 70, 100);
+  assert.ok(sim.place(0, 'senate', 20, y + 1).ok);
+  assert.ok(sim.place(1, 'senate', 20 + 2 * R + 6, y + 1).ok, 'far apart');
+  sim.refreshAccess();
+  assert.ok(!sim.linked, 'auras apart: separate');
+  // player 1's house can't use player 0's well while separate
+  sim.place(0, 'well', 30, y - 2);
+  sim.place(1, 'house', 31, y - 1);
+  sim.refreshAccess();
+  assert.ok(!sim.buildingAt(31, y - 1).water);
+  assert.ok(!sim.demolish(0, 31, y - 1).ok, 'cannot clear the other city');
+  // move player 1's Senate close: auras touch
+  sim.removeBuilding(sim.senateOf(1));
+  assert.ok(sim.place(1, 'senate', 20 + 2 * R - 2, y + 1).ok);
+  sim.refreshAccess();
+  assert.ok(sim.linked, 'auras touch: linked');
+  assert.ok(sim.buildingAt(31, y - 1).water, 'shared water');
+  assert.ok(sim.goodsFor(1, 'stone') > sim.players[1].stone, 'stone from both cities');
+  assert.ok(sim.demolish(0, 31, y - 1).ok, 'linked: may clear inside the auras');
+  assert.ok(!sim.demolish(0, 20 + 2 * R - 2, y + 1).ok, 'but never the other Senate');
 });
 
 console.log(passed + ' tests passed');
