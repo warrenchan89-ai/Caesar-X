@@ -684,4 +684,20 @@ test('a house only drops a level after 2 months short, and evicted people move h
   assert.ok(other.pop > 0, 'they moved in: ' + other.pop);
 });
 
+test('roads inside the Senate aura are paved; the river is at least 4 tiles wide', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
+  sim.players[0].money = 5000;
+  stoneIn(sim, 0, 40, 100);
+  sim.place(0, 'road', 12, y - 1); sim.place(0, 'road', 11 + R + 3, y - 1);
+  assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
+  assert.ok(sim.buildingAt(12, y - 1).paved, 'near road paved');
+  assert.ok(!sim.buildingAt(11 + R + 3, y - 1).paved, 'far road stays dirt');
+  assert.strictEqual(sim.pavedCount, 1);
+  const real = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  let wet = 0;   // count the river only (the lakes sit near the edges)
+  for (let x = Math.floor(real.w * 0.35); x < real.w * 0.65; x++) if (real.terrainAt(x, Math.floor(real.h / 2) + 3) === Sim.TERRAIN.WATER) wet++;
+  assert.ok(wet >= CONFIG.map.riverWidth, 'river row width ' + wet);
+});
+
 console.log(passed + ' tests passed');

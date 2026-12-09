@@ -19,6 +19,7 @@ window.CONFIG = {
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
     forests: 32,       // how many patches of trees
+    riverWidth: 4,     // the river is this many tiles wide (sometimes one more)
     fertilePatches: 10, // patches of fertile soil on each side of the river (farms only grow there)
     rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
     orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)

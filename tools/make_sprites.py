@@ -1183,6 +1183,71 @@ def main_road():
         ln(P(0, 0), P(1, 0), hx('#8a8270')); ln(P(0, 1), P(1, 1), hx('#8a8270'))
     return draw
 
+def paved(i=0, j=0, edge=(True, True, True, True)):
+    """Pebbled paving, Caesar 3 style: pale cobbles of mixed sizes and tones set in darker
+    mortar, with a kerb of larger stones along the road's edges (edge = back, right, front, left)."""
+    def draw():
+        q = [P(i, j), P(i+1, j), P(i+1, j+1), P(i, j+1)]
+        cx, cy = sum(p[0] for p in q)/4, sum(p[1] for p in q)/4
+        q = [(p[0] + (0.9 if p[0] > cx else -0.9), p[1] + (0.9 if p[1] > cy else -0.9)) for p in q]
+        poly(q, hx('#5e5b54'))                       # mortar
+        tones = ('#b9b8b0', '#a7a8a2', '#cac6bb', '#9a9b96', '#d4d0c4', '#b3ae9f')
+        n = 5
+        for a in range(n):
+            for b in range(n):
+                u = (a + .5 + random.uniform(-.22, .22)) / n
+                v = (b + .5 + random.uniform(-.22, .22)) / n
+                x, y = P(i+u, j+v)
+                rw, rh = random.choice((2.4, 2.9, 3.4)), random.choice((1.6, 2.0))
+                col = hx(random.choice(tones))
+                d.ellipse([x-rw, y-rh, x+rw, y+rh], fill=col)
+                d.point((round(x-rw*.4), round(y-rh*.5)), fill=sh(col, 1.12))   # light top
+                d.point((round(x+rw*.3), round(y+rh*.6)), fill=sh(col, .75))    # shade under
+        # kerb stones along the open edges
+        sides = [((0, 0), (1, 0)), ((1, 0), (1, 1)), ((0, 1), (1, 1)), ((0, 0), (0, 1))]
+        for on, ((a0, b0), (a1, b1)) in zip(edge, sides):
+            if not on: continue
+            for k in range(5):
+                t0, t1 = k/5 + .02, (k+1)/5 - .02
+                pa = P(i + a0 + (a1-a0)*t0, j + b0 + (b1-b0)*t0); pb = P(i + a0 + (a1-a0)*t1, j + b0 + (b1-b0)*t1)
+                d.line([R(pa), R(pb)], fill=hx('#9a988f'), width=2)
+                d.line([R(pa), R(pb)], fill=hx('#55534c'))
+    return draw
+
+def dirt_road(i=0, j=0, conn=(False, False, False, False)):
+    """Thin dirt track on grass: a band about 0.56 of a tile wide running from the tile centre
+    to each connected side (conn = back, right, front, left), with rounded corners, a darker rim
+    and grass showing on the sides. Drawn per pixel in tile space."""
+    def draw():
+        h, rim = .28, .07
+        ends = [(.5, -.2), (1.2, .5), (.5, 1.2), (-.2, .5)]
+        segs = [e for on, e in zip(conn, ends) if on] or [(.5, .5)]
+        def dist(u, v):
+            best = 9
+            for ex, ey in segs:
+                dx, dy = ex-.5, ey-.5; L = dx*dx + dy*dy
+                t = 0 if L == 0 else max(0, min(1, ((u-.5)*dx + (v-.5)*dy)/L))
+                qx, qy = .5 + dx*t - u, .5 + dy*t - v
+                best = min(best, math.hypot(qx, qy))
+            return best
+        q = [P(i, j), P(i+1, j), P(i+1, j+1), P(i, j+1)]
+        x0, x1 = int(min(p[0] for p in q))-1, int(max(p[0] for p in q))+2
+        y0, y1 = int(min(p[1] for p in q))-1, int(max(p[1] for p in q))+2
+        sand, edge, dark = hx('#cdb07c'), hx('#a8875a'), hx('#7c6040')
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                a, b = (x+.5-OX)/TT, (y+.5-OY)/(TT*TK)
+                u, v = a*TC + b*TS - i, -a*TS + b*TC - j
+                if not (-.02 <= u <= 1.02 and -.02 <= v <= 1.02): continue
+                r = dist(u, v)
+                if r > h: continue
+                if r > h - rim*.5: col = dark
+                elif r > h - rim: col = edge
+                else:
+                    col = sand if random.random() > .18 else random.choice((hx('#bb9c6a'), hx('#dcc28f'), hx('#b0915f')))
+                d.point((x, y), fill=col)
+    return draw
+
 def bridge():
     def draw():
         diamond('#4a8fc4', (('#6fb0dd', .05),))()
@@ -1229,8 +1294,12 @@ def add(name, maker, w=1, seed=1, flat=False):
 # ground
 for k in range(3): add('grass%d' % k, lambda: diamond('#93a65a', (('#86994f', .14), ('#a3b56a', .06))), flat=True, seed=10+k)
 for k in range(2): add('fertile%d' % k, lambda: diamond('#7c8a43', (('#6a5a34', .14), ('#8f7a4a', .05))), flat=True, seed=20+k)
-for k in range(2): add('road%d' % k, lambda: diamond('#c9a874', (('#b39260', .12),)), flat=True, seed=30+k)
-add('main', main_road, flat=True)
+# Roads: one picture per set of joined neighbours (bits: 1 back/y-1, 2 right/x+1, 4 front/y+1, 8 left/x-1).
+# roadN = thin dirt track on transparent ground; paveN = pebbled paving with a kerb where NOT joined.
+def bits(m): return tuple(bool(m & (1 << k)) for k in range(4))
+for m in range(16):
+    add('road%d' % m, lambda m=m: dirt_road(0, 0, bits(m)), flat=True, seed=30+m)
+    add('pave%d' % m, lambda m=m: paved(0, 0, tuple(not b for b in bits(m))), flat=True, seed=130+m)
 add('bridge', bridge, flat=True)
 for k in range(2): add('water%d' % k, water, flat=True, seed=40+k)
 for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): add('tree%d' % k, tree(kind), seed=50+k)

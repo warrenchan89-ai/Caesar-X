@@ -102,7 +102,9 @@
         if (r < 0.3) rx -= 1; else if (r > 0.7) rx += 1;
         rx = Math.max(Math.floor(w * 0.44), Math.min(Math.floor(w * 0.54), rx));
         if (fords.includes(y)) continue;
-        for (let dx = 0; dx < 2; dx++) this.terrain[this.idx(rx + dx, y)] = WATER;
+        // Width wanders between riverWidth and riverWidth + 1 tiles.
+        const rw = (this.cfg.map.riverWidth || 2) + (rnd() < 0.5 ? 1 : 0);
+        for (let dx = 0; dx < rw; dx++) if (this.inside(rx + dx, y)) this.terrain[this.idx(rx + dx, y)] = WATER;
       }
       // A small lake on each side.
       for (const cx of [Math.floor(w * 0.2), Math.floor(w * 0.8)]) {
@@ -227,11 +229,15 @@
     // Mark every building that sits inside its owner's working Senate aura.
     refreshAura() {
       const senates = new Map();
+      let paved = 0;
       for (const b of this.buildings.values()) if (b.type === 'senate' && b.road && !b.burning) senates.set(b.owner, b);
       for (const b of this.buildings.values()) {
         const s = senates.get(b.owner);
         b.aura = !!s && s !== b && b.type !== 'road' && this.inAuraOf(s, b);
+        // Roads inside the aura are paved like the main road (looks only).
+        if (b.type === 'road' && !b.main) { b.paved = !!s && this.inAuraOf(s, b); if (b.paved) paved++; }
       }
+      this.pavedCount = paved;
     }
 
     // Is one of this owner's warehouses within the trading post's road distance?

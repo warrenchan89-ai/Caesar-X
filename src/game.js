@@ -435,7 +435,7 @@
           const t = sim.terrainAt(x, y), i = sim.idx(x, y);
           let key;
           const b = sim.buildingAt(x, y);
-          if (b && b.main) key = sim.bridge[i] ? 'bridge' : 'main';
+          if (b && b.main) key = sim.bridge[i] ? 'bridge' : 'pave' + this.roadMask(x, y, n => n && n.main);
           else if (t === WATER) key = 'water' + vary(x, y, 2);
           else if (t === FERTILE) key = 'fertile' + vary(x, y, 2);
           else if (t === ORE) key = 'ore' + vary(x, y, 2);
@@ -466,6 +466,13 @@
       }
     }
 
+    // Which sides of a road tile join another road (1 back, 2 right, 4 front, 8 left).
+    roadMask(x, y, ok) {
+      const sim = this.sim;
+      const at = (nx, ny) => sim.inside(nx, ny) ? sim.buildingAt(nx, ny) : null;
+      return (ok(at(x, y - 1)) ? 1 : 0) | (ok(at(x + 1, y)) ? 2 : 0) | (ok(at(x, y + 1)) ? 4 : 0) | (ok(at(x - 1, y)) ? 8 : 0);
+    }
+
     artFor(b) {
       let base;
       if (b.type === 'house') base = b.pop === 0 && b.level === 0 ? 'plot' : HOUSE_ART[b.level];
@@ -480,14 +487,17 @@
     redrawBuildings() {
       const sim = this.sim;
       // Roads: redraw only when the road network changed.
-      if (this.roadVersionDrawn !== sim.roadVersion + ':' + sim.buildings.size) {
-        this.roadVersionDrawn = sim.roadVersion + ':' + sim.buildings.size;
+      const roadKey = sim.roadVersion + ':' + sim.buildings.size + ':' + sim.pavedCount;
+      if (this.roadVersionDrawn !== roadKey) {
+        this.roadVersionDrawn = roadKey;
         this.roadImages.forEach(r => r.destroy());
         this.roadImages = [];
         for (const b of sim.buildings.values()) {
           if (b.type !== 'road' || b.main) continue;
           const img = this.w(this.add.image(0, 0, 'road0'));
-          this.place(img, 'road' + vary(b.x, b.y, 2), b.x, b.y).setDepth(2);
+          // Dirt track joined to its neighbours; pebbled paving inside the Senate aura.
+          const m = this.roadMask(b.x, b.y, n => n && n.type === 'road');
+          this.place(img, (b.paved ? 'pave' : 'road') + m, b.x, b.y).setDepth(2);
           if (!b.road) img.setTint(0xff9090);
           this.roadImages.push(img);
         }
@@ -738,7 +748,7 @@
           g.lineBetween(c.x - 14, c.y - 9, c.x + 14, c.y + 9); g.lineBetween(c.x + 14, c.y - 9, c.x - 14, c.y + 9);
         } else {
           const ok = this.sim.canPlace(i, f.type, f.x, f.y).ok;
-          const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road0' : f.type;
+          const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road10' : f.type;
           this.place(ghost, key, f.x, f.y).setVisible(true).setTint(ok ? 0xb0ffb0 : 0xff8080)
             .setDepth(depthAt(f.x + f.w - 1, f.y + f.h - 1) + 8);
           g.fillStyle(ok ? 0x7dff7d : 0xff4d4d, 0.25);
