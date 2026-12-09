@@ -1032,9 +1032,15 @@ def boat(f=0, facing='r'):
         belly = (fl*bl, -1)
         sail = [y0, y1, (y1[0]+belly[0], y1[1]+7), (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1]), (y0[0]+belly[0], y0[1]+7)]
         d.polygon([R(q) for q in sail], fill=hx('#f1ead6'), outline=hx('#7a6a4a'))
-        # red cross on the sail
-        c = ((y0[0]+y1[0]+lo0[0]+lo1[0])/4 + belly[0]*.8, (y0[1]+y1[1]+lo0[1]+lo1[1])/4)
-        d.rectangle([c[0]-1, c[1]-5, c[0]+1, c[1]+4], fill=hx('#b8322a')); d.rectangle([c[0]-4, c[1]-1, c[0]+4, c[1]+1], fill=hx('#b8322a'))
+        # red cross on the sail, mapped onto the sail's own (slanted, bellied) shape
+        TL, TR = y0, y1
+        BR, BL = (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1])
+        def on_sail(u, v):
+            top = lerp(TL, TR, u); bot = lerp(BL, BR, u); q = lerp(top, bot, v)
+            return (q[0] + belly[0]*.5*math.sin(math.pi*v), q[1])
+        def patch(u0, u1, v0, v1):
+            d.polygon([R(on_sail(u0, v0)), R(on_sail(u1, v0)), R(on_sail(u1, v1)), R(on_sail(u0, v1))], fill=hx('#b8322a'))
+        patch(.43, .57, .1, .9); patch(.1, .9, .42, .56)
         # shading on the sail's lee side
         d.line([R((y1[0]+belly[0], y1[1]+7)), R((lo1[0]+belly[0], lo1[1]))], fill=hx('#cfc4a6'))
         d.polygon([R(mt), R((mt[0]+5*fl, mt[1]+1 + f % 2)), R((mt[0], mt[1]+2))], fill=hx('#b8322a'))
