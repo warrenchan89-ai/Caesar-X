@@ -1248,12 +1248,70 @@ def dirt_road(i=0, j=0, conn=(False, False, False, False)):
                 d.point((x, y), fill=col)
     return draw
 
-def bridge():
+BRIDGE_Z = 14  # deck height of the stone ship bridge (native px before ZS)
+
+def bridge(kind='mid'):
+    """Raised stone ship bridge (Caesar 3 style): pale stone deck with parapets on
+    arches over the water. kind = 'up' (ramp rising toward +x), 'mid', 'dn' (ramp falling)."""
+    Z = BRIDGE_Z
+    def zf(u):
+        if kind == 'up': return 1.5 + (Z - 1.5) * u
+        if kind == 'dn': return Z - (Z - 1.5) * u
+        return Z
     def draw():
         diamond('#4a8fc4', (('#6fb0dd', .05),))()
-        poly([P(0, .08), P(1, .08), P(1, .92), P(0, .92)], hx('#9a6a3e'), hx('#4a2e1c'))
-        for k in range(1, 8): ln(P(k/8, .08), P(k/8, .92), hx('#7c5230'))
-        ln(P(0, .08, 3), P(1, .08, 3), hx('#5a3a22')); ln(P(0, .92, 3), P(1, .92, 3), hx('#5a3a22'))
+        j0, j1, N = .14, .86, 12
+        us = [k / N for k in range(N + 1)]
+        top_s, face, face_d, dark, edge = hx('#d9d2c2'), hx('#bdb39e'), hx('#9c927c'), hx('#2b587d'), hx('#5f584b')
+        # shadow on the water in front of the bridge
+        poly([P(u, j1 + .02) for u in us] + [P(u, j1 + .22) for u in reversed(us)], hx('#3d7aab'))
+        # front face (j = j1), from the water up to the deck
+        poly([P(u, j1, 0) for u in us] + [P(u, j1, zf(u)) for u in reversed(us)], face)
+        # stone courses on the face
+        for zz in range(2, int(Z), 3):
+            for k in range(N):
+                a_, b_ = us[k], us[k+1]
+                if zf(a_) > zz + .5 and zf(b_) > zz + .5: ln(P(a_, j1, zz), P(b_, j1, zz), face_d)
+        # piers at each tile edge, standing out in front of the face like cutwaters
+        for (u0, u1) in ((0, .14), (.86, 1)):
+            if min(zf(u0), zf(u1)) < 5: continue
+            front = j1 + .07
+            poly([P(u0, front, 0), P(u1, front, 0), P(u1, front, zf(u1) - 4), P(u0, front, zf(u0) - 4)], hx('#cbc2ad'), edge)
+            poly([P(u0, j1, zf(u0) - 4), P(u1, j1, zf(u1) - 4), P(u1, front, zf(u1) - 4), P(u0, front, zf(u0) - 4)], hx('#ddd5c4'))
+        # the arch opening: ships pass under the middle spans
+        if kind == 'mid' or True:
+            pts = []
+            a0, a1 = .14, .86
+            for k in range(13):
+                u = a0 + (a1 - a0) * k / 12
+                hgt = max(0, zf(u) - 4.5) * (math.sin(math.pi * k / 12) ** .45)
+                pts.append(P(u, j1, hgt))
+            if max(zf(a0), zf(a1)) > 6:
+                poly([P(a1, j1, 0), P(a0, j1, 0)] + pts, dark)
+                for k in range(12): ln(pts[k], pts[k+1], face_d)
+                # pier faces either side (light edge)
+                ln(P(a0, j1, 0), pts[0], hx('#e6dfd0')); ln(P(a1, j1, 0), pts[-1], face_d)
+        # deck top: pale paving with little pebbles
+        for k in range(N):
+            a_, b_ = us[k], us[k+1]
+            poly([P(a_, j0, zf(a_)), P(b_, j0, zf(b_)), P(b_, j1, zf(b_)), P(a_, j1, zf(a_))], top_s)
+        for _ in range(60):
+            u, v = random.random(), j0 + .05 + random.random() * (j1 - j0 - .1)
+            x, y = P(u, v, zf(u))
+            c = random.choice((hx('#c7bfae'), hx('#e6dfd1'), hx('#b3ab9a')))
+            d.point((round(x), round(y)), fill=c)
+        # parapets: the back one shows its inner face, the front one its outer face
+        PH = 4
+        for k in range(N):
+            a_, b_ = us[k], us[k+1]
+            poly([P(a_, j0, zf(a_)), P(b_, j0, zf(b_)), P(b_, j0, zf(b_) + PH), P(a_, j0, zf(a_) + PH)], hx('#c4bba7'))
+            ln(P(a_, j0, zf(a_) + PH), P(b_, j0, zf(b_) + PH), hx('#ece6da'))
+        for k in range(N):
+            a_, b_ = us[k], us[k+1]
+            poly([P(a_, j1, zf(a_)), P(b_, j1, zf(b_)), P(b_, j1, zf(b_) + PH), P(a_, j1, zf(a_) + PH)], hx('#d3cab7'))
+            ln(P(a_, j1, zf(a_) + PH), P(b_, j1, zf(b_) + PH), hx('#ece6da'))
+            ln(P(a_, j1, zf(a_)), P(b_, j1, zf(b_)), face_d)
+        ln(P(0, j1, zf(0)), P(0, j1, zf(0) + PH), edge); ln(P(0, j0, zf(0)), P(0, j0, zf(0) + PH), edge)
     return draw
 
 def water():
@@ -1300,7 +1358,8 @@ def bits(m): return tuple(bool(m & (1 << k)) for k in range(4))
 for m in range(16):
     add('road%d' % m, lambda m=m: dirt_road(0, 0, bits(m)), flat=True, seed=30+m)
     add('pave%d' % m, lambda m=m: paved(0, 0, tuple(not b for b in bits(m))), flat=True, seed=130+m)
-add('bridge', bridge, flat=True)
+for kind in ('up', 'mid', 'dn'): add('bridge_' + kind, lambda kind=kind: bridge(kind), flat=True)
+SPRITES['bridge_mid']['lift'] = BRIDGE_Z * ZS * SCALE   # how far walkers on the deck are lifted
 for k in range(2): add('water%d' % k, water, flat=True, seed=40+k)
 for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): add('tree%d' % k, tree(kind), seed=50+k)
 for k in range(2): add('ore%d' % k, ore_tile, flat=True, seed=90+k)
