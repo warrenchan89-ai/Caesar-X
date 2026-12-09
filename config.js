@@ -90,6 +90,8 @@ window.CONFIG = {
   // ---------------- HOUSES ----------------
   //  Level 1 needs a road. Level 2 also needs water (a well).
   //  Level 3 also needs food (from the nearest market by road, if it has enough).
+  music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off
+
   treeClearCost: 3,        // denarii to chop down the trees on one tile with Clear
 
   // Follow camera (key C switches it off to show the whole map).
