@@ -635,4 +635,53 @@ test('normal fires: prefects only halve the risk; the water run is shorter', () 
   assert.ok(easy.cfg.fire.saves);
 });
 
+// ---------------- Settlers, job priority, downgrade grace
+test('food buildings get workers first; everyone keeps a small base share', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9999;
+  workers(sim, 0, 60, 4);                       // 40 people = 10 workers
+  fertile(sim, 4, y + 1, 3, 3);
+  sim.place(0, 'farm', 4, y + 1);               // 15 jobs, food
+  sim.terrain[sim.idx(12, y + 2)] = ROCK;
+  sim.place(0, 'quarry', 10, y + 1);            // 10 jobs, industry
+  run(sim, 1);
+  const farm = sim.buildingAt(4, y + 1), q = sim.buildingAt(10, y + 1);
+  assert.ok(farm.staff > q.staff, farm.staff + ' vs ' + q.staff);
+  assert.ok(q.staff > 0, 'quarry keeps its base share');
+});
+
+test('settlers fill empty lots first, a share of the free space each month', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  for (let i = 0; i < 20; i++) sim.place(0, 'house', 10 + i, y - 1);
+  for (let i = 1; i < 20; i += 4) sim.place(0, 'well', 10 + i, y - 2);
+  const first = sim.buildingAt(10, y - 1);
+  first.level = 2; first.pop = 5;               // an old house with lots of room
+  run(sim, 1);
+  const sent = [...sim.walkers.values()].filter(w => w.kind === 'migrant');
+  const total = sent.reduce((s, w) => s + w.count, 0);
+  assert.ok(total >= 25, 'a quarter of ~110 free places: ' + total);
+  assert.ok(!sent.some(w => w.target === first.id) || total > 95, 'empty lots served before the old house');
+});
+
+test('a house only drops a level after 2 months short, and evicted people move house', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 10, y - 1); sim.place(0, 'house', 14, y - 1);
+  sim.place(0, 'well', 11, y - 2); sim.place(0, 'well', 15, y - 2);
+  const h = sim.buildingAt(10, y - 1), other = sim.buildingAt(14, y - 1);
+  h.level = 1; h.pop = 10;                       // a hovel with no food at all
+  other.level = 0; other.pop = 0;
+  sim.mood = 0; sim.players[0].mood = 40;       // no new settlers
+  run(sim, 1);
+  assert.strictEqual(h.level, 1, 'one hungry month: still a hovel');
+  run(sim, 1);
+  assert.strictEqual(h.level, 0, 'second month: down to a tent');
+  const movers = [...sim.walkers.values()].filter(w => w.kind === 'migrant' && w.moving);
+  assert.ok(movers.length > 0 || other.pop > 0, 'evicted family walks to the other house');
+  run(sim, 2);
+  assert.ok(other.pop > 0, 'they moved in: ' + other.pop);
+});
+
 console.log(passed + ' tests passed');

@@ -392,6 +392,8 @@
         const c = isoC(ev.x, ev.y);
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
+        // Settlers (green) or a family moving house (light blue) arriving at a home.
+        if (ev.kind === 'arrive') { this.floatAt(c.x, c.y - 50, '+' + ev.count, ev.moving ? '#9fd8ff' : '#9be07a', 18); continue; }
         if (ev.kind !== 'leave' || this.leavers > 40) continue;
         const edge = ev.x < MW / 2 ? iso(-2, ev.y + 0.5) : iso(MW + 2, ev.y + 0.5);
         const dot = this.w(this.add.image(c.x, c.y, 'settler0')).setOrigin(0.5, 0.9).setTint(0x888888).setDepth(700000);
@@ -919,7 +921,9 @@
         const happy = p.mood >= CFG.moodToArrive;
         P.mood.setText('Mood ' + Math.round(p.mood) + (p.moodReason === 'happy' ? '  (happy)' : '  - ' + p.moodReason));
         P.mood.setColor(happy ? '#9be07a' : p.mood < CFG.moodToLeave ? '#ff6b5e' : '#ffb347');
-        this.fitText(P.stats, 'Jobs ' + p.employed + '/' + p.jobs + '  ·  Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
+        const ts = p.tierShare || [], pct = v => v == null ? '-' : Math.round(v * 100) + '%';
+        const short = ts.some(v => v != null && v < 0.99) ? ' (food ' + pct(ts[0]) + ', prefects ' + pct(ts[1]) + ', other ' + pct(ts[2]) + ')' : '';
+        this.fitText(P.stats, 'Jobs ' + p.employed + '/' + p.jobs + short + '  ·  Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
           (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') +
           '  ·  Stone ' + Math.floor(p.stone) + '  Iron ' + Math.floor(p.iron) + '  Tools ' + Math.floor(p.tools) + '  Arms ' + Math.floor(p.weapons), 440);
         const cur = this.cursors[i];
@@ -1039,7 +1043,8 @@
       }
       if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' : '';
       if (b.aura) extra += '  ·  in Senate aura';
-      const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers : '';
+      const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers +
+        (b.road && !b.burning && b.staff < 0.99 ? ' (SHORT OF WORKERS)' : '') : '';
       return d.name + whose + workers + extra + noRoad + fire;
     }
 
@@ -1061,9 +1066,9 @@
       this.floatAt(p.x, p.y - 80, msg, col);
     }
 
-    floatAt(x, y, msg, col) {
+    floatAt(x, y, msg, col, size = 24) {
       const t = this.w(this.add.text(x, y, msg, {
-        fontFamily: FONT, fontSize: '24px', color: col, stroke: '#000', strokeThickness: 5,
+        fontFamily: FONT, fontSize: size + 'px', color: col, stroke: '#000', strokeThickness: 5,
       }).setOrigin(0.5, 1).setDepth(900003));
       this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 1400, onComplete: () => t.destroy() });
     }
@@ -1106,7 +1111,8 @@
         '               Wells near a river or lake are fountains (reach 3), in the Senate aura luxury fountains (4).\n' +
         '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
-        '               Farms, markets, prefectures and trading posts give jobs. No jobs = unhappy people.\n\n' +
+        '               Workers go to food (farms, wharfs, markets) first, then prefectures, then the rest.\n' +
+        '               A house drops a level only after 2 months short; its extra family moves to a house with room.\n\n' +
         'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk.\n' +
         '               A building that catches fire is lost. A prefect who brings water from a well ends the\n' +
         '               fire at once, before it spreads to the neighbours. Clear the rubble and rebuild.\n\n' +

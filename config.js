@@ -112,6 +112,9 @@ window.CONFIG = {
   walkerRestSteps: 12,     // steps a walker rests at home before going out again
   migrantSpeed: 2,         // settlers walk this many tiles per step (faster than workers)
   migrantGroup: 5,         // most settlers walking together in one group
+  // Workers fill jobs in this order: food first, then prefectures, then everything else.
+  jobPriority: [['farm', 'wharf', 'market'], ['prefecture']],
+  jobBaseShare: 0.25,      // but every job building first gets up to this share of its workers
   houseRoadReach: 2,       // a house counts as on a road if a road is within this many tiles
 
   // ---------------- FIRE ----------------
@@ -148,7 +151,8 @@ window.CONFIG = {
   //  Tent needs a road + water (a well). Hovel also needs grain. House also needs fish.
   //  Villa: everything a House needs, inside your Senate aura.
   fishPerPersonPerMonth: 0.05, // fish eaten by each person each month
-  noWaterGraceMonths: 2,       // a house without water loses one person a month after this many months
+  noWaterGraceMonths: 2,
+  downgradeGraceMonths: 2,     // a house drops a level only after missing a need this many months in a row       // a house without water loses one person a month after this many months
   foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
   houseFoodMonths: 2,          // months of spare food a house keeps, so one bad month doesn't drop its level
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)
@@ -168,7 +172,8 @@ window.CONFIG = {
   },
   moodToArrive: 50,
   moodToLeave: 30,
-  arrivalsBase: 6,           // settlers per month when mood is just good enough
+  arrivalsBase: 6,           // fewest settlers per month when mood is just good enough
+  arrivalShare: 0.25,        // ...or this share of your free home space each month, if that is more
   arrivalsPerMoodPoints: 3,  // +1 settler per month for every this many mood points above moodToArrive
   leaveShare: 0.03,          // share of people who leave each month when mood is too low
 
