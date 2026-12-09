@@ -956,11 +956,22 @@ def boat(f=0, facing='r'):
         flip = -1 if facing == 'l' else 1
         d.polygon([(x-10*flip, y-3), (x+10*flip, y-1), (x+7*flip, y+3), (x-7*flip, y+2)], fill=hx('#8b5a3a'), outline=hx('#3a2418'))
         d.line([(x-8*flip, y-2), (x+8*flip, y)], fill=hx('#c9a26b'))
-        d.rectangle([x-1, y-7, x+1, y-3], fill=hx('#4f7fb0')); d.rectangle([x-1, y-9, x+1, y-8], fill=hx('#e9b98f'))
+        # mast + square sail (cream with a red stripe), billowing with the wind
+        mx = x - 3*flip
+        d.line([(mx, y-1), (mx, y-24)], fill=hx('#5a3a22'))
+        d.line([(mx-7, y-21), (mx+7, y-21)], fill=hx('#5a3a22'))
+        bl = (2, 3, 2, 1)[f] * flip
+        sail = [(mx-7, y-21), (mx+7, y-21), (mx+7+bl, y-8), (mx-7+bl, y-8)]
+        d.polygon(sail, fill=hx('#efe6cf'), outline=hx('#8a7a5a'))
+        d.polygon([(mx-7+bl//2, y-16), (mx+7+bl//2, y-16), (mx+7+bl//2, y-13), (mx-7+bl//2, y-13)], fill=hx('#b8322a'))
+        d.line([(mx+7+bl, y-8), (mx+7*flip+2, y-1)], fill=hx('#8a7a5a')); d.line([(mx-7+bl, y-8), (mx-6*flip, y-2)], fill=hx('#8a7a5a'))
+        d.polygon([(mx, y-24), (mx+5*flip, y-23 + f % 2), (mx, y-22)], fill=hx('#b8322a'))
+        d.rectangle([x+3*flip-1, y-7, x+3*flip+1, y-3], fill=hx('#4f7fb0')); d.rectangle([x+3*flip-1, y-9, x+3*flip+1, y-8], fill=hx('#e9b98f'))
         oy = (0, -1, -2, -1)[f]
-        d.line([(x-1, y-4), (x-7, y+2+oy)], fill=hx('#c9a26b')); d.line([(x+1, y-4), (x+7, y+2+oy)], fill=hx('#c9a26b'))
+        rx = x + 3*flip
+        d.line([(rx-1, y-4), (rx-7, y+2+oy)], fill=hx('#c9a26b')); d.line([(rx+1, y-4), (rx+7, y+2+oy)], fill=hx('#c9a26b'))
         for k in range(2): d.point((x-12*flip - k*3*flip, y+2 + (f+k) % 2), fill=hx('#bfe6ff'))
-        d.ellipse([x+3*flip-2, y-3, x+3*flip+2, y], fill=hx('#b8874f'))
+        d.ellipse([x-7*flip-2, y-3, x-7*flip+2, y], fill=hx('#b8874f'))
     return draw
 
 def smithery(i, j):
@@ -1017,11 +1028,9 @@ def villa1(i, j, fire=False):
         poly(L, WH['L'], sh(WH['L'], .6)); poly(Rt, WH['R'], sh(WH['R'], .6))
         L2, R2 = faces(i0, j0, w, w, 9, 11)
         poly(L2, hx('#b8322a')); poly(R2, hx('#8f2620'))
-        on_L(i0+.2, i0+.4, j0+w, 0, 7, hx('#2b1f22'), arch=True)
-        on_R(j0+.18, j0+.3, i0+w, 5, 8, hx('#2b1f22')); on_R(j0+.4, j0+.52, i0+w, 5, 8, hx('#2b1f22'))
-        gable_i(i0-.06, j0-.06, w+.12, w+.12, 12, 8)
-        # low garden wall along the front
-        wall_box(i+.05, j+.88, .9, .07, 0, 3, 'stone', top='#efe9dc', band=False)
+        on_L(i0+.22, i0+.42, j0+w, 0, 7, hx('#2b1f22'), arch=True)
+        on_R(j0+.14, j0+.26, i0+w, 4, 5, hx('#2b1f22')); on_R(j0+.38, j0+.5, i0+w, 4, 5, hx('#2b1f22'))
+        gable_i(i0-.06, j0-.06, w+.12, w+.12, 12, 8, wall=WH)
         if fire: burn(before, (i, j, 1))
     return draw
 
