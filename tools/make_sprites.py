@@ -252,6 +252,19 @@ def person(i, j, tunic, extra=None, f=0):
             d.rectangle([x-4, u-7, x-2, u-5], fill=hx('#c9a26b'))
     return draw
 
+CART_LOAD = 'grain'   # what a plain cart carries: grain, stone or iron
+def cart_load(x0, y0, x1, y1):
+    if CART_LOAD == 'grain':
+        d.ellipse([x0, y0, x1, y1], fill=hx('#e9bd45'), outline=hx('#a07d22'))
+    elif CART_LOAD == 'stone':   # pale cut blocks
+        w = (x1 - x0) // 2
+        for bx, by in ((x0, y0+3), (x0+w, y0+3), (x0+w//2, y0)):
+            d.rectangle([bx, by, bx+w, by+3], fill=hx('#e4ddd0'), outline=hx('#8a8478'))
+    else:                        # dark rusty iron ore lumps
+        for k, (bx, by) in enumerate(((x0+1, y0+3), (x0+(x1-x0)//2, y0+3), (x0+(x1-x0)//3, y0))):
+            d.ellipse([bx-1, by, bx+4, by+4], fill=hx('#5a3a33') if k % 2 else hx('#7a4434'), outline=hx('#2a1a18'))
+            d.point((bx+1, by+1), fill=hx('#c0603a'))
+
 def cart(i, j, horse=False, f=0):
     """f = frame 0-3: legs trot and the wheel turns."""
     x, y = R(P(i, j))
@@ -288,7 +301,7 @@ def cart(i, j, horse=False, f=0):
                 d.ellipse([x+dx-2, y+dy-3, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
             d.rectangle([x-3, y-11, x+0, y-8], fill=hx('#b8874f'), outline=hx('#6b4528'))
         else:
-            d.ellipse([x-9, y-12, x+0, y-5], fill=hx('#e9bd45'), outline=hx('#a07d22'))
+            cart_load(x-9, y-12, x+0, y-5)
         d.ellipse([x-6, y-3, x-2, y+1], fill=hx('#5a3a22'), outline=hx('#3a2418'))
         # spokes turn with the frame
         sp_ = [((x-5, y-1), (x-3, y-1)), ((x-5, y-2), (x-3, y)), ((x-4, y-2), (x-4, y)), ((x-3, y-2), (x-5, y))][f % 4]
@@ -353,7 +366,7 @@ def _cart_box(x, y, f, horse, facing):
             d.ellipse([x+dx-2, y+dy-2, x+dx+2, y+dy+2], fill=hx('#c8673a'), outline=hx('#7a3b20'))
         d.rectangle([x+2, y-12, x+5, y-9], fill=hx('#b8874f'), outline=hx('#6b4528'))
     else:
-        d.ellipse([x-4, y-12, x+4, y-6], fill=hx('#e9bd45'), outline=hx('#a07d22'))
+        cart_load(x-4, y-12, x+4, y-6)
     for wx in (x-7, x+6):
         d.rectangle([wx, y-5, wx+1, y+1], fill=hx('#5a3a22'), outline=hx('#3a2418'))
         d.point((wx, y-4 + (f % 4) * 1.5), fill=hx('#c9a26b'))   # a spoke moving round
@@ -654,6 +667,120 @@ def tp_cart(i, j):
     a = trading_post(i, j); b = cart(i+2.35, j+.75, True)
     return lambda: (a(), b())
 
+# ---------------------------------------------------------------- stone and iron (Phase 2)
+def rock(i, j, k=0):
+    """A grey rock outcrop standing on one tile (cannot be built on)."""
+    random.seed(300 + k)
+    blobs = [(random.uniform(.25, .75), random.uniform(.25, .75), random.randint(6, 9), random.randint(9, 16)) for _ in range(3)]
+    blobs.sort(key=lambda t: t[0] + t[1])
+    for a, b, r, hgt in blobs:
+        c = P(i+a, j+b); shadow_ell((c[0], c[1]-2), r, r*.5, hgt)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+.95, j+.05), P(i+.95, j+.95), P(i+.05, j+.95)], hx('#8f9a62'))
+        for a, b, r, hgt in blobs:
+            x, y = R(P(i+a, j+b))
+            pts = [(x-r, y), (x-r+1, y-hgt*.6), (x-r//2, y-hgt), (x+r//2, y-hgt+1), (x+r, y-hgt*.5), (x+r, y), (x, y+2)]
+            poly(pts, hx('#9d968a'), hx('#4e4a44'))
+            poly([(x-r//2, y-hgt), (x+r//2, y-hgt+1), (x+r, y-hgt*.5), (x+1, y-hgt*.45)], hx('#c4beb2'))
+            poly([(x+1, y-hgt*.45), (x+r, y-hgt*.5), (x+r, y), (x, y+2)], hx('#7c766c'))
+            for _ in range(6): px((x+random.uniform(-r+1, r-1), y-random.uniform(1, hgt-1)), hx('#6b665e'))
+            ln((x-r//2+1, y-hgt+2), (x, y-hgt*.4), hx('#5d5850'))
+    return draw
+
+def ore_tile():
+    def draw():
+        diamond('#8f8a55', (('#7d6a44', .14), ('#9c5a3a', .07), ('#4e3a34', .05)))()
+        for _ in range(9):
+            a, b = random.uniform(.15, .85), random.uniform(.15, .85)
+            x, y = R(P(a, b))
+            d.rectangle([x, y-1, x+1, y], fill=random.choice((hx('#6a3a2c'), hx('#a0502e'), hx('#3e2a26'))))
+    return draw
+
+def stone_blocks(i, j, n=3, z=0):
+    for k in range(n):
+        a, b = i + (k % 2) * .28, j + (k // 2) * .22
+        wall_box(a, b, .24, .18, z, z+4, 'stone', top='#efe9dc', band=False)
+
+def quarry(i, j):
+    """2x2: a pale cut pit, stacked blocks and a wooden lifting crane."""
+    shadow_box(i+1.3, j+.2, .4, .4, 30)
+    shadow_box(i+.2, j+1.3, .6, .5, 10)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#cbc3b0'), hx('#8a8272'))
+        # the pit: stepped terraces cut into the rock
+        for k, (inset, col) in enumerate(((.25, '#b3aa95'), (.45, '#9c937e'), (.65, '#857c68'))):
+            poly([P(i+inset, j+inset), P(i+1.3-inset*.3, j+inset), P(i+1.3-inset*.3, j+1.3-inset*.3), P(i+inset, j+1.3-inset*.3)], hx(col), hx('#6b6352'))
+        for _ in range(30):
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(.1, 1.9)))
+            d.point((x, y), fill=random.choice((hx('#a69d88'), hx('#ddd6c6'))))
+        # cut blocks waiting for carts
+        stone_blocks(i+1.35, j+1.3, 4)
+        stone_blocks(i+1.45, j+1.4, 2, 4)
+        # small tool shed
+        wall_box(i+.2, j+1.35, .6, .45, 0, 7, 'wood')
+        gable_i(i+.15, j+1.3, .7, .55, 7, 4, col=hx('#a0522d'), wall=WD)
+        # treadwheel crane: a tall A-frame with a jib over the pit
+        base = P(i+1.5, j+.4); top = (base[0], base[1]-28)
+        ln((base[0]-4, base[1]), top, hx('#6b4528')); ln((base[0]+4, base[1]), top, hx('#6b4528'))
+        ln((base[0]-3, base[1]-1), (top[0]-1, top[1]+1), hx('#9a6a3e'))
+        jib = P(i+.75, j+.6, 30)
+        ln(top, jib, hx('#5a3a22')); ln((top[0], top[1]+1), (jib[0], jib[1]+1), hx('#8b5a3a'))
+        ln(jib, (jib[0], jib[1]+14), hx('#3a2418'))
+        bx, by = R((jib[0], jib[1]+14)); d.rectangle([bx-2, by, bx+2, by+3], fill=hx('#e4ddd0'), outline=hx('#8a8478'))
+        wx, wy = R((base[0], base[1]-8)); d.ellipse([wx-5, wy-5, wx+5, wy+5], outline=hx('#6b4528'))
+        ln((wx-5, wy), (wx+5, wy), hx('#8b5a3a')); ln((wx, wy-5), (wx, wy+5), hx('#8b5a3a'))
+    return draw
+
+def mine(i, j):
+    """2x2: a timber headframe over a dark shaft, an ore heap and a miners' hut."""
+    shadow_box(i+.3, j+.3, .7, .7, 26)
+    shadow_box(i+1.15, j+.2, .7, .6, 12)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#8a6a4e'), hx('#5a4230'))
+        for _ in range(60):
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(.1, 1.9)))
+            d.point((x, y), fill=random.choice((hx('#6a3a2c'), hx('#9c5a3a'), hx('#4e3a34'), hx('#7a6040'))))
+        # shaft
+        poly([P(i+.4, j+.4), P(i+.9, j+.4), P(i+.9, j+.9), P(i+.4, j+.9)], hx('#1e1614'), hx('#5a3a22'))
+        # headframe
+        for a, b in ((.35, .35), (.95, .35), (.35, .95), (.95, .95)):
+            ln(P(i+a, j+b), P(i+.65, j+.65, 26), hx('#6b4528'))
+        ln(P(i+.35, j+.95), P(i+.95, j+.95), hx('#5a3a22'))
+        t = R(P(i+.65, j+.65, 26)); d.ellipse([t[0]-4, t[1]-4, t[0]+4, t[1]+4], fill=None, outline=hx('#3a2418'))
+        d.point(t, fill=hx('#3a2418')); ln(t, P(i+.65, j+.65, 4), hx('#2a1810'))
+        # miners' hut
+        wall_box(i+1.15, j+.2, .7, .6, 0, 9, 'brick', band=False)
+        on_L(i+1.35, i+1.55, j+.8, 0, 6, hx('#2b1f22'))
+        gable_i(i+1.1, j+.15, .8, .7, 9, 5)
+        # ore heap and a little ore cart on rails
+        c = R(P(i+1.4, j+1.45))
+        d.polygon([(c[0]-12, c[1]+2), (c[0]-3, c[1]-9), (c[0]+4, c[1]-7), (c[0]+12, c[1]+2)], fill=hx('#5a3a33'), outline=hx('#2a1a18'))
+        for _ in range(16):
+            d.point((c[0]+random.randint(-8, 8), c[1]-random.randint(0, 6)), fill=random.choice((hx('#a0502e'), hx('#c0603a'), hx('#3e2a26'))))
+        ln(P(i+.6, j+1.0), P(i+.6, j+1.9), hx('#4a4440')); ln(P(i+.8, j+1.0), P(i+.8, j+1.9), hx('#4a4440'))
+        r = R(P(i+.7, j+1.45)); d.rectangle([r[0]-4, r[1]-5, r[0]+4, r[1]-1], fill=hx('#5a4a40'), outline=hx('#2a2220'))
+        d.rectangle([r[0]-3, r[1]-7, r[0]+3, r[1]-5], fill=hx('#7a4434'))
+    return draw
+
+def warehouse(i, j):
+    """2x2: a long brick storehouse (like a horreum) with a big door, crates and blocks."""
+    shadow_box(i+.1, j+.15, 1.8, 1.2, 20)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#cdbf9c'), hx('#9a8b66'))
+        wall_box(i+.1, j+.15, 1.8, 1.2, 0, 15, 'brick', band=True)
+        on_L(i+.75, i+1.25, j+1.35, 0, 11, hx('#3a2a20'), arch=True)
+        ln(P(i+1.0, j+1.35, 0), P(i+1.0, j+1.35, 11), hx('#6b4528'))
+        for k in (.3, .7, 1.1): on_R(j+.15+k, j+.15+k+.1, i+1.9, 10, 13, hx('#2b1f22'))
+        gable_i(i+.05, j+.1, 1.9, 1.3, 15, 9)
+        # goods out front: crates, amphorae, stone blocks, an iron pile
+        wall_box(i+.15, j+1.5, .3, .3, 0, 5, 'wood', top='#b8874f')
+        wall_box(i+.2, j+1.55, .2, .2, 5, 9, 'wood', top='#c9985f')
+        for q, (a, b) in enumerate([(i+.55, j+1.65), (i+.65, j+1.75)]):
+            p = R(P(a, b)); d.ellipse([p[0]-2, p[1]-6, p[0]+2, p[1]], fill=hx('#c8673a'), outline=hx('#7a3b20'))
+        stone_blocks(i+1.3, j+1.5, 2)
+        c = R(P(i+1.75, j+1.75)); d.polygon([(c[0]-5, c[1]+1), (c[0]-1, c[1]-4), (c[0]+5, c[1]+1)], fill=hx('#5a3a33'), outline=hx('#2a1a18'))
+    return draw
+
 # ---------------------------------------------------------------- ground tiles
 def diamond(fill, noise=()):
     def draw():
@@ -723,15 +850,19 @@ add('main', main_road, flat=True)
 add('bridge', bridge, flat=True)
 for k in range(2): add('water%d' % k, water, flat=True, seed=40+k)
 for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): add('tree%d' % k, tree(kind), seed=50+k)
+for k in range(2): add('ore%d' % k, ore_tile, flat=True, seed=90+k)
+for k in range(3): add('rock%d' % k, lambda i, j, k=k: rock(i, j, k), seed=95+k)
 
 # buildings
 add('plot', plot)
 add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
+add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse, 2)
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
-        'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2)}
+        'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
+        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse, 2)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 
@@ -747,6 +878,15 @@ for f in range(4):
         add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))
         add('cart%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
         add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
+
+# stone and iron carts (same cart, different load)
+for load in ('stone', 'iron'):
+    CART_LOAD = load
+    for f in range(4):
+        add('%scart%d' % (load, f), lambda i, j, f=f: cart(i+.5, j+.5, False, f))
+        for fc in ('u', 'd'):
+            add('%scart%s%d' % (load, fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
+CART_LOAD = 'grain'
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)

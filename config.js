@@ -14,12 +14,15 @@ window.CONFIG = {
 
   // ---------------- MAP ----------------
   map: {
-    width: 64,         // map width in tiles
-    height: 36,        // map height in tiles
+    width: 96,         // map width in tiles
+    height: 64,        // map height in tiles
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
-    forests: 7,        // how many patches of trees
-    fertilePatches: 4, // patches of fertile soil on each side of the river (farms only grow there)
+    forests: 16,       // how many patches of trees
+    fertilePatches: 6, // patches of fertile soil on each side of the river (farms only grow there)
+    rockOutcrops: 3,   // grey rock outcrops on each side of the river (quarries are built beside them)
+    orePatches: 2,     // rusty iron ore patches on each side of the river (mines are built on them)
+    resourceKeepOut: 10, // rock and ore stay at least this many tiles from each player's start
   },
 
   // ---------------- TIME ----------------
@@ -63,7 +66,7 @@ window.CONFIG = {
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, foodPerMonth: 15, fireRate: 2,
                   needsFertile: true, cartLoad: 10, cartRange: 40 },  // cartRange = max road tiles to a market
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
-                  serveRange: 30,                   // families walk up to this many road tiles to their nearest market
+                  serveRange: 20,                   // families walk up to this many road tiles to their nearest market
                   cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
@@ -72,6 +75,17 @@ window.CONFIG = {
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
     well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },
+
+    // Stone and iron (Phase 2). Carts take each load by road to your nearest warehouse with room.
+    //  makes = what it produces, perMonth = how much with every job filled
+    quarry:     { name: 'Quarry',     cost: 50, w: 2, h: 2, workers: 10, fireRate: 1,
+                  makes: 'stone', perMonth: 4, cartLoad: 4, cartRange: 80,
+                  needsRock: true },                // must touch a grey rock outcrop
+    mine:       { name: 'Iron mine',  cost: 60, w: 2, h: 2, workers: 10, fireRate: 1,
+                  makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 80,
+                  needsOre: true },                 // must stand on rusty iron ore ground
+    warehouse:  { name: 'Warehouse',  cost: 40, w: 2, h: 2, workers: 4, fireRate: 2,
+                  capacity: 200 },                  // most stone + iron it holds
   },
 
   // ---------------- WALKERS ----------------
@@ -132,7 +146,7 @@ window.CONFIG = {
 
   // ---------------- PLAYERS ----------------
   players: [
-    { name: 'Player 1', color: '#e0523f', startX: 12, startY: 15 },
-    { name: 'Player 2', color: '#3f86e0', startX: 51, startY: 15 },
+    { name: 'Player 1', color: '#e0523f', startX: 18, startY: 29 },
+    { name: 'Player 2', color: '#3f86e0', startX: 77, startY: 29 },
   ],
 };

@@ -9,7 +9,7 @@ const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'config.js'), 'utf8'), sandbox);
 const CONFIG = sandbox.window.CONFIG;
 const Sim = require('../src/sim.js');
-const { GRASS, FERTILE, TREE } = Sim.TERRAIN;
+const { GRASS, FERTILE, TREE, ROCK, ORE } = Sim.TERRAIN;
 
 function freshSim(overrides = {}) {
   const cfg = JSON.parse(JSON.stringify(CONFIG));
@@ -290,6 +290,109 @@ test('a house rides out a hungry month on its pantry', () => {
   run(sim, 1);
   assert.ok(h.fed, 'ate from the pantry');
   assert.strictEqual(h.level, 2);
+});
+
+test('spare food is only sold once every connected market is full', () => {
+  const sim = freshSim();
+  sim.cfg.buildings.market.linkRange = 12;     // A links to B, B links to C, A does not reach C
+  const y = sim.mainRoadY;
+  sim.players[0].money = 10000;
+  for (const x of [4, 14, 24]) assert.ok(sim.place(0, 'market', x, y + 1).ok);
+  for (let i = 0; i < 12; i++) sim.place(0, 'house', 40 + i, y - 1);   // workers, out of market reach
+  [...sim.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 10; });
+  const a = sim.buildingAt(4, y + 1), b = sim.buildingAt(14, y + 1), c = sim.buildingAt(24, y + 1);
+  a.stock = 100; b.stock = 45; c.stock = 0;
+  run(sim, 1);
+  assert.strictEqual(sim.players[0].foodSales, 0, 'C is still hungry, so nothing is sold');
+  // Once every market is full, the extra is sold.
+  [a, b, c].forEach(m => { m.stock = 80; m.inTransit = 0; });
+  run(sim, 1);
+  assert.ok(sim.players[0].foodSales > 0);
+});
+
+// ---------------- Phase 2, round 1: stone and iron
+function workers(sim, p, x0, n = 12) {
+  const y = sim.mainRoadY;
+  for (let i = 0; i < n; i++) sim.place(p, 'house', x0 + i, y - 1);
+  [...sim.buildings.values()].filter(b => b.type === 'house' && b.owner === p).forEach(b => { b.pop = 10; b.level = 1; b.water = true; });
+  sim.updateTotals();
+}
+
+test('the generated map has rock and iron ore on both sides, away from the starts', () => {
+  const sim = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  for (const kind of [ROCK, ORE]) {
+    let left = 0, right = 0;
+    for (let y = 0; y < sim.h; y++) for (let x = 0; x < sim.w; x++) {
+      if (sim.terrainAt(x, y) !== kind) continue;
+      if (x < sim.w / 2) left++; else right++;
+      for (const p of CONFIG.players) assert.ok(Math.hypot(p.startX - x, p.startY - y) >= CONFIG.map.resourceKeepOut - 1.5);
+    }
+    assert.ok(left > 0 && right > 0, 'both sides have some');
+  }
+});
+
+test('quarries must touch rock, mines must stand on ore, rocks cannot be built on or cleared', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.terrain[sim.idx(10, y + 3)] = ROCK;
+  assert.strictEqual(sim.place(0, 'quarry', 20, y + 1).ok, false);
+  assert.strictEqual(sim.place(0, 'house', 10, y + 3).ok, false);
+  assert.strictEqual(sim.demolish(0, 10, y + 3).ok, false);
+  assert.ok(sim.place(0, 'quarry', 8, y + 2).ok, 'touches the rock on its right');
+  assert.strictEqual(sim.place(0, 'mine', 30, y + 1).ok, false);
+  sim.terrain[sim.idx(31, y + 2)] = ORE;
+  assert.ok(sim.place(0, 'mine', 30, y + 1).ok);
+});
+
+test('quarry and mine carts fill a warehouse by road; totals show in the player', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 10000;
+  workers(sim, 0, 40);
+  sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
+  sim.terrain[sim.idx(10, y + 1)] = ORE;
+  assert.ok(sim.place(0, 'mine', 10, y + 1).ok);
+  run(sim, 3);
+  assert.strictEqual(sim.players[0].stone, 0, 'no warehouse yet: nothing stored');
+  const q = sim.buildingAt(4, y + 1);
+  assert.ok(q.noStore);
+  assert.ok(sim.place(0, 'warehouse', 24, y + 1).ok);
+  run(sim, 8);
+  assert.ok(sim.players[0].stone >= 16, 'stone arrived: ' + sim.players[0].stone);
+  assert.ok(sim.players[0].iron >= 16, 'iron arrived: ' + sim.players[0].iron);
+  assert.strictEqual(sim.players[1].stone, 0);
+});
+
+test('a full warehouse stops taking carts; carts go to the next one', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 10000;
+  workers(sim, 0, 40);
+  sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 10, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);
+  const near = sim.buildingAt(10, y + 1), far = sim.buildingAt(30, y + 1);
+  near.goods.iron = CONFIG.buildings.warehouse.capacity;
+  run(sim, 4);
+  assert.strictEqual(near.goods.stone, 0);
+  assert.ok(far.goods.stone > 0);
+});
+
+test('a warehouse out of cart range gets nothing', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.cfg.buildings.quarry.cartRange = 10;
+  sim.players[0].money = 10000;
+  workers(sim, 0, 60);
+  sim.terrain[sim.idx(6, y + 2)] = ROCK;
+  assert.ok(sim.place(0, 'quarry', 4, y + 1).ok);
+  assert.ok(sim.place(0, 'warehouse', 30, y + 1).ok);
+  run(sim, 4);
+  assert.strictEqual(sim.players[0].stone, 0);
+  const preview = sim.previewReach(0, 'quarry', 4, y + 3);
+  assert.ok(preview);
 });
 
 console.log(passed + ' tests passed');
