@@ -182,13 +182,48 @@
       if (d.warehouseRange && !this.nearWarehouse({ x, y, w: d.w, h: d.h, owner: player })) {
         return { ok: false, reason: 'Must be within ' + d.warehouseRange + ' road tiles of your warehouse' };
       }
+      if (type === 'senate' && this.senateOf(player)) return { ok: false, reason: 'Only one Senate each' };
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
+      if (d.stone && this.players[player].stone < d.stone) return { ok: false, reason: 'Need ' + d.stone + ' stone (in your warehouses)' };
       return { ok: true };
     }
 
     footprintHas(x, y, w, h, kind) {
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (this.terrainAt(x + i, y + j) === kind) return true;
       return false;
+    }
+
+    senateOf(player) {
+      for (const b of this.buildings.values()) if (b.type === 'senate' && b.owner === player) return b;
+      return null;
+    }
+
+    // Take goods out of a player's warehouses, fullest first.
+    spendGoods(player, good, n) {
+      const stores = [...this.buildings.values()].filter(b => b.type === 'warehouse' && b.owner === player)
+        .sort((a, c) => c.goods[good] - a.goods[good]);
+      for (const s of stores) {
+        const take = Math.min(n, s.goods[good]);
+        s.goods[good] -= take; n -= take;
+        if (n <= 0) break;
+      }
+      this.updateTotals();
+    }
+
+    // Is a rectangle inside a Senate's aura? (its middle within auraRadius of the Senate's middle)
+    inAuraOf(s, r) {
+      const R = this.def('senate').auraRadius;
+      return Math.hypot(r.x + r.w / 2 - (s.x + s.w / 2), r.y + r.h / 2 - (s.y + s.h / 2)) <= R;
+    }
+
+    // Mark every building that sits inside its owner's working Senate aura.
+    refreshAura() {
+      const senates = new Map();
+      for (const b of this.buildings.values()) if (b.type === 'senate' && b.road && !b.burning) senates.set(b.owner, b);
+      for (const b of this.buildings.values()) {
+        const s = senates.get(b.owner);
+        b.aura = !!s && s !== b && b.type !== 'road' && this.inAuraOf(s, b);
+      }
     }
 
     // Is one of this owner's warehouses within the trading post's road distance?
@@ -229,6 +264,7 @@
       const b = this.addBuilding(type, player, x, y);
       b.risk = this.rnd() * 20; // so fires don't all start at once
       this.players[player].money -= this.def(type).cost;
+      if (this.def(type).stone) this.spendGoods(player, 'stone', this.def(type).stone);
       this.refreshAccess();
       return { ok: true, building: b };
     }
@@ -298,6 +334,7 @@
       }
       this.roadVersion = (this.roadVersion || 0) + 1;
       this.refreshWater();
+      this.refreshAura();
     }
 
     refreshWater() {
@@ -436,6 +473,14 @@
         }
         return { roads: new Map(), buildings: houses };
       }
+      if (type === 'senate') {
+        // Everything of yours that would sit inside the aura.
+        const buildings = new Set();
+        for (const b of this.buildings.values()) {
+          if (b.owner === player && b.type !== 'road' && b.type !== 'rubble' && this.inAuraOf(fake, b)) buildings.add(b.id);
+        }
+        return { roads: new Map(), buildings };
+      }
       if (d.makes || type === 'warehouse') {
         const starts = this.sideTiles(fake).filter(([tx, ty]) => this.isRoad(tx, ty) && this.connected[this.idx(tx, ty)]);
         if (d.makes) {
@@ -532,7 +577,8 @@
       for (const wk of [...this.walkers.values()]) {
         const home = this.buildings.get(wk.home);
         if (wk.kind !== 'migrant' && wk.kind !== 'caravan' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
-        const moves = wk.kind === 'migrant' || wk.kind === 'caravan' ? this.cfg.migrantSpeed : 1;
+        const moves = wk.kind === 'migrant' || wk.kind === 'caravan' ? this.cfg.migrantSpeed
+          : wk.kind === 'firefighter' ? this.cfg.fire.crewSpeed : wk.fast ? 2 : 1;
         wk.px = wk.x; wk.py = wk.y;
         for (let m = 0; m < moves && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
       }
@@ -569,7 +615,11 @@
 
     replan(wk, home) {
       let goals = [];
-      if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
+      if (wk.kind === 'firefighter') {
+        const t = this.buildings.get(wk.target);
+        if (wk.stage === 'well') goals = [wk.wellTile];
+        else if (t) goals = this.accessTiles(t);
+      } else if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
         const t = this.buildings.get(wk.target);
         if (t) goals = this.accessTiles(t);
       } else if (home) goals = this.accessTiles(home);
@@ -590,6 +640,20 @@
             this.updateTotals();
           }
         }
+      } else if (wk.kind === 'firefighter') {
+        const t = this.buildings.get(wk.target);
+        if (failed || !t || !t.burning) { if (t && t.crew === wk.id) t.crew = 0; return; }
+        if (wk.stage === 'well') {
+          // Bucket filled: now run to the fire.
+          wk.stage = 'fire'; wk.water = true;
+          wk.path = this.roadPath(wk.x, wk.y, this.accessTiles(t));
+          if (!wk.path) { t.crew = 0; return; }
+          this.walkers.set(wk.id, wk);
+          if (wk.path.length === 0) this.arrive(wk, home);
+          return;
+        }
+        t.burning = 0; t.risk = 0; t.crew = 0;
+        this.events.push({ kind: 'saved', player: t.owner, x: t.x, y: t.y, text: 'A prefect put out the fire!' });
       } else if (wk.kind === 'caravan') {
         // Just for show: the money is paid monthly.
       } else if (wk.kind === 'cart') {
@@ -612,8 +676,7 @@
         const b = this.buildingAt(wk.x + dx, wk.y + dy);
         if (!b || seen.has(b.id) || b.owner !== wk.owner) continue;
         seen.add(b.id);
-        b.risk = 0;
-        if (b.burning) { b.burning = 0; this.burnDown(b, 'A prefect put out a fire'); }
+        if (!b.burning) b.risk = 0;   // putting out a fire needs water from a well (see sendFireCrew)
       }
     }
 
@@ -628,12 +691,56 @@
       this.updateTotals();
     }
 
+    // A fire calls the best prefecture: a prefect runs to a well, fills a bucket,
+    // then runs to the fire and puts it out. No well or prefecture in reach = it burns.
+    sendFireCrew(b) {
+      if (b.crew && this.walkers.has(b.crew)) return true;
+      const cfg = this.cfg, R = cfg.fire.crewRange, reach = cfg.walkerServiceRange;
+      const fireGoals = this.accessTiles(b);
+      if (!fireGoals.length) return false;
+      const toFire = this.roadDistances(fireGoals, R);
+      // Road tiles a prefect can fill a bucket from: within reach of one of the owner's wells.
+      const wellTiles = new Set();
+      for (const w of this.buildings.values()) {
+        if (w.type !== 'well' || w.owner !== b.owner) continue;
+        for (let y = w.y - reach; y <= w.y + reach; y++) for (let x = w.x - reach; x <= w.x + reach; x++) {
+          const i = this.inside(x, y) ? this.idx(x, y) : -1;
+          if (i >= 0 && toFire.has(i)) wellTiles.add(i);
+        }
+      }
+      if (!wellTiles.size) return false;
+      let best = null;
+      for (const p of this.buildings.values()) {
+        if (p.type !== 'prefecture' || p.owner !== b.owner || !p.road || p.burning || p.staff <= 0) continue;
+        const fromP = this.roadDistances(this.accessTiles(p), R);
+        for (const i of wellTiles) {
+          const d1 = fromP.get(i);
+          if (d1 === undefined) continue;
+          const total = d1 + toFire.get(i);
+          if (!best || total < best.total) best = { p, i, total };
+        }
+      }
+      if (!best) return false;
+      const tx = best.i % this.w, ty = (best.i / this.w) | 0;
+      const back = this.roadPath(tx, ty, this.accessTiles(best.p));   // well tile -> prefecture
+      if (!back) return false;
+      const start = back.length ? back[back.length - 1] : [tx, ty];
+      const path = back.slice(0, -1).reverse().concat([[tx, ty]]);
+      if (!back.length) path.length = 0;
+      const wk = this.spawnWalker('firefighter', b.owner, best.p, start[0], start[1],
+        { path, target: b.id, stage: 'well', wellTile: [tx, ty], water: false });
+      b.crew = wk.id;
+      if (path.length === 0) this.arrive(wk, best.p);
+      return true;
+    }
+
     tickFire() {
       const cfg = this.cfg;
       for (const b of [...this.buildings.values()]) {
         if (!this.buildings.has(b.id)) continue;
         const d = this.def(b.type);
         if (b.burning) {
+          this.sendFireCrew(b);
           b.burning--;
           // Fire makes the neighbours more likely to catch.
           for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
@@ -645,7 +752,9 @@
         b.risk += d.fireRate * levelBoost * (0.5 + this.rnd());
         if (b.risk >= 100) {
           b.burning = cfg.fire.burnMonths;
-          this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: 'Fire! A prefect can put it out' });
+          const coming = this.sendFireCrew(b);
+          this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y,
+            text: coming ? 'Fire! A prefect is fetching water' : 'Fire! No prefect can bring water from a well' });
         }
       }
     }
@@ -689,7 +798,7 @@
         for (const f of jobsites) {
           if (f.type !== 'farm') continue;
           const d = this.def('farm');
-          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff);
+          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff * this.auraBoost(f));
           f.noMarket = false;
           if (!f.road || f.burning) continue;
           let best = null;
@@ -704,7 +813,7 @@
           while (f.stock >= d.cartLoad) {
             f.stock -= d.cartLoad;
             target.inTransit += d.cartLoad;
-            const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad });
+            const cart = this.spawnWalker('cart', p.index, f, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad, fast: f.aura });
             if (best.path.length === 0) this.arrive(cart, f);
           }
         }
@@ -715,7 +824,7 @@
         for (const q of jobsites) {
           const d = this.def(q.type);
           if (!d.makes) continue;
-          q.stock = Math.min(d.cartLoad * 3, q.stock + d.perMonth * q.staff);
+          q.stock = Math.min(d.cartLoad * 3, q.stock + d.perMonth * q.staff * this.auraBoost(q));
           q.noStore = false;
           if (!q.road || q.burning) continue;
           while (q.stock >= d.cartLoad) {
@@ -731,7 +840,7 @@
             const target = open.find(s => this.accessTiles(s).some(([x, y]) => x === end[0] && y === end[1]));
             q.stock -= d.cartLoad;
             target.inTransit += d.cartLoad;
-            const cart = this.spawnWalker('cart', p.index, q, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad, good: d.makes });
+            const cart = this.spawnWalker('cart', p.index, q, best.sx, best.sy, { path: best.path.slice(), target: target.id, load: d.cartLoad, good: d.makes, fast: q.aura });
             if (best.path.length === 0) this.arrive(cart, q);
           }
         }
@@ -839,7 +948,8 @@
         p.taxIncome = 0;
         for (const b of houses) {
           if (!b.road || b.pop === 0) continue;
-          p.taxIncome += b.pop * cfg.houseLevels[b.level].taxPerPerson * (p.tax / cfg.defaultTax);
+          p.taxIncome += b.pop * cfg.houseLevels[b.level].taxPerPerson * (p.tax / cfg.defaultTax) *
+            (b.aura ? 1 + this.def('senate').auraTax : 1);
         }
         p.wages = p.employed * cfg.wagePerWorker;
         p.income = p.taxIncome + p.foodSales + p.trade - p.wages;
@@ -850,7 +960,8 @@
           let target = 0;
           if (b.water) target = 1;
           if (b.water && b.fed) target = 2;
-          if (target > b.level) b.level++;
+          // Inside the Senate's aura a house jumps straight to the level its needs allow.
+          if (target > b.level) b.level = b.aura ? target : b.level + 1;
           else if (target < b.level) b.level--;
           const cap = b.road ? cfg.houseLevels[b.level].capacity : 0;
           if (b.pop > cap) {
@@ -865,7 +976,9 @@
         const jobsScore = m.jobsBonus - (m.jobsBonus + m.unemploymentPenalty) * unemployment;
         const foodScore = m.foodBonus * p.fedShare;
         const taxScore = (cfg.defaultTax - p.tax) * m.taxPerPoint;
-        const target = Math.max(0, Math.min(100, m.base + jobsScore + foodScore + taxScore));
+        const auraPeople = houses.filter(b => b.aura).reduce((s, b) => s + b.pop, 0);
+        const senateScore = pop > 0 ? this.def('senate').auraMood * auraPeople / pop : 0;
+        const target = Math.max(0, Math.min(100, m.base + jobsScore + foodScore + taxScore + senateScore));
         p.mood += (target - p.mood) * m.changeSpeed;
         const worst = [
           [jobsScore - m.jobsBonus, 'needs jobs (farms, markets, prefectures)'],
@@ -944,6 +1057,8 @@
       if (best.path.length === 0) this.arrive(wk, null);
       return true;
     }
+
+    auraBoost(b) { return b.aura ? 1 + this.def('senate').auraOutput : 1; }
 
     // Space left in a warehouse, counting carts already on their way.
     storeRoom(s) {

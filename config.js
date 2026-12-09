@@ -86,6 +86,15 @@ window.CONFIG = {
                   needsOre: true },                 // must stand on rusty iron ore ground
     warehouse:  { name: 'Warehouse',  cost: 40, w: 2, h: 2, workers: 4, fireRate: 2,
                   capacity: 200 },                  // most stone + iron it holds
+
+    // The Senate (one per player) fixes your city centre. Buildings inside its
+    // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
+    senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, workers: 10, fireRate: 1,
+                  auraRadius: 10,
+                  auraMood: 10,       // + mood, scaled by the share of your people living in the aura
+                  auraTax: 0.2,       // houses in the aura pay 20% more tax
+                  auraOutput: 0.5,    // farms, quarries and mines in the aura make 50% more
+                },
   },
 
   // ---------------- WALKERS ----------------
@@ -97,8 +106,10 @@ window.CONFIG = {
 
   // ---------------- FIRE ----------------
   fire: {
-    burnMonths: 2,         // months a fire burns before the building is rubble
+    burnMonths: 3,         // months a fire burns before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
+    crewRange: 40,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
+    crewSpeed: 2,          // road tiles a prefect runs each step when fighting a fire
   },
 
   // ---------------- HOUSES ----------------
