@@ -24,7 +24,17 @@ unzip it, and double-click `index.html`. It opens in your web browser. No instal
 | Draw a line of roads | Hold Space while moving | Hold Enter while moving |
 | Tax down / up | Z / X | [ / ] or Numpad − / + |
 
-Both: **H** help, **P** pause, **F** speed (x1, x2, x4), **C** camera, **R** play again after the game ends.
+Both: **Esc** menu, **H** help, **P** pause, **F** speed (x1, x2, x4), **C** camera, **M** music on/off.
+
+### Menu, music and the end of the game
+
+- **Esc** pauses and opens the menu: Resume, Music on/off, How to play, Restart, Exit to title screen.
+  Move with W/S or the arrow keys and pick with Space or Enter. Restart and Exit ask first.
+- **Music** is original Roman-style background music (lyre, drone, frame drum) that the game makes
+  itself, so there are no music files. It starts when you start a game; **M** switches it on or off
+  and the game remembers your choice. Loudness and tempo are in `config.js` under `music`.
+- **Victory screen**: gold laurels, a fanfare, and a table of each governor's people, homes,
+  money, best mood, food and buildings, with Play again or Exit.
 
 ### View and camera
 
@@ -113,7 +123,8 @@ Each setting has a note explaining it.
 | `index.html` | The page you open to play |
 | `config.js` | All the numbers you can tune |
 | `src/sim.js` | The game rules (people, money, food, mood) |
-| `src/game.js` | Drawing, camera, controls and the info bars |
+| `src/game.js` | Drawing, camera, controls, menus and the info bars |
+| `src/music.js` | The background music and victory fanfare (made by the browser) |
 | `assets/sprites.js` | The pixel art pictures (made by `tools/make_sprites.py`) |
 | `tools/make_sprites.py` | Draws all the pixel art (`python3 tools/make_sprites.py`, needs Pillow) |
 | `lib/phaser.min.js` | [Phaser 3.90](https://phaser.io), the free game library we use (MIT licence) |

@@ -117,6 +117,7 @@
       this.sim = new Sim(CFG);
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
+      this.peakMood = this.sim.players.map(p => p.mood);
       this.reachCache = [null, null];
       this.linkCache = [null, null];
       this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
@@ -144,20 +145,34 @@
       if (e.repeat && this.held.has(code)) return;
       this.held.add(code);
 
+      if (code === 'KeyM') { this.toggleMusic(); return; }
+      const UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], PICK = ['Space', 'Enter', 'NumpadEnter'];
+
       if (this.mode === 'title') {
-        if (['Space', 'Enter', 'NumpadEnter'].includes(code)) this.startPlay();
+        if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); }
         return;
       }
       if (this.mode === 'help') {
-        if (['KeyH', 'Escape', 'Space', 'Enter', 'NumpadEnter'].includes(code)) this.startPlay();
+        if (['KeyH', 'Escape', ...PICK].includes(code)) {
+          if (this.helpFromMenu) this.showOverlay('menu'); else this.startPlay();
+        }
         return;
       }
-      if (this.mode === 'end') {
-        if (code === 'KeyR') { this.newGame(); this.startPlay(); }
+      if (this.mode === 'menu' || this.mode === 'end') {
+        const items = this.menuItems();
+        if (UP.includes(code)) this.menuSel = (this.menuSel + items.length - 1) % items.length;
+        else if (DOWN.includes(code)) this.menuSel = (this.menuSel + 1) % items.length;
+        else if (PICK.includes(code)) { items[this.menuSel].act(); return; }
+        else if (code === 'Escape') {
+          if (this.confirming) { this.confirming = null; this.menuSel = 0; }
+          else if (this.mode === 'menu') { this.startPlay(); return; }
+        } else if (code === 'KeyR' && this.mode === 'end') { this.restart(); return; }
+        this.drawMenu();
         return;
       }
 
-      if (code === 'KeyH') { this.showOverlay('help'); return; }
+      if (code === 'Escape') { this.showOverlay('menu'); return; }
+      if (code === 'KeyH') { this.helpFromMenu = false; this.showOverlay('help'); return; }
       if (code === 'KeyP') { this.paused = !this.paused; return; }
       if (code === 'KeyF') { this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 4 : 1; return; }
       if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
@@ -252,7 +267,11 @@
         const monthEnded = this.sim.advance(dt);
         this.playEvents();
         if (monthEnded || before !== this.sim.buildings.size) this.redrawBuildings();
-        if (this.sim.state !== 'playing') this.showOverlay('end');
+        this.sim.players.forEach((p, i) => { this.peakMood[i] = Math.max(this.peakMood[i], p.mood); });
+        if (this.sim.state !== 'playing') {
+          this.showOverlay('end');
+          if (this.sim.state === 'won' && window.CaesarMusic) CaesarMusic.fanfare();
+        }
       }
       this.drawWalkers();
       this.drawCursors();
@@ -615,7 +634,7 @@
       txt(WIDTH / 2, TOP + VIEW_H + 7,
         'P1: WASD move · Q/E or 1-8 tool · Space build (hold to drag) · Z/X tax     ' +
         'P2: arrows move · ,/. or Num1-8 tool · Enter/Num0 build · [ ] tax     ' +
-        'H help · P pause · F speed · C camera', 12, COLORS.dim, 0.5);
+        'Esc menu · H help · P pause · F speed · C camera · M music', 12, COLORS.dim, 0.5);
     }
 
     updateHud() {
@@ -751,7 +770,18 @@
         fontFamily: FONT, fontSize: '15px', color: COLORS.ink, align: 'left', lineSpacing: 3,
       }).setOrigin(0.5, 0);
       this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 55, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
-      this.overlay.add([shade, this.ovTitle, this.ovSub, this.ovBody, this.ovKey]);
+      this.laurel = this.add.graphics();
+      this.menuTexts = [0, 1, 2, 3, 4, 5].map(() => this.add.text(WIDTH / 2, 0, '', {
+        fontFamily: 'Georgia, serif', fontSize: '30px', color: COLORS.ink,
+      }).setOrigin(0.5, 0));
+      const col = (x, origin, color) => this.add.text(x, 0, '', {
+        fontFamily: FONT, fontSize: '19px', color, align: origin === 1 ? 'right' : 'center', lineSpacing: 10,
+      }).setOrigin(origin, 0);
+      this.statCols = [col(WIDTH / 2 - 60, 1, COLORS.dim), col(WIDTH / 2 + 60, 0.5, PHEX[0]), col(WIDTH / 2 + 250, 0.5, PHEX[1])];
+      this.overlay.add([shade, this.laurel, this.ovTitle, this.ovSub, this.ovBody, this.ovKey, ...this.menuTexts, ...this.statCols]);
+      this.toastText = this.u(this.add.text(WIDTH / 2, TOP + 20, '', {
+        fontFamily: FONT, fontSize: '20px', color: '#fff', backgroundColor: '#000000aa',
+      }).setOrigin(0.5, 0).setPadding(10, 4, 10, 4).setDepth(10).setVisible(false));
       this.tweens.add({ targets: this.ovKey, alpha: 0.35, yoyo: true, repeat: -1, duration: 700 });
     }
 
@@ -776,25 +806,151 @@
         'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
         'PLAYER 1   W A S D move · Q/E or 1-8 pick · Space build · Z/X tax\n' +
         'PLAYER 2   Arrows move the same way · , . or Numpad 1-8 pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
-        'BOTH         Hold build while moving to draw roads · H help · P pause · F speed · C camera follow on/off';
+        'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · C camera · M music on/off';
+      this.laurel.clear();
+      this.statCols.forEach(t => t.setText(''));
+      this.menuTexts.forEach(t => t.setText(''));
+      this.ovBody.setText('');
       if (kind === 'title') {
+        this.ovSub.setY(110);
         this.ovTitle.setText('CAESAR X');
         this.ovSub.setText('Two governors. One map. Build Rome together.');
         this.ovBody.setText(howTo);
-        this.ovKey.setText('Click the game once, then press Space or Enter to start');
+        this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
       } else if (kind === 'help') {
-        this.ovTitle.setText('Paused');
+        this.ovSub.setY(110);
+        this.ovTitle.setText('How to play');
         this.ovSub.setText('');
         this.ovBody.setText(howTo);
-        this.ovKey.setText('Press H to carry on');
+        this.ovKey.setText(this.helpFromMenu ? 'Press H or Esc to go back to the menu' : 'Press H to carry on');
+      } else if (kind === 'menu') {
+        this.ovSub.setY(110);
+        this.ovTitle.setText('Paused');
+        this.ovSub.setText('Month ' + this.sim.month + '  ·  ' + this.sim.totalPop + ' / ' + CFG.winPopulation + ' people');
+        this.ovKey.setText('W/S or ↑/↓ choose  ·  Space or Enter pick  ·  Esc back to the game');
+        this.menuSel = 0; this.confirming = null;
+        this.drawMenu();
       } else {
         const won = this.sim.state === 'won';
         this.ovTitle.setText(won ? 'VICTORY' : 'DEFEAT');
+        if (won) this.drawLaurel();
+        this.ovSub.setY(132);
         this.ovSub.setText(won
-          ? 'Your cities reached ' + this.sim.totalPop + ' people in ' + this.clock(this.playSeconds) + ' (' + this.sim.month + ' months).'
+          ? 'Rome salutes you, governors! Your cities reached ' + this.sim.totalPop + ' people in ' + this.clock(this.playSeconds) + ' (' + this.sim.month + ' months).'
           : 'Both treasuries ran dry. The cities fell into ruin after ' + this.sim.month + ' months.');
-        this.ovBody.setText(this.sim.players.map(p => p.name + ':  ' + p.pop + ' people,  ' + Math.floor(p.money) + ' denarii').join('\n'));
-        this.ovKey.setText('Press R to play again');
+        this.drawStats();
+        this.ovKey.setText('W/S or ↑/↓ choose  ·  Space or Enter pick  ·  R play again');
+        this.menuSel = 0; this.confirming = null;
+        this.drawMenu();
+      }
+    }
+
+    // ------------------------------------------------------------ menus
+    menuItems() {
+      if (this.confirming) return [
+        { label: this.confirming.question, header: true, act: () => {} },
+        { label: 'Yes', act: () => { const f = this.confirming.yes; this.confirming = null; f(); } },
+        { label: 'No', act: () => { this.confirming = null; this.menuSel = 0; this.drawMenu(); } },
+      ].filter(x => !x.header);
+      const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
+      if (this.mode === 'end') return [
+        { label: 'Play again', act: () => this.restart() },
+        { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
+        { label: 'Exit to title screen', act: () => this.exitToTitle() },
+      ];
+      return [
+        { label: 'Resume', act: () => this.startPlay() },
+        { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
+        { label: 'How to play', act: () => { this.helpFromMenu = true; this.showOverlay('help'); } },
+        { label: 'Restart', act: () => this.ask('Start a new game? This city will be lost.', () => this.restart()) },
+        { label: 'Exit to title screen', act: () => this.ask('Leave this game? It will be lost.', () => this.exitToTitle()) },
+      ];
+    }
+
+    ask(question, yes) {
+      this.confirming = { question, yes };
+      this.menuSel = 1;   // 'No' is the safe default
+      this.drawMenu();
+    }
+
+    drawMenu() {
+      const items = this.menuItems();
+      const y0 = this.mode === 'end' ? 560 : 250;
+      this.menuTexts.forEach(t => t.setText(''));
+      let row = 0;
+      if (this.confirming) {
+        this.menuTexts[0].setText(this.confirming.question).setY(y0).setColor(COLORS.gold).setFontSize(26);
+        row = 1;
+      }
+      items.forEach((it, k) => {
+        const sel = k === this.menuSel;
+        this.menuTexts[row + k].setText(sel ? '▶  ' + it.label + '  ◀' : it.label)
+          .setY(y0 + (row + k) * 56).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
+      });
+    }
+
+    toggleMusic() {
+      if (!window.CaesarMusic) return;
+      CaesarMusic.start();
+      const on = CaesarMusic.toggle();
+      this.toast('Music ' + (on ? 'on' : 'off') + '  (M)');
+    }
+
+    toast(msg) {
+      this.toastText.setText(msg).setVisible(true).setAlpha(1);
+      this.tweens.killTweensOf(this.toastText);
+      this.tweens.add({ targets: this.toastText, alpha: 0, delay: 1200, duration: 500, onComplete: () => this.toastText.setVisible(false) });
+    }
+
+    restart() { this.newGame(); this.startPlay(); }
+
+    exitToTitle() {
+      this.newGame();
+      this.showOverlay('title');
+    }
+
+    // The end-of-game table: one column per governor.
+    drawStats() {
+      const rows = ['', 'People', 'Tents / hovels / houses', 'Denarii', 'Best mood', 'Food in markets', 'Buildings'];
+      const cols = this.sim.players.map((p, i) => {
+        const mine = [...this.sim.buildings.values()].filter(b => b.owner === i);
+        const homes = [0, 1, 2].map(l => mine.filter(b => b.type === 'house' && b.level === l && b.pop > 0).length);
+        return [p.name, p.pop, homes.join(' / '), Math.floor(p.money), Math.round(this.peakMood[i]), Math.floor(p.food),
+          mine.filter(b => b.type !== 'road' && b.type !== 'rubble').length];
+      });
+      const y = 190;
+      this.statCols[0].setY(y).setText(rows.join('\n'));
+      this.statCols[1].setY(y).setText(cols[0].join('\n'));
+      this.statCols[2].setY(y).setText(cols[1].join('\n'));
+    }
+
+    // Two gold laurel branches around the title.
+    drawLaurel() {
+      const g = this.laurel;
+      const cx = WIDTH / 2, cy = 70;
+      for (const side of [-1, 1]) {
+        g.lineStyle(3, 0x9c7a2a, 1);
+        // The branch curves from below the title, out and up beside it.
+        const pts = [];
+        for (let k = 0; k <= 10; k++) {
+          const t = k / 10;
+          pts.push({ x: cx + side * (60 + 190 * t), y: cy + 40 - 75 * t * t });
+        }
+        g.strokePoints(pts);
+        pts.forEach((p, k) => {
+          if (k === 0) return;
+          const q = pts[k - 1];
+          const ang = Math.atan2(p.y - q.y, p.x - q.x);
+          for (const flip of [-1, 1]) {
+            const la = ang + flip * 0.9;
+            const L = 20 - k * 0.6, W = 6;
+            const tip = { x: p.x + Math.cos(la) * L, y: p.y + Math.sin(la) * L };
+            const mid = { x: p.x + Math.cos(la) * L / 2, y: p.y + Math.sin(la) * L / 2 };
+            const nx = -Math.sin(la) * W / 2, ny = Math.cos(la) * W / 2;
+            g.fillStyle(flip > 0 ? 0xf2c14e : 0xd9a63a, 1);
+            g.fillPoints([p, { x: mid.x + nx, y: mid.y + ny }, tip, { x: mid.x - nx, y: mid.y - ny }], true);
+          }
+        });
       }
     }
 
