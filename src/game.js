@@ -38,7 +38,7 @@
   const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
-  const TOOLS = ['house', 'road', 'farm', 'market', 'prefecture', 'well', 'clear', 'tradepost', 'quarry', 'mine', 'warehouse'];
+  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
     quarry: 'Quarry', mine: 'Mine', warehouse: 'Store' };
   // Key 9 steps through this group (number keys 1-8 are full).
@@ -97,8 +97,13 @@
       this.world = this.add.layer();
       this.ui = this.add.layer();
       this.cameras.main.setViewport(0, TOP, WIDTH, VIEW_H).setBackgroundColor('#20262a');
+      // Player 2's half of the split screen (added before the info-bar camera so it draws underneath).
+      this.camB = this.cameras.add(0, TOP, WIDTH, VIEW_H).setBackgroundColor('#20262a').setVisible(false);
+      this.maskG = this.make.graphics({}, false);
+      this.camB.setMask(this.maskG.createGeometryMask());
       this.uiCam = this.cameras.add(0, 0, WIDTH, HEIGHT);
       this.cameras.main.ignore(this.ui);
+      this.camB.ignore(this.ui);
       this.uiCam.ignore(this.world);
       this.fitZoom = Math.min(WIDTH / WORLD_W, VIEW_H / WORLD_H);
 
@@ -127,7 +132,7 @@
       this.peakMood = this.sim.players.map(p => p.mood);
       this.reachCache = [null, null];
       this.linkCache = [null, null];
-      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 0, nextMove: 0, lastBuilt: null }));
+      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 1, nextMove: 0, lastBuilt: null }));
       this.sprites = new Map();     // building id -> image
       this.walkerSprites = new Map(); // walker id -> image
       this.roadImages = [];
@@ -144,6 +149,8 @@
         fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: PHEX[i],
       }).setOrigin(0.5, 1).setPadding(5, 2, 5, 2).setDepth(900002)));
       this.redrawBuildings();
+      this.camPts = null;
+      this.drawMinimapTerrain();
     }
 
     // ------------------------------------------------------------ input
@@ -251,6 +258,7 @@
         if (r.ok && r.tree) {
           const k = this.sim.idx(r.x, r.y);
           if (this.trees.has(k)) { this.trees.get(k).destroy(); this.trees.delete(k); }
+          this.drawMinimapTerrain();
           this.float(i, '-' + CFG.treeClearCost, COLORS.gold);
         } else if (r.ok) this.float(i, 'Cleared', '#ddd');
       } else {
@@ -287,57 +295,59 @@
       this.drawWalkers();
       this.drawCursors();
       this.updateHud();
+      this.drawMinimapTop();
     }
 
-    // One shared camera (C switches it off to show the whole map).
-    // Calm follow: the zoom stays on one of a few set levels, and the view only
-    // pans when a cursor gets close to the edge of the screen. It zooms out a step
-    // when the two cursors can't both fit, and back in once they have been close
-    // together for a while.
+    // Lego-style split screen. Each player has a camera at one fixed zoom.
+    // When the two cursors are close, both cameras show the same view (it looks
+    // like one screen). When they move apart, the screen splits along a line
+    // at right angles to the line between the players, so each player's half
+    // faces the other player. C switches to the whole map.
     updateCamera(delta) {
-      const cam = this.cameras.main, C = CFG.camera;
-      if (!this.camLevels) {
-        this.camLevels = C.zoomLevels.map(z => Math.max(z, this.fitZoom));
-        this.camLevel = 0; this.camCloseFor = 0;
-        this.camTarget = null;
-      }
-      let zoom = this.fitZoom, cx = WORLD_W / 2, cy = WORLD_H / 2;
-      if (this.autoCam && this.mode === 'play') {
-        const pts = this.cursors.map(c => { const p = isoC(c.x, c.y); return { x: p.x, y: p.y - 20 }; });
-        const minX = Math.min(...pts.map(p => p.x)), maxX = Math.max(...pts.map(p => p.x));
-        const minY = Math.min(...pts.map(p => p.y)), maxY = Math.max(...pts.map(p => p.y));
-        const inner = z => ({ hw: (WIDTH / 2 - C.edgeMargin) / z, hh: (VIEW_H / 2 - C.edgeMargin) / z });
-        const fits = (z, slack) => { const r = inner(z); return maxX - minX <= 2 * r.hw * slack && maxY - minY <= 2 * r.hh * slack; };
-        // Zoom out a step at once when needed; zoom in a step only after a calm spell.
-        while (this.camLevel < this.camLevels.length - 1 && !fits(this.camLevels[this.camLevel], 1)) {
-          this.camLevel++; this.camCloseFor = 0;
-        }
-        if (this.camLevel > 0 && fits(this.camLevels[this.camLevel - 1], 0.6)) {
-          this.camCloseFor += delta / 1000;
-          if (this.camCloseFor >= C.zoomInDelay) { this.camLevel--; this.camCloseFor = 0; }
-        } else this.camCloseFor = 0;
-        zoom = this.camLevels[this.camLevel];
-        // Pan only as far as needed to keep both cursors away from the edges.
-        const r = inner(zoom);
-        if (!this.camTarget) this.camTarget = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-        const tx = this.camTarget;
-        tx.x = Phaser.Math.Clamp(tx.x, maxX - r.hw, minX + r.hw);
-        tx.y = Phaser.Math.Clamp(tx.y, maxY - r.hh, minY + r.hh);
-        if (maxX - minX > 2 * r.hw) tx.x = (minX + maxX) / 2;   // only when zoomed all the way out
-        if (maxY - minY > 2 * r.hh) tx.y = (minY + maxY) / 2;
-        // Don't wander off the edge of the world.
-        const hw = WIDTH / zoom / 2, hh = VIEW_H / zoom / 2;
-        tx.x = hw * 2 >= WORLD_W ? WORLD_W / 2 : Phaser.Math.Clamp(tx.x, hw, WORLD_W - hw);
-        tx.y = hh * 2 >= WORLD_H ? WORLD_H / 2 : Phaser.Math.Clamp(tx.y, hh, WORLD_H - hh);
-        cx = tx.x; cy = tx.y;
-      } else this.camTarget = null;
+      const C = CFG.camera, camA = this.cameras.main, camB = this.camB;
       const k = 1 - Math.pow(1 - C.smoothing, delta / 16.7);
-      const z = Math.abs(zoom - cam.zoom) < 0.001 ? zoom : cam.zoom + (zoom - cam.zoom) * k;
-      const mid = cam.midPoint;
-      cam.setZoom(z);
-      const nx = Math.abs(cx - mid.x) < 0.5 ? cx : mid.x + (cx - mid.x) * k;
-      const ny = Math.abs(cy - mid.y) < 0.5 ? cy : mid.y + (cy - mid.y) * k;
-      cam.centerOn(nx, ny);
+      const whole = !this.autoCam || this.mode !== 'play';
+      const zoomTo = whole ? this.fitZoom : C.zoom;
+      const z = Math.abs(zoomTo - camA.zoom) < 0.001 ? zoomTo : camA.zoom + (zoomTo - camA.zoom) * k;
+      camA.setZoom(z); camB.setZoom(z);
+      if (whole) {
+        this.camPts = null;
+        camA.centerOn(WORLD_W / 2, WORLD_H / 2);
+        camB.setVisible(false);
+        this.split = false;
+        this.dividerG.clear();
+        return;
+      }
+      // Smoothed screen spots of the two cursors (world pixels).
+      const target = this.cursors.map(c => { const p = isoC(c.x, c.y); return { x: p.x, y: p.y - 20 }; });
+      if (!this.camPts) this.camPts = target.map(p => ({ x: p.x, y: p.y }));
+      this.camPts.forEach((p, i) => { p.x += (target[i].x - p.x) * k; p.y += (target[i].y - p.y) * k; });
+      const [a, b] = this.camPts;
+      const dx = (b.x - a.x) * z, dy = (b.y - a.y) * z;   // on-screen gap between the players
+      const len = Math.hypot(dx, dy) || 1, nx = dx / len, ny = dy / len;
+      // How far from the middle a player sits once split: the middle of their half.
+      const R = 1 / Math.hypot(nx / (WIDTH / 4), ny / (VIEW_H / 4));
+      this.split = len / 2 > R;
+      if (!this.split) {
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        camA.centerOn(mx, my); camB.setVisible(false);
+        this.dividerG.clear();
+        return;
+      }
+      camA.centerOn(a.x + nx * R / z, a.y + ny * R / z);
+      camB.centerOn(b.x - nx * R / z, b.y - ny * R / z).setVisible(true);
+      // Player 2's camera only shows on their side of the line.
+      const cx = WIDTH / 2, cy = TOP + VIEW_H / 2, L = 3000, tx = -ny, ty = nx;
+      const m = this.maskG;
+      m.clear(); m.fillStyle(0xffffff);
+      m.fillPoints([
+        { x: cx + tx * L, y: cy + ty * L }, { x: cx + tx * L + nx * L, y: cy + ty * L + ny * L },
+        { x: cx - tx * L + nx * L, y: cy - ty * L + ny * L }, { x: cx - tx * L, y: cy - ty * L },
+      ], true);
+      const g = this.dividerG;
+      g.clear();
+      g.lineStyle(6, 0x1d1a17, 1); g.lineBetween(cx - tx * L, cy - ty * L, cx + tx * L, cy + ty * L);
+      g.lineStyle(2, 0xf2c14e, 1); g.lineBetween(cx - tx * L, cy - ty * L, cx + tx * L, cy + ty * L);
     }
 
     // People leaving (grey dots) and fire alerts.
@@ -454,6 +464,7 @@
       }
       for (const [id, img] of this.sprites) if (!seen.has(id)) { img.destroy(); this.sprites.delete(id); }
       this.drawMarks();
+      this.drawMinimapMarks();
     }
 
     refreshFireFrames() {
@@ -566,7 +577,7 @@
           rg.fillStyle(0xffffff, 0.18);
           for (const idx of reach.linkRoads.keys()) this.fillTile(rg, idx);
         }
-        if (['farm', 'market', 'tradepost'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, f.type !== 'tradepost');
+        if (['farm', 'market'].includes(f.type)) this.drawSupplyNetwork(rg, g, i, true);
         if (INDUSTRY.includes(f.type)) this.drawGoodsNetwork(g, i);
         if (reach) {
           rg.fillStyle(col, 0.4);
@@ -654,6 +665,79 @@
       }
     }
 
+    // ------------------------------------------------------------ minimap (shared, bottom right corner)
+    // In the corner rather than the middle, so it never covers a player in a top/bottom split.
+    makeMinimap() {
+      const MS = 270 / WORLD_W;
+      const mw = Math.round(WORLD_W * MS), mh = Math.round(WORLD_H * MS);
+      const x0 = WIDTH - mw - 10, y0 = TOP + VIEW_H - mh - 10;
+      this.mini = { MS, mw, mh, x0, y0 };
+      const bg = this.u(this.add.graphics());
+      bg.fillStyle(0x1d1a17, 0.85); bg.fillRoundedRect(x0 - 5, y0 - 5, mw + 10, mh + 10, 6);
+      bg.lineStyle(2, 0x3a332b); bg.strokeRoundedRect(x0 - 5, y0 - 5, mw + 10, mh + 10, 6);
+      if (!this.textures.exists('minimap')) this.textures.createCanvas('minimap', mw, mh);
+      this.miniImg = this.u(this.add.image(x0, y0, 'minimap').setOrigin(0));
+      this.miniG = this.u(this.add.graphics());      // buildings (redrawn when they change)
+      this.miniTopG = this.u(this.add.graphics());   // cursors and view boxes (every frame)
+      this.drawMinimapTerrain();
+      this.drawMinimapMarks();
+    }
+
+    miniPt(x, y) { const p = iso(x, y), M = this.mini; return { x: M.x0 + p.x * M.MS, y: M.y0 + p.y * M.MS }; }
+
+    drawMinimapTerrain() {
+      if (!this.mini) return;
+      const { WATER, TREE, FERTILE, ROCK, ORE } = Sim.TERRAIN;
+      const COL = { [WATER]: '#4a8fc4', [TREE]: '#3f7d4a', [FERTILE]: '#6f7a3a', [ROCK]: '#b9b3a8', [ORE]: '#9c5a3a' };
+      const tex = this.textures.get('minimap'), ctx = tex.getContext(), M = this.mini;
+      ctx.clearRect(0, 0, M.mw, M.mh);
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const b = this.sim.buildingAt(x, y);
+        ctx.fillStyle = b && b.main ? '#d8d0bc' : COL[this.sim.terrainAt(x, y)] || '#93a65a';
+        const q = [iso(x, y), iso(x + 1, y), iso(x + 1, y + 1), iso(x, y + 1)];
+        ctx.beginPath();
+        q.forEach((p, k) => { const px = p.x * M.MS, py = p.y * M.MS; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.6; ctx.stroke();   // no hairline gaps
+      }
+      tex.refresh();
+    }
+
+    drawMinimapMarks() {
+      if (!this.mini) return;
+      const g = this.miniG;
+      g.clear();
+      for (const b of this.sim.buildings.values()) {
+        if (b.main) continue;
+        const col = b.type === 'road' ? 0xe0c890 : b.owner >= 0 ? PCOL[b.owner] : 0xffffff;
+        g.fillStyle(col, 1); g.lineStyle(1.2, col, 1);
+        const pts = [this.miniPt(b.x, b.y), this.miniPt(b.x + b.w, b.y), this.miniPt(b.x + b.w, b.y + b.h), this.miniPt(b.x, b.y + b.h)];
+        g.strokePoints(pts, true);   // a thin edge so even one house shows up
+        g.fillPoints(pts, true);
+      }
+    }
+
+    drawMinimapTop() {
+      if (!this.mini) return;
+      const g = this.miniTopG, M = this.mini;
+      g.clear();
+      const box = (cam, col) => {
+        const v = cam.worldView;
+        const x1 = Math.max(M.x0, M.x0 + v.x * M.MS), y1 = Math.max(M.y0, M.y0 + v.y * M.MS);
+        const x2 = Math.min(M.x0 + M.mw, M.x0 + (v.x + v.width) * M.MS), y2 = Math.min(M.y0 + M.mh, M.y0 + (v.y + v.height) * M.MS);
+        if (x2 > x1 && y2 > y1) { g.lineStyle(2, col, 1); g.strokeRect(x1, y1, x2 - x1, y2 - y1); }
+      };
+      if (this.mode === 'play' && this.autoCam) {
+        if (this.split) { box(this.cameras.main, PCOL[0]); box(this.camB, PCOL[1]); }
+        else box(this.cameras.main, 0xffffff);
+      }
+      this.cursors.forEach((c, i) => {
+        const p = this.miniPt(c.x + 0.5, c.y + 0.5);
+        g.fillStyle(0x000000); g.fillCircle(p.x, p.y, 4.5);
+        g.fillStyle(PCOL[i]); g.fillCircle(p.x, p.y, 3.2);
+      });
+    }
+
     // ------------------------------------------------------------ HUD (fixed on screen)
     u(obj) { this.ui.add(obj); return obj; }
 
@@ -687,6 +771,12 @@
         status: txt(640, 92, '', 12, COLORS.dim, 0.5),
       };
       this.progressG = this.u(this.add.graphics());
+      // The gold line between the two halves of a split screen (clipped to the map view).
+      this.dividerG = this.u(this.add.graphics());
+      const clip = this.make.graphics({}, false);
+      clip.fillStyle(0xffffff); clip.fillRect(0, TOP, WIDTH, VIEW_H);
+      this.dividerG.setMask(clip.createGeometryMask());
+      this.makeMinimap();
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
         'P1: WASD move · Q/E or 1-9 tool · Space build (hold to drag) · Z/X tax     ' +
@@ -751,7 +841,7 @@
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
         if (t === Sim.TERRAIN.WATER) return 'Water - cannot build here';
-        if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (7) to chop them down for ' + CFG.treeClearCost;
+        if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (1) to chop them down for ' + CFG.treeClearCost;
         if (t === Sim.TERRAIN.ROCK) return 'Rocks - cannot be built on. Build a quarry (9) touching them';
         const soil = t === Sim.TERRAIN.FERTILE ? 'Fertile soil.  ' : t === Sim.TERRAIN.ORE ? 'Iron ore.  ' : '';
         const hints = {
@@ -762,7 +852,7 @@
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: gives water to houses in the square. No road needed',
           clear: 'Clear: remove one of your own buildings, rubble, or trees (' + CFG.treeClearCost + ' each)',
-          tradepost: 'Trading post: build right next to your market. Earns money once both cities have one',
+          tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
           quarry: 'Quarry: must touch grey rocks. Carts take stone to your nearest warehouse',
           mine: 'Iron mine: must stand on rusty ore. Carts take iron to your nearest warehouse',
           warehouse: 'Warehouse: stores stone and iron. White lines = quarries and mines that can reach it',
@@ -795,7 +885,7 @@
         Math.max(0, Math.floor(this.sim.storeRoom(b))) + ' free';
       if (b.type === 'tradepost') {
         const pl = this.sim.players[b.owner];
-        extra = !this.sim.nextToMarket(b) ? '  ·  NOT NEXT TO A MARKET'
+        extra = !this.sim.nearWarehouse(b) ? '  ·  NO WAREHOUSE IN REACH'
           : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
           : '  ·  waiting for the other city\'s trading post';
       }
@@ -871,7 +961,7 @@
         '               reset the risk and put out fires. Burnt buildings leave rubble: Clear it.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
         '               so a chain of markets carries food far from the farms (green lines).\n\n' +
-        'TRADE     A trading post next to your market earns money once both cities have one.\n\n' +
+        'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n\n' +
         'STONE     Quarries (touching grey rocks) and iron mines (on rusty ore) send carts to your\n' +
         '  & IRON   nearest warehouse by road. Key 9 picks quarry, mine or warehouse (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 1-9 pick · Space build · Z/X tax\n' +

@@ -71,7 +71,7 @@ window.CONFIG = {
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
-                  needsMarket: true },              // must be built right next to one of your markets
+                  warehouseRange: 20 },             // must be within this many road tiles of one of your warehouses
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
     well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2 },
@@ -108,12 +108,10 @@ window.CONFIG = {
 
   treeClearCost: 3,        // denarii to chop down the trees on one tile with Clear
 
-  // Follow camera (key C switches it off to show the whole map).
+  // Split-screen camera (key C switches to the whole map).
   camera: {
-    zoomLevels: [1.0, 0.7, 0.45],  // the only zoom levels it uses, closest first
-    edgeMargin: 150,               // pixels: the view pans when a cursor gets this close to the edge
-    zoomInDelay: 2,                // seconds the cursors must stay close before it zooms back in
-    smoothing: 0.08,               // how gently it glides (smaller = slower)
+    zoom: 0.8,          // how close each view is (1 = closest, smaller = see more)
+    smoothing: 0.12,    // how gently the views glide (smaller = slower)
   },
 
   houseLevels: [
