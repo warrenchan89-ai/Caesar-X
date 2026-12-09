@@ -413,61 +413,47 @@
       return img;
     }
 
-    // Grass, soil, water and the main road never change, so they are drawn once.
+    // Grass, soil, water, rock and the main road never change, so they are drawn once.
     drawTerrain() {
-      // Drawn into several smaller pictures, because some graphics cards
-      // can't hold one picture as big as the whole map.
-      const CH = 2048;
-      const rts = [];
-      for (let cy = 0; cy < WORLD_H; cy += CH) for (let cx = 0; cx < WORLD_W; cx += CH) {
-        // +4 px overlap so no thin seams show between the pictures.
-        const rt = this.w(this.add.renderTexture(cx, cy, Math.min(CH + 4, WORLD_W - cx), Math.min(CH + 4, WORLD_H - cy)).setOrigin(0).setDepth(0));
-        rts.push({ rt, cx, cy });
-      }
-      const { WATER, TREE, FERTILE, ROCK, ORE } = Sim.TERRAIN;
       const sim = this.sim;
-      // Work out every ground tile once (back to front), then paint each picture in turn.
-      const tiles = [], bridges = [];
-      for (let s = 0; s < MW + MH; s++) {
-        for (let x = 0; x < MW; x++) {
-          const y = s - x;
-          if (y < 0 || y >= MH) continue;
-          const t = sim.terrainAt(x, y), i = sim.idx(x, y);
-          let key;
-          const b = sim.buildingAt(x, y);
-          if (b && b.main && sim.bridge[i]) {
-            // Stone ship bridge: ramps at both ends, high arches in between.
-            // Drawn after all the ground so its raised deck isn't covered.
-            const l = x > 0 && sim.bridge[i - 1], r = x < MW - 1 && sim.bridge[i + 1];
-            const bk = !l ? 'bridge_up' : !r ? 'bridge_dn' : 'bridge_mid';
-            const p = iso(x, y), sb = SPR[bk];
-            bridges.push({ key: bk, px: p.x - sb.ax, py: p.y - sb.ay });
-            key = 'water0';
-          }
-          else if (b && b.main) key = 'pave' + this.roadMask(x, y, n => n && n.main);
-          else if (t === WATER) key = 'water' + vary(x, y, 2);
-          else if (t === FERTILE) key = 'fertile' + vary(x, y, 2);
-          else if (t === ORE) key = 'ore' + vary(x, y, 2);
-          else key = 'grass' + vary(x, y, 3);
-          const p = iso(x, y), sp = SPR[key];
-          tiles.push({ key, px: p.x - sp.ax, py: p.y - sp.ay });
+      // 1) The ground is painted pixel by pixel (src/terrain.js) at half size and shown
+      //    at 2x, in several smaller pictures because some graphics cards can't hold
+      //    one picture as big as the whole map.
+      const g = TerrainPainter.paint(sim, { T, CA, SA, SQ, OX, OY, width: WORLD_W, height: WORLD_H });
+      const CH = 1024;
+      this.groundKeys = this.groundKeys || [];
+      for (const k of this.groundKeys) if (this.textures.exists(k)) this.textures.remove(k);
+      this.groundKeys = [];
+      for (let cy = 0; cy < g.h; cy += CH) for (let cx = 0; cx < g.w; cx += CH) {
+        const w = Math.min(CH + 2, g.w - cx), h = Math.min(CH + 2, g.h - cy);   // +2 px overlap: no seams
+        const key = 'ground_' + cx + '_' + cy;
+        const tex = this.textures.createCanvas(key, w, h);
+        const img = tex.context.createImageData(w, h);
+        for (let y = 0; y < h; y++) {
+          const from = ((cy + y) * g.w + cx) * 4;
+          img.data.set(g.data.subarray(from, from + w * 4), y * w * 4);
+        }
+        tex.context.putImageData(img, 0, 0);
+        tex.refresh();
+        tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+        this.groundKeys.push(key);
+        this.w(this.add.image(cx * 2, cy * 2, key).setOrigin(0).setScale(2).setDepth(0));
+      }
+      // 2) The main road's paving and the stone bridge sit on top of the ground.
+      const bridges = [];
+      for (let x = 0; x < MW; x++) {
+        const y = sim.mainRoadY, i = sim.idx(x, y);
+        if (sim.bridge[i]) {
+          // Stone ship bridge: ramps at both ends, high arches in between.
+          const l = x > 0 && sim.bridge[i - 1], r = x < MW - 1 && sim.bridge[i + 1];
+          bridges.push([x, !l ? 'bridge_up' : !r ? 'bridge_dn' : 'bridge_mid']);
+        } else {
+          this.place(this.w(this.add.image(0, 0, 'pave0')), 'pave' + this.roadMask(x, y, n => n && n.main), x, y).setDepth(1);
         }
       }
-      tiles.push(...bridges.sort((a, b) => a.px - b.px));
-      for (const r of rts) {
-        r.rt.beginDraw();
-        for (const t of tiles) {
-          if (t.px > r.cx + CH + 4 || t.py > r.cy + CH + 4 || t.px + 200 < r.cx || t.py + 200 < r.cy) continue;
-          r.rt.batchDraw(t.key, t.px - r.cx, t.py - r.cy);
-        }
-        r.rt.endDraw();
-      }
-      // Rocks stand up like trees, but can never be cleared.
-      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-        if (sim.terrainAt(x, y) !== ROCK) continue;
-        this.place(this.w(this.add.image(0, 0, 'rock0')), 'rock' + vary(x, y, 3), x, y).setDepth(depthAt(x, y) + 4);
-      }
+      for (const [x, key] of bridges) this.place(this.w(this.add.image(0, 0, key)), key, x, sim.mainRoadY).setDepth(1.5);
       // Trees stand up, so they are sorted with the buildings.
+      const { TREE } = Sim.TERRAIN;
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         if (sim.terrainAt(x, y) !== TREE) continue;
         const img = this.w(this.add.image(0, 0, 'tree0'));
