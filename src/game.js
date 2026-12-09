@@ -129,7 +129,9 @@
 
     newGame() {
       if (this.world) this.world.removeAll(true);
-      this.sim = new Sim(CFG);
+      // Secret test mode (type CAESAR on the title screen) uses the old, easy fires.
+      const cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
+      this.sim = new Sim(cfg);
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
       this.peakMood = this.sim.players.map(p => p.mood);
@@ -168,7 +170,28 @@
       const UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], PICK = ['Space', 'Enter', 'NumpadEnter'];
 
       if (this.mode === 'title') {
-        if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); }
+        if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
+        // Typing CAESAR turns the secret test mode (easy fires) on or off.
+        if (/^Key[A-Z]$/.test(code)) {
+          this.typed = ((this.typed || '') + code[3]).slice(-6);
+          if (this.typed === 'CAESAR') {
+            this.typed = '';
+            this.testMode = !this.testMode;
+            this.newGame();
+            this.showOverlay('title');
+            this.toast(this.testMode ? 'Secret test mode ON: easy fires' : 'Test mode off');
+          }
+        }
+        return;
+      }
+      if (this.mode === 'inspect') {
+        // Looking round the finished map: move the cursors and the camera, nothing else.
+        if (code === 'Escape' || code === 'KeyV') { this.showOverlay('end'); return; }
+        if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
+        CONTROLS.forEach((c, i) => {
+          const dir = this.dirOf(c, code);
+          if (dir) { this.moveCursor(i, dir[0], dir[1]); this.cursors[i].nextMove = this.time.now + 200; }
+        });
         return;
       }
       if (this.mode === 'help') {
@@ -244,7 +267,7 @@
       cur.x = Phaser.Math.Clamp(cur.x + dx, 0, MW - 1);
       cur.y = Phaser.Math.Clamp(cur.y + dy, 0, MH - 1);
       // Holding the build key while moving builds a line (great for roads).
-      if (this.isHeld(CONTROLS[i].build)) this.useTool(i, false);
+      if (this.mode === 'play' && this.isHeld(CONTROLS[i].build)) this.useTool(i, false);
     }
 
     footprint(i) {
@@ -284,6 +307,11 @@
     // ------------------------------------------------------------ loop
     update(time, delta) {
       this.updateCamera(delta);
+      if (this.mode === 'inspect') {
+        this.handleHeldKeys(time);
+        this.drawWalkers(); this.drawBoats(); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
+        return;
+      }
       if (this.mode !== 'play') { this.drawWalkers(); return; }
       this.handleHeldKeys(time);
       if (!this.paused) {
@@ -314,7 +342,7 @@
     updateCamera(delta) {
       const C = CFG.camera, camA = this.cameras.main, camB = this.camB;
       const k = 1 - Math.pow(1 - C.smoothing, delta / 16.7);
-      const whole = !this.autoCam || this.mode !== 'play';
+      const whole = !this.autoCam || (this.mode !== 'play' && this.mode !== 'inspect');
       const zoomTo = whole ? this.fitZoom : C.zoom;
       const z = Math.abs(zoomTo - camA.zoom) < 0.001 ? zoomTo : camA.zoom + (zoomTo - camA.zoom) * k;
       camA.setZoom(z); camB.setZoom(z);
@@ -763,15 +791,15 @@
     // ------------------------------------------------------------ minimap (shared, bottom right corner)
     // In the corner rather than the middle, so it never covers a player in a top/bottom split.
     makeMinimap() {
-      const MS = 270 / WORLD_W;
+      const MS = 240 / WORLD_W;
       const mw = Math.round(WORLD_W * MS), mh = Math.round(WORLD_H * MS);
-      const x0 = WIDTH - mw - 10, y0 = TOP + VIEW_H - mh - 10;
+      const x0 = Math.round((WIDTH - mw) / 2), y0 = TOP + VIEW_H - mh - 8;   // bottom middle
       this.mini = { MS, mw, mh, x0, y0 };
       const bg = this.u(this.add.graphics());
-      bg.fillStyle(0x1d1a17, 0.85); bg.fillRoundedRect(x0 - 5, y0 - 5, mw + 10, mh + 10, 6);
+      bg.fillStyle(0x1d1a17, 0.6); bg.fillRoundedRect(x0 - 5, y0 - 5, mw + 10, mh + 10, 6);
       bg.lineStyle(2, 0x3a332b); bg.strokeRoundedRect(x0 - 5, y0 - 5, mw + 10, mh + 10, 6);
       if (!this.textures.exists('minimap')) this.textures.createCanvas('minimap', mw, mh);
-      this.miniImg = this.u(this.add.image(x0, y0, 'minimap').setOrigin(0));
+      this.miniImg = this.u(this.add.image(x0, y0, 'minimap').setOrigin(0).setAlpha(0.85));
       this.miniG = this.u(this.add.graphics());      // buildings (redrawn when they change)
       this.miniTopG = this.u(this.add.graphics());   // cursors and view boxes (every frame)
       this.drawMinimapTerrain();
@@ -823,7 +851,7 @@
         const x2 = Math.min(M.x0 + M.mw, M.x0 + (v.x + v.width) * M.MS), y2 = Math.min(M.y0 + M.mh, M.y0 + (v.y + v.height) * M.MS);
         if (x2 > x1 && y2 > y1) { g.lineStyle(2, col, 1); g.strokeRect(x1, y1, x2 - x1, y2 - y1); }
       };
-      if (this.mode === 'play' && this.autoCam) {
+      if ((this.mode === 'play' || this.mode === 'inspect') && this.autoCam) {
         if (this.split) { box(this.cameras.main, PCOL[0]); box(this.camB, PCOL[1]); }
         else box(this.cameras.main, 0xffffff);
       }
@@ -928,6 +956,8 @@
       const fires = [...sim.buildings.values()].filter(b => b.burning).length;
       if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
+      if (this.testMode) status.push('Test mode');
+      if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
       this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
       this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : COLORS.dim);
     }
@@ -1077,9 +1107,9 @@
         '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Farms, markets, prefectures and trading posts give jobs. No jobs = unhappy people.\n\n' +
-        'FIRE        Buildings slowly heat up (orange flame sign) and catch fire. Prefects walking past reset\n' +
-        '               the risk. When a fire starts, a prefect runs to the nearest well, fills a bucket and puts\n' +
-        '               it out. No well or prefecture nearby = it burns to rubble: Clear it.\n\n' +
+        'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk.\n' +
+        '               A building that catches fire is lost. A prefect who brings water from a well ends the\n' +
+        '               fire at once, before it spreads to the neighbours. Clear the rubble and rebuild.\n\n' +
         'SENATE    Key 0. One each, costs money + stone, and fixes your city centre. Inside its gold circle:\n' +
         '               more tax and mood, houses level up at once, farms/quarries/mines make 50% more.\n\n' +
         'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
@@ -1098,7 +1128,7 @@
       if (kind === 'title') {
         this.ovSub.setY(110);
         this.ovTitle.setText('CAESAR X');
-        this.ovSub.setText('Two governors. One map. Build Rome together.');
+        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : ''));
         this.ovBody.setText(howTo);
         this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
       } else if (kind === 'help') {
@@ -1138,6 +1168,7 @@
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'end') return [
+        { label: 'Inspect the map', act: () => this.inspect() },
         { label: 'Play again', act: () => this.restart() },
         { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
         { label: 'Exit to title screen', act: () => this.exitToTitle() },
@@ -1187,6 +1218,15 @@
     }
 
     restart() { this.newGame(); this.startPlay(); }
+
+    // After the game ends: hide the end screen and let both players look round the city.
+    inspect() {
+      this.mode = 'inspect';
+      this.overlay.setVisible(false);
+      this.held.clear();
+      this.cursors.forEach(c => { c.tool = 0; });
+      this.toast('Inspecting the map  ·  move with WASD / arrows  ·  C whole map  ·  Esc back');
+    }
 
     exitToTitle() {
       this.newGame();

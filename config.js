@@ -115,12 +115,19 @@ window.CONFIG = {
   houseRoadReach: 2,       // a house counts as on a road if a road is within this many tiles
 
   // ---------------- FIRE ----------------
+  //  A building that catches fire is always lost (it ends as rubble). A prefect who
+  //  brings water from a well ends the fire at once, so it stops spreading.
   fire: {
-    burnMonths: 3,         // months a fire burns before the building is rubble
+    burnMonths: 2,         // months a fire burns (spreading) before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
-    crewRange: 40,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
+    riskFactor: 2,         // every building's fireRate is multiplied by this
+    prefectCut: 0.5,       // a prefect walking past keeps this share of the risk (0.5 = halves it, 0 = resets it)
+    crewRange: 20,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
     crewSpeed: 2,          // road tiles a prefect runs each step when fighting a fire
+    saves: false,          // true = a prefect with water saves the building
   },
+  // Secret test mode (type CAESAR on the title screen): the old, easy fires.
+  testModeFire: { burnMonths: 3, riskFactor: 1, prefectCut: 0, crewRange: 40, saves: true },
 
   music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off
 
