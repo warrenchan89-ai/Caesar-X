@@ -19,7 +19,11 @@ window.CONFIG = {
     tileSize: 20,      // pixels per tile (bigger = bigger picture)
     seed: 7,           // change this number to get a different map
     forests: 32,       // how many patches of trees
-    fertilePatches: 10, // patches of fertile soil on each side of the river (farms only grow there)
+    riverWidth: 4,     // the river is this many tiles wide (sometimes one more)
+    valleyPatches: 6,  // each side has one fertile valley made of this many patches (farms only grow on fertile soil)
+    valleyRadius: 8,   // how spread out the valley's patches are
+    fertileSpecks: 4,  // small fertile specks scattered elsewhere on each side
+    resourceValleyGap: 24, // rock and ore stay at least this many tiles from a fertile valley
     rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
     orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)
     resourceKeepOut: 10, // rock and ore stay at least this many tiles from each player's start
@@ -110,8 +114,10 @@ window.CONFIG = {
   // ---------------- WALKERS ----------------
   walkerServiceRange: 2,   // walkers serve buildings up to this many tiles from the road they walk
   walkerRestSteps: 12,     // steps a walker rests at home before going out again
-  migrantSpeed: 2,         // settlers walk this many tiles per step (faster than workers)
-  migrantGroup: 5,         // most settlers walking together in one group
+  peopleSpeed: 0.5,        // people on foot (prefects, settlers, families moving) walk this many tiles per step
+  migrantSpeed: 0.5,       // settlers and moving families (on foot, so as slow as other people)
+  caravanSpeed: 2,         // trade caravans (horses) walk this many tiles per step
+  migrantGroup: 10,        // most settlers walking together in one group (bigger, since they walk slowly)
   // Workers fill jobs in this order: food first, then prefectures, then everything else.
   jobPriority: [['farm', 'wharf', 'market'], ['prefecture']],
   jobBaseShare: 0.25,      // but every job building first gets up to this share of its workers
@@ -121,12 +127,12 @@ window.CONFIG = {
   //  A building that catches fire is always lost (it ends as rubble). A prefect who
   //  brings water from a well ends the fire at once, so it stops spreading.
   fire: {
-    burnMonths: 2,         // months a fire burns (spreading) before the building is rubble
+    burnMonths: 3,         // months a fire burns (spreading) before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
-    riskFactor: 2,         // every building's fireRate is multiplied by this
+    riskFactor: 1,         // every building's fireRate is multiplied by this
     prefectCut: 0.5,       // a prefect walking past keeps this share of the risk (0.5 = halves it, 0 = resets it)
     crewRange: 20,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
-    crewSpeed: 2,          // road tiles a prefect runs each step when fighting a fire
+    crewSpeed: 1,          // road tiles a prefect runs each step when fighting a fire (people are slow)
     saves: false,          // true = a prefect with water saves the building
   },
   // Secret test mode (type CAESAR on the title screen): the old, easy fires.

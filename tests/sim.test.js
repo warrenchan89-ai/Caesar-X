@@ -684,4 +684,31 @@ test('a house only drops a level after 2 months short, and evicted people move h
   assert.ok(other.pop > 0, 'they moved in: ' + other.pop);
 });
 
+test('roads inside the Senate aura are paved; the river is at least 4 tiles wide', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
+  sim.players[0].money = 5000;
+  stoneIn(sim, 0, 40, 100);
+  sim.place(0, 'road', 12, y - 1); sim.place(0, 'road', 11 + R + 3, y - 1);
+  assert.ok(sim.place(0, 'senate', 10, y + 1).ok);
+  assert.ok(sim.buildingAt(12, y - 1).paved, 'near road paved');
+  assert.ok(!sim.buildingAt(11 + R + 3, y - 1).paved, 'far road stays dirt');
+  assert.strictEqual(sim.pavedCount, 1);
+  const real = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  let wet = 0;   // count the river only (the lakes sit near the edges)
+  for (let x = Math.floor(real.w * 0.35); x < real.w * 0.65; x++) if (real.terrainAt(x, Math.floor(real.h / 2) + 3) === Sim.TERRAIN.WATER) wet++;
+  assert.ok(wet >= CONFIG.map.riverWidth, 'river row width ' + wet);
+});
+
+test('people on foot walk at half speed; carts keep their speed', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const path = []; for (let x = 11; x < 30; x++) path.push([x, y]);
+  const man = sim.spawnWalker('migrant', 0, null, 10, y, { path: path.slice(), count: 1 });
+  const cart = sim.spawnWalker('caravan', 0, null, 10, y, { path: path.slice() });
+  for (let k = 0; k < 4; k++) sim.advance(sim.cfg.walkerStepSeconds);
+  assert.strictEqual(man.x, 12, 'settler: 2 tiles in 4 steps');
+  assert.strictEqual(cart.x, 18, 'caravan: 8 tiles in 4 steps');
+});
+
 console.log(passed + ' tests passed');

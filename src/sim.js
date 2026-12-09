@@ -102,30 +102,44 @@
         if (r < 0.3) rx -= 1; else if (r > 0.7) rx += 1;
         rx = Math.max(Math.floor(w * 0.44), Math.min(Math.floor(w * 0.54), rx));
         if (fords.includes(y)) continue;
-        for (let dx = 0; dx < 2; dx++) this.terrain[this.idx(rx + dx, y)] = WATER;
+        // Width wanders between riverWidth and riverWidth + 1 tiles.
+        const rw = (this.cfg.map.riverWidth || 2) + (rnd() < 0.5 ? 1 : 0);
+        for (let dx = 0; dx < rw; dx++) if (this.inside(rx + dx, y)) this.terrain[this.idx(rx + dx, y)] = WATER;
       }
       // A small lake on each side.
       for (const cx of [Math.floor(w * 0.2), Math.floor(w * 0.8)]) {
         const cy = rnd() < 0.5 ? Math.floor(h * 0.18) : Math.floor(h * 0.82);
         blob(cx, cy, 3.5 + rnd() * 2, WATER, 1);
       }
-      // Fertile soil (farms only grow here): a few patches on each side.
-      const per = this.cfg.map.fertilePatches;
+      // Fertile soil (farms only grow here). Each side has one fertile valley (plenty of
+      // farmland in one place) plus a few small specks scattered about.
+      const M = this.cfg.map;
+      const offRoad = (x, y) => Math.abs(y - this.mainRoadY) < 1;
+      const sideX = (side, pad) => side === 0 ? pad + rnd() * (w * 0.4 - 2 * pad) : w * 0.6 + pad + rnd() * (w * 0.4 - 2 * pad);
+      this.valleys = [];
       for (let side = 0; side < 2; side++) {
-        for (let k = 0; k < per; k++) {
-          const cx = side === 0 ? 3 + rnd() * (w * 0.4 - 6) : w * 0.6 + 3 + rnd() * (w * 0.4 - 6);
-          const cy = 3 + rnd() * (h - 6);
-          blob(cx, cy, 2.6 + rnd() * 2, FERTILE, 0.95, (x, y) => Math.abs(y - this.mainRoadY) < 1);
+        const vx = sideX(side, 8);
+        const vy = rnd() < 0.5 ? h * (0.15 + rnd() * 0.15) : h * (0.7 + rnd() * 0.15);
+        this.valleys.push({ x: vx, y: vy });
+        for (let k = 0; k < (M.valleyPatches || 6); k++) {
+          const a = rnd() * Math.PI * 2, r = rnd() * (M.valleyRadius || 8);
+          blob(vx + Math.cos(a) * r, vy + Math.sin(a) * r * 0.8, 2.6 + rnd() * 2, FERTILE, 0.95, offRoad);
+        }
+        for (let k = 0; k < (M.fertileSpecks || 4); k++) {
+          blob(sideX(side, 3), 3 + rnd() * (h - 6), 1 + rnd() * 0.8, FERTILE, 0.9, offRoad);
         }
       }
       const starts = this.cfg.players.map(p => ({ x: p.startX, y: p.startY }));
       // Rock outcrops (quarries) and iron ore (mines), spread over both sides of the
       // river and kept away from the start points, so no spot has everything.
       const keep = this.cfg.map.resourceKeepOut || 0;
+      // ...and far from the fertile valleys, so farms and quarries/mines pull apart.
+      const gap = this.cfg.map.resourceValleyGap || 0;
       const awayFromStart = (x, y) => Math.abs(y - this.mainRoadY) < 2 ||
-        starts.some(s => Math.hypot(s.x - x, s.y - y) < keep);
+        starts.some(s => Math.hypot(s.x - x, s.y - y) < keep) ||
+        this.valleys.some(v => Math.hypot(v.x - x, v.y - y) < gap);
       const spot = side => {
-        for (let tries = 0; tries < 40; tries++) {
+        for (let tries = 0; tries < 200; tries++) {
           const cx = side === 0 ? 3 + rnd() * (w * 0.42 - 6) : w * 0.58 + 3 + rnd() * (w * 0.42 - 6);
           const cy = 3 + rnd() * (h - 6);
           if (!awayFromStart(cx, cy)) return [cx, cy];
@@ -227,11 +241,15 @@
     // Mark every building that sits inside its owner's working Senate aura.
     refreshAura() {
       const senates = new Map();
+      let paved = 0;
       for (const b of this.buildings.values()) if (b.type === 'senate' && b.road && !b.burning) senates.set(b.owner, b);
       for (const b of this.buildings.values()) {
         const s = senates.get(b.owner);
         b.aura = !!s && s !== b && b.type !== 'road' && this.inAuraOf(s, b);
+        // Roads inside the aura are paved like the main road (looks only).
+        if (b.type === 'road' && !b.main) { b.paved = !!s && this.inAuraOf(s, b); if (b.paved) paved++; }
       }
+      this.pavedCount = paved;
     }
 
     // Is one of this owner's warehouses within the trading post's road distance?
@@ -632,10 +650,24 @@
       for (const wk of [...this.walkers.values()]) {
         const home = this.buildings.get(wk.home);
         if (wk.kind !== 'migrant' && wk.kind !== 'caravan' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
-        const moves = wk.kind === 'migrant' || wk.kind === 'caravan' ? this.cfg.migrantSpeed
-          : wk.kind === 'firefighter' ? this.cfg.fire.crewSpeed : wk.fast ? 2 : 1;
+        const speed = wk.kind === 'migrant' ? this.cfg.migrantSpeed
+          : wk.kind === 'caravan' ? (this.cfg.caravanSpeed || 2)
+          : wk.kind === 'firefighter' ? this.cfg.fire.crewSpeed
+          : wk.kind === 'cart' ? (wk.fast ? 2 : 1)
+          : (this.cfg.peopleSpeed || 1);
+        if (speed < 1) {
+          // Slow walkers move one tile every few steps; px/py stay at the tile they
+          // left so the picture can glide the whole way (wk.glide = steps into the move).
+          wk.acc = (wk.acc || 0) + speed;
+          if (wk.acc < 1 - 1e-9) { wk.glide = (wk.glide || 0) + 1; continue; }
+          wk.acc -= 1; wk.glide = 0; wk.slow = speed;
+          wk.px = wk.x; wk.py = wk.y;
+          this.moveWalker(wk, home);
+          continue;
+        }
+        wk.slow = 0;
         wk.px = wk.x; wk.py = wk.y;
-        for (let m = 0; m < moves && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
+        for (let m = 0; m < speed && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
       }
     }
 
