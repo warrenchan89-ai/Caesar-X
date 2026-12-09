@@ -257,7 +257,7 @@
       };
       if (type === 'warehouse') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
       if (type === 'market') { b.fish = 0; b.fishTransit = 0; }
-      if (type === 'house') { b.fishFood = 0; b.dry = 0; }
+      if (type === 'house') { b.fishFood = 0; b.dry = 0; b.lacking = 0; }
       if (type === 'smithery') { b.iron = 0; b.work = 0; b.made = { tools: 0, weapons: 0 }; }
       if (type === 'farm') b.tools = 0;
       if (type === 'wharf') b.boatPath = this.boatPath(b);
@@ -691,7 +691,9 @@
           h.incoming = Math.max(0, h.incoming - wk.count);
           if (!failed) {
             const room = this.cfg.houseLevels[h.level].capacity - h.pop;
-            h.pop += Math.max(0, Math.min(room, wk.count));
+            const moved = Math.max(0, Math.min(room, wk.count));
+            h.pop += moved;
+            if (moved > 0) this.events.push({ kind: 'arrive', player: wk.owner, x: h.x, y: h.y, count: moved, moving: !!wk.moving });
             this.updateTotals();
           }
         }
@@ -850,10 +852,28 @@
         // 1. Jobs: workers are shared out evenly between working buildings.
         const pop = houses.reduce((s, b) => s + b.pop, 0);
         p.workforce = Math.floor(pop * cfg.workerShare);
-        p.jobs = jobsites.filter(b => b.road && !b.burning).reduce((s, b) => s + this.def(b.type).workers, 0);
-        const share = p.jobs > 0 ? Math.min(1, p.workforce / p.jobs) : 0;
+        // Workers fill the job tiers in order (food first, then prefectures, then
+        // the rest). Inside a tier they are shared out evenly.
+        const open = jobsites.filter(b => b.road && !b.burning);
+        p.jobs = open.reduce((s, b) => s + this.def(b.type).workers, 0);
+        const tiers = cfg.jobPriority || [];
+        const tierOf = b => { const k = tiers.findIndex(t => t.includes(b.type)); return k < 0 ? tiers.length : k; };
+        // Every building first gets a small base share (so prefects still walk and
+        // nothing stops dead), then the rest go by priority.
+        const base = p.jobs > 0 ? Math.min(cfg.jobBaseShare || 0, p.workforce / p.jobs) : 0;
+        let left = p.workforce - p.jobs * base;
+        p.tierShare = [];
+        for (let t = 0; t <= tiers.length; t++) {
+          const inTier = open.filter(b => tierOf(b) === t);
+          const need = inTier.reduce((s, b) => s + this.def(b.type).workers, 0) * (1 - base);
+          const share = need > 0 ? Math.min(1, left / need) : 1;
+          left -= need * share;
+          const staff = base + (1 - base) * share;
+          p.tierShare[t] = need > 0 ? staff : null;
+          for (const b of inTier) b.staff = staff;
+        }
         for (const b of jobsites) {
-          b.staff = b.road && !b.burning ? share : 0;
+          if (!b.road || b.burning) b.staff = 0;
           b.workers = this.def(b.type).workers * b.staff;
         }
         p.employed = Math.min(p.workforce, p.jobs);
@@ -1094,18 +1114,20 @@
           if (b.water) b.dry = 0;
           else if (b.pop > 0 && ++b.dry > cfg.noWaterGraceMonths) {
             b.pop--;
-            this.events.push({ kind: 'leave', player: p.index, x: b.x, y: b.y, count: 1 });
+            this.rehouse(p.index, b, 1);
           }
           let target = 0;
           if (b.water && b.fed) target = 1;
           if (b.water && b.fed && b.hasFish) target = 2;
           if (target === 2 && b.aura) target = 3;
           // Inside the Senate's aura a house jumps straight to the level its needs allow.
+          // A house only drops a level after missing a need for downgradeGraceMonths in a row.
+          if (target >= b.level) b.lacking = 0;
           if (target > b.level) b.level = b.aura ? target : b.level + 1;
-          else if (target < b.level) b.level--;
+          else if (target < b.level && ++b.lacking >= cfg.downgradeGraceMonths) { b.level--; b.lacking = 0; }
           const cap = b.road ? cfg.houseLevels[b.level].capacity : 0;
           if (b.pop > cap) {
-            this.events.push({ kind: 'leave', player: p.index, x: b.x, y: b.y, count: b.pop - cap });
+            this.rehouse(p.index, b, b.pop - cap);
             b.pop = cap;
           }
         }
@@ -1129,14 +1151,22 @@
         p.moodReason = worst[0] < -2 ? worst[1] : 'happy';
 
         // 8. Settlers walk in along the main road, or people leave.
-        const open = houses.filter(b => b.road && b.water && b.pop + b.incoming < cfg.houseLevels[b.level].capacity);
-        if (p.mood >= cfg.moodToArrive && open.length) {
-          let n = cfg.arrivalsBase + Math.floor((p.mood - cfg.moodToArrive) / cfg.arrivalsPerMoodPoints);
-          for (const b of open) {
+        //    More free homes = more settlers (a share of the free space each month),
+        //    and empty lots are filled first.
+        const roomIn = b => cfg.houseLevels[b.level].capacity - b.pop - b.incoming;
+        const homes = houses.filter(b => b.road && b.water && roomIn(b) > 0)
+          .sort((a, c) => ((a.pop + a.incoming) > 0) - ((c.pop + c.incoming) > 0) || roomIn(c) - roomIn(a));
+        if (p.mood >= cfg.moodToArrive && homes.length) {
+          const free = homes.reduce((s, b) => s + roomIn(b), 0);
+          let n = Math.max(cfg.arrivalsBase, Math.ceil(free * cfg.arrivalShare)) +
+            Math.floor((p.mood - cfg.moodToArrive) / cfg.arrivalsPerMoodPoints);
+          for (const b of homes) {
+            while (n > 0 && roomIn(b) > 0) {
+              const group = Math.min(roomIn(b), n, cfg.migrantGroup);
+              if (!this.sendSettlers(p.index, b, group)) break;
+              n -= group;
+            }
             if (n <= 0) break;
-            const room = cfg.houseLevels[b.level].capacity - b.pop - b.incoming;
-            const group = Math.min(room, n, cfg.migrantGroup);
-            if (this.sendSettlers(p.index, b, group)) n -= group;
           }
         } else if (p.mood < cfg.moodToLeave) {
           let n = Math.ceil(pop * cfg.leaveShare);
@@ -1181,6 +1211,27 @@
         const [sx, sy] = this.accessTiles(posts[0])[0];
         this.spawnWalker('caravan', 0, null, sx, sy, { path: path.slice(), target: posts[1].id });
       }
+    }
+
+    // People who lose their home walk to another of the player's houses with room
+    // (empty lots first, then the roomiest). If there is none they leave the city.
+    rehouse(player, from, count) {
+      const cfg = this.cfg;
+      const roomIn = b => cfg.houseLevels[b.level].capacity - b.pop - b.incoming;
+      const homes = [...this.buildings.values()].filter(b => b.type === 'house' && b.owner === player && b !== from &&
+        b.road && b.water && roomIn(b) > 0)
+        .sort((a, c) => ((a.pop + a.incoming) > 0) - ((c.pop + c.incoming) > 0) || roomIn(c) - roomIn(a));
+      const starts = from.road ? this.accessTiles(from) : [];
+      for (const h of homes) {
+        if (count <= 0 || !starts.length) break;
+        const path = this.roadPath(starts[0][0], starts[0][1], this.accessTiles(h));
+        if (!path) continue;
+        const n = Math.min(count, roomIn(h));
+        h.incoming += n; count -= n;
+        const wk = this.spawnWalker('migrant', player, null, starts[0][0], starts[0][1], { path, target: h.id, count: n, moving: true });
+        if (path.length === 0) this.arrive(wk, null);
+      }
+      if (count > 0) this.events.push({ kind: 'leave', player, x: from.x, y: from.y, count });
     }
 
     // A group of settlers enters from the nearest end of the main road.
