@@ -51,6 +51,9 @@
   const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
   const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
+  // Detailed summary: one graph page per thing, after the totals + timeline page.
+  const SUMMARY_PAGES = [['people', 'People'], ['money', 'Denarii'], ['grain', 'Grain stored'], ['fish', 'Fish stored'],
+    ['stone', 'Stone'], ['iron', 'Iron'], ['tools', 'Tools'], ['weapons', 'Weapons']];
   const FONT = '"Trebuchet MS", "Segoe UI", Arial, sans-serif';
 
   // Who presses what. event.code names, so it works on any keyboard layout.
@@ -59,14 +62,14 @@
     {
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
-      taxDown: ['KeyZ'], taxUp: ['KeyX'],
+      jumpOther: ['KeyZ'], jumpSenate: ['KeyX'],   // tax is fixed: these keys jump the cursor
       tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
       group: ['Digit9'], senate: ['Digit0'],
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
       prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter'],
-      taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
+      jumpOther: ['BracketLeft', 'NumpadSubtract'], jumpSenate: ['BracketRight', 'NumpadAdd'],
       tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
       group: ['Numpad9'], senate: ['Numpad0', 'NumpadDecimal'],   // Numpad 0 = Senate / trade / port, like key 0 for player 1
     },
@@ -131,6 +134,10 @@
 
     newGame() {
       if (this.world) this.world.removeAll(true);
+      // Pictures made on the fly belong to the old world: forget them so they are made again.
+      this.harbourImg = this.harbourG = this.harbourLabel = this.shipImg = this.shipImgs = null;
+      this.banditG = this.banditShow = this.lastFightSpots = null;
+      this.fishG = this.flocks = null;
       // Secret test mode (type CAESAR on the title screen) uses the old, easy fires.
       const cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
       this.sim = new Sim(cfg);
@@ -205,6 +212,13 @@
         });
         return;
       }
+      if (this.mode === 'summary') {
+        const pages = SUMMARY_PAGES.length + 1;
+        if (['KeyA', 'ArrowLeft', 'KeyQ', 'Comma'].includes(code)) this.showSummary((this.summaryPage + pages - 1) % pages);
+        else if (['KeyD', 'ArrowRight', 'KeyE', 'Period'].includes(code)) this.showSummary((this.summaryPage + 1) % pages);
+        else if (['Escape', 'Backspace', ...PICK].includes(code)) this.showOverlay('end');
+        return;
+      }
       if (this.mode === 'help') {
         if (['KeyH', 'Escape', ...PICK].includes(code)) {
           if (this.helpFromMenu) this.showOverlay('menu'); else this.startPlay();
@@ -243,8 +257,8 @@
         }
         if (c.prev.includes(code)) cur.tool = (cur.tool + TOOLS.length - 1) % TOOLS.length;
         if (c.next.includes(code)) cur.tool = (cur.tool + 1) % TOOLS.length;
-        if (c.taxDown.includes(code)) this.changeTax(i, -1);
-        if (c.taxUp.includes(code)) this.changeTax(i, +1);
+        if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
+        if (c.jumpSenate.includes(code)) this.jumpTo(i, 'senate');
         if (c.build.includes(code)) { cur.lastBuilt = null; this.useTool(i, true); }
         const dir = this.dirOf(c, code);
         if (dir) { this.moveCursor(i, dir[0], dir[1]); cur.nextMove = this.time.now + 200; }
@@ -309,6 +323,27 @@
       }
       if (r.ok) this.redrawBuildings();
       else if (loud || /^(Need|Ordered|Stone)/.test(r.reason || '')) this.float(i, r.reason, '#ff8a7a');
+    }
+
+    // Jump the cursor to the other player's cursor, or to your Senate (no Senate yet: the middle of your city).
+    jumpTo(i, where) {
+      const cur = this.cursors[i];
+      let x, y, label;
+      if (where === 'other') { const o = this.cursors[1 - i]; x = o.x; y = o.y; label = 'To ' + CFG.players[1 - i].name; }
+      else {
+        const s = this.sim.senateOf(i);
+        if (s) { x = s.x + 1; y = s.y + 1; label = 'To your Senate'; }
+        else {
+          const mine = [...this.sim.buildings.values()].filter(b => b.owner === i && b.type !== 'road');
+          if (!mine.length) { this.float(i, 'No Senate or buildings yet', '#ff8a7a'); return; }
+          x = Math.round(mine.reduce((t, b) => t + b.x, 0) / mine.length);
+          y = Math.round(mine.reduce((t, b) => t + b.y, 0) / mine.length);
+          label = 'No Senate yet: to your city';
+        }
+      }
+      cur.x = Math.max(0, Math.min(MW - 1, x)); cur.y = Math.max(0, Math.min(MH - 1, y));
+      cur.lastBuilt = null;
+      this.float(i, label, '#fff');
     }
 
     changeTax(i, delta) {
@@ -625,6 +660,85 @@
         const f = Math.floor(this.time.now / 700) % 2;
         if (f !== this.shoalFrame) { this.shoalFrame = f; this.shoalImages.forEach(im => im.setTexture('shoal' + f)); }
       }
+      this.drawFlocks(dt);
+      this.drawFishJumps(dt);
+    }
+
+    // Now and then a small flock flies straight across the whole map in a V and off the edge.
+    drawFlocks(dt) {
+      if (!this.flocks) { this.flocks = []; this.nextFlock = 6; }
+      this.nextFlock -= dt;
+      if (this.nextFlock <= 0) {
+        this.nextFlock = (CFG.flockEverySeconds || 30) * (0.6 + Math.random() * 0.8);
+        const a = Math.random() * Math.PI * 2, cx = MW / 2, cy = MH / 2, R = Math.hypot(MW, MH) / 2 + 6;
+        const sx = cx - Math.cos(a) * R, sy = cy - Math.sin(a) * R, n = 4 + Math.floor(Math.random() * 3);
+        const members = [];
+        for (let k = 0; k < n; k++) {
+          // V shape: a leader, then pairs trailing back on each side.
+          const row = Math.ceil(k / 2), side = k % 2 ? 1 : -1;
+          const back = row * 1.4, out = row * 1.1 * side;
+          const m = { x: sx - Math.cos(a) * back - Math.sin(a) * out, y: sy - Math.sin(a) * back + Math.cos(a) * out, phase: Math.random() * 3 };
+          m.img = this.w(this.add.image(0, 0, 'bird0')).setDepth(950001);
+          m.shadow = this.w(this.add.image(0, 0, 'birdshadow')).setDepth(2.5);
+          members.push(m);
+        }
+        this.flocks.push({ a, speed: 3.2, h: 150, members, left: 2 * R + 10 });
+      }
+      for (const fl of this.flocks) {
+        fl.left -= fl.speed * dt;
+        for (const m of fl.members) {
+          m.x += Math.cos(fl.a) * fl.speed * dt; m.y += Math.sin(fl.a) * fl.speed * dt; m.phase += dt;
+          const p = iso(m.x, m.y), key = 'bird' + (Math.floor(m.phase * 7) % 3);
+          const sb = SPR[key], ss = SPR.birdshadow;
+          m.img.setTexture(key).setOrigin(sb.ax / m.img.width, sb.ay / m.img.height).setPosition(p.x, p.y - fl.h);
+          m.img.setFlipX(Math.cos(fl.a) * CA - Math.sin(fl.a) * SA < 0);
+          m.shadow.setOrigin(ss.ax / m.shadow.width, ss.ay / m.shadow.height).setPosition(p.x + fl.h * 0.35, p.y);
+        }
+        if (fl.left <= 0) fl.members.forEach(m => { m.img.destroy(); m.shadow.destroy(); });
+      }
+      this.flocks = this.flocks.filter(fl => fl.left > 0);
+    }
+
+    // Fish leap out of the water in a little arc and drop back with a splash:
+    // mostly at the fish shoals, sometimes anywhere on the river and lakes.
+    drawFishJumps(dt) {
+      const sim = this.sim;
+      if (!sim) return;
+      if (!this.fishG) {
+        this.fishG = this.w(this.add.graphics()).setDepth(3);
+        this.jumps = []; this.nextJump = 1;
+        this.waterTiles = [];
+        for (let i = 0; i < MW * MH; i++) if (sim.terrain[i] === Sim.TERRAIN.WATER && !sim.bridge[i] && sim.grid[i] < 0) this.waterTiles.push(i);
+      }
+      this.nextJump -= dt;
+      if (this.nextJump <= 0) {
+        this.nextJump = (CFG.fishJumpSeconds || 1.2) * (0.5 + Math.random());
+        const shoals = sim.shoals || [];
+        const pool = shoals.length && Math.random() < 0.7 ? shoals : this.waterTiles;
+        if (pool.length) {
+          const i = pool[Math.floor(Math.random() * pool.length)];
+          const a = Math.random() * Math.PI * 2;
+          this.jumps.push({ x: i % MW + 0.2 + Math.random() * 0.6, y: ((i / MW) | 0) + 0.2 + Math.random() * 0.6, dx: Math.cos(a) * 0.5, dy: Math.sin(a) * 0.5, t: 0 });
+        }
+      }
+      const g = this.fishG;
+      g.clear();
+      for (const j of this.jumps) {
+        j.t += dt / 0.9;
+        const start = iso(j.x, j.y), end = iso(j.x + j.dx, j.y + j.dy);
+        const ring = (p, age) => { if (age < 0 || age > 0.35) return; const r = 2 + age * 18; g.lineStyle(1.5, 0xe8f6ff, 1 - age / 0.35); g.strokeEllipse(p.x, p.y, r * 2, r); };
+        ring(start, j.t);
+        if (j.t < 0.7) {
+          const u = j.t / 0.7, x = start.x + (end.x - start.x) * u, y = start.y + (end.y - start.y) * u - Math.sin(u * Math.PI) * 16;
+          const tilt = Math.cos(u * Math.PI) * 0.9 * (end.x >= start.x ? -1 : 1);
+          g.fillStyle(0xcfe3ee, 1);
+          g.fillTriangle(x - 4 * Math.cos(tilt), y - 4 * Math.sin(tilt), x + 4 * Math.cos(tilt), y + 4 * Math.sin(tilt), x + 1.5 * Math.sin(tilt), y - 1.5 * Math.cos(tilt));
+          g.fillStyle(0x8fb3c6, 1);
+          g.fillTriangle(x - 4 * Math.cos(tilt), y - 4 * Math.sin(tilt), x + 4 * Math.cos(tilt), y + 4 * Math.sin(tilt), x - 1.5 * Math.sin(tilt), y + 1.5 * Math.cos(tilt));
+        }
+        ring(end, j.t - 0.7);
+      }
+      this.jumps = this.jumps.filter(j => j.t < 1.1);
     }
 
     drawBoats() {
@@ -680,27 +794,32 @@
         if (this.harbourImg) this.harbourImg.setVisible(false);
         this.harbourLabel.setVisible(false);
       }
-      if (!this.shipImg) this.shipImg = this.w(this.add.image(0, 0, 'ship0')).setVisible(false);
+      // Several merchant ships take turns: sail in from the map edge, moor, sail out.
+      const count = CFG.portTrade.ships || 3;
+      if (!this.shipImgs) this.shipImgs = Array.from({ length: count }, () => this.w(this.add.image(0, 0, 'ship0')).setVisible(false));
       const path = sim.harbourShipPath, img = this.sprites.get(port ? port.id : -1);
       const working = port && port.road && !port.burning && port.staff > 0 && path && path.length > 1;
       let docked = false;
-      if (working) {
-        const n = path.length - 1, dock = 60, wait = 40, T = 2 * n + dock + wait;
+      this.shipImgs.forEach((ship, k) => {
+        if (!working) { ship.setVisible(false); return; }
+        const n = path.length - 1, dock = CFG.portTrade.dockSteps || 36, T = 2 * n + dock + 6;
         const s = (sim.stepCount + Math.min(1, sim.stepClock / CFG.walkerStepSeconds)) / 2;
-        const t = s % T;
+        const t = (s + k * T / count) % T;
         if (t < n || (t >= n + dock && t < 2 * n + dock)) {
           const inbound = t < n, u = inbound ? t : 2 * n + dock - t;
-          const k = Math.min(n - 1, Math.floor(u)), f = u - k;
-          const [x0, y0] = path[k], [x1, y1] = path[k + 1];
-          const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
-          this.place(this.shipImg, 'ship' + (Math.floor(this.time.now / 200) % 4), x, y).setDepth(depthAt(x, y) + 6).setVisible(true);
+          const i = Math.min(n - 1, Math.floor(u)), f = u - i;
+          const [x0, y0] = path[i], [x1, y1] = path[i + 1];
+          // Ships leaving keep to one side of the channel so they pass the ones coming in.
+          const side = inbound ? 0 : Math.min(0.8, (n - u) / 4);
+          const x = x0 + (x1 - x0) * f + (y1 - y0) * side, y = y0 + (y1 - y0) * f - (x1 - x0) * side;
+          this.place(ship, 'ship' + (Math.floor(this.time.now / 200 + k) % 4), x, y).setDepth(depthAt(x, y) + 6).setVisible(true);
           const dx = (inbound ? 1 : -1) * ((x1 - x0) - (y1 - y0));
-          if (dx) this.shipImg.setFlipX(dx < 0);
+          if (dx) ship.setFlipX(dx < 0);
         } else {
-          this.shipImg.setVisible(false);
-          docked = t >= n && t < n + dock;
+          ship.setVisible(false);
+          if (t >= n && t < n + dock) docked = true;
         }
-      } else this.shipImg.setVisible(false);
+      });
       if (img && !port.burning) {
         const key = docked ? 'port_ship' : 'port';
         if (img.texture.key !== key) this.place(img, key, port.x, port.y);
@@ -709,6 +828,25 @@
 
     // A bandit blockade: barricade, a few bandits waving clubs, and a strength bar.
     // When they are beaten the bandits run off and the barricade is torn down.
+    // Free ground around a blockade where the fight spills over: road or empty land
+    // (no buildings, water, trees or rock) within 2 tiles, nearest first.
+    fightSpots(bx, by) {
+      const sim = this.sim, T = Sim.TERRAIN, out = [];
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const x = bx + dx, y = by + dy;
+        if ((!dx && !dy) || !sim.inside(x, y)) continue;
+        const b = sim.buildingAt(x, y), t = sim.terrainAt(x, y);
+        if (b && b.type !== 'road') continue;
+        if (!b && (t === T.WATER || t === T.TREE || t === T.ROCK)) continue;
+        out.push({ x, y, d: Math.hypot(dx, dy) + ((dx * 7 + dy * 13) & 3) * 0.05 });
+      }
+      out.sort((a, b) => a.d - b.d);
+      return out.length ? out.slice(0, 6) : [{ x: bx, y: by }];
+    }
+
+    // A bandit blockade: barricade, dark-hooded thieves scuffling with the prefects on the
+    // free tiles around it, and a strength bar. Beaten: a puff of smoke, the barricade is
+    // gone, the bandits run off the edge of the map, and the prefects dance.
     drawBandits() {
       const bl = this.sim.blockade;
       if (!this.banditG) this.banditG = this.w(this.add.graphics()).setDepth(800000);
@@ -716,41 +854,72 @@
       g.clear();
       if (bl && !this.banditShow) {
         const imgs = [this.w(this.add.image(0, 0, 'blockade'))];
-        for (let k = 0; k < 3; k++) imgs.push(this.w(this.add.image(0, 0, 'bandit0')));
-        this.banditShow = { x: bl.x, y: bl.y, imgs };
+        for (let k = 0; k < (CFG.bandits.shown || 4); k++) imgs.push(this.w(this.add.image(0, 0, 'bandit0')));
+        this.banditShow = { x: bl.x, y: bl.y, imgs, spots: this.fightSpots(bl.x, bl.y) };
+        this.lastFightSpots = this.banditShow.spots;
       }
       const show = this.banditShow;
       if (!show) return;
       if (!bl || bl.x !== show.x || bl.y !== show.y) {
-        // Beaten: the bandits flee off the map side, the barricade falls apart.
         this.banditShow = null;
         const [bar, ...men] = show.imgs;
+        this.smokePuff(show.x + 0.5, show.y + 0.5);
+        this.tweens.add({ targets: bar, alpha: 0, scaleX: 0.6, scaleY: 0.3, duration: 350, delay: 150, onComplete: () => bar.destroy() });
+        // Run for the nearest side edge of the map, all the way off it.
         const away = show.x < MW / 2 ? -1 : 1;
         men.forEach((m, k) => {
-          const to = iso(show.x + away * 14, show.y + (k - 1) * 4);
-          m.setFlipX(away < 0);
-          this.tweens.add({ targets: m, x: to.x, y: to.y, alpha: 0, duration: 2600 / this.speed, delay: k * 120, onComplete: () => m.destroy() });
+          const sx = m.getData('mx'), sy = m.getData('my');
+          const ex = away < 0 ? -3 : MW + 3, ey = Math.max(0, Math.min(MH - 1, sy + (k - 1.5) * 3));
+          const to = iso(ex, ey), tiles = Math.hypot(ex - sx, ey - sy);
+          m.setFlipX(away < 0).setTint(0xffffff);
+          const run = { t: 0 };
+          this.tweens.add({
+            targets: run, t: 1, duration: tiles * 90 / this.speed, delay: k * 140,
+            onUpdate: () => {
+              const x = sx + (ex - sx) * run.t, y = sy + (ey - sy) * run.t;
+              this.place(m, 'bandit' + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
+              m.setAlpha(run.t > 0.9 ? (1 - run.t) * 10 : 1);
+            },
+            onComplete: () => m.destroy(),
+          });
         });
-        this.tweens.add({ targets: bar, scaleY: 0.2, alpha: 0, angle: 8, duration: 1400 / this.speed, delay: 1800 / this.speed, onComplete: () => bar.destroy() });
         return;
       }
       const [bar, ...men] = show.imgs;
       this.place(bar, 'blockade', bl.x, bl.y).setDepth(depthAt(bl.x, bl.y) + 6.5);
       const hit = this.sim.stepCount - (bl.hit || -99) < 3;
+      const now = this.time.now;
       men.forEach((m, k) => {
-        const a = k * 2.1 + 0.6;
-        const x = bl.x + 0.5 + Math.cos(a) * 0.35, y = bl.y + 0.5 + Math.sin(a) * 0.35;
-        this.place(m, 'bandit' + (Math.floor(this.time.now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
-        m.setTint(hit && k === Math.floor(this.time.now / 100) % 3 ? 0xff9a9a : 0xffffff);
+        // Each thief holds a spot, sidestepping and lunging at the prefect there.
+        const sp = show.spots[k % show.spots.length];
+        const sway = Math.sin(now / 420 + k * 1.7) * 0.15, lunge = Math.max(0, Math.sin(now / 130 + k)) * 0.1;
+        const x = sp.x + 0.5 + 0.28 - lunge + sway * 0.4, y = sp.y + 0.5 + sway;
+        m.setData('mx', x).setData('my', y);
+        this.place(m, 'bandit' + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(true);
+        m.setTint(hit && k === Math.floor(now / 100) % men.length ? 0xff9a9a : 0xffffff);
       });
-      // Strength bar above the barricade (red), and a clash spark when blows land.
+      // Strength bar above the barricade (red), and clash sparks over the scuffle when blows land.
       const c = isoC(bl.x, bl.y), top = c.y - 70, frac = Math.max(0, bl.strength) / CFG.bandits.strength;
       g.fillStyle(0x000000, 0.65); g.fillRect(c.x - 31, top - 1, 62, 9);
       g.fillStyle(0xd23a2a); g.fillRect(c.x - 30, top, 60 * frac, 7);
       if (hit) {
         g.fillStyle(0xfff1a8, 0.9);
-        const sx = c.x + Math.sin(this.time.now / 40) * 10, sy = c.y - 30;
+        const sp = show.spots[Math.floor(now / 160) % show.spots.length], sc = isoC(sp.x, sp.y);
+        const sx = sc.x + Math.sin(now / 40) * 6, sy = sc.y - 28;
         for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.fillTriangle(sx, sy, sx + Math.cos(a) * 12, sy + Math.sin(a) * 12, sx + Math.cos(a + 0.4) * 5, sy + Math.sin(a + 0.4) * 5); }
+      }
+    }
+
+    // A grey puff of smoke: a few soft circles swelling and fading.
+    smokePuff(x, y) {
+      const c = iso(x, y);
+      for (let k = 0; k < 9; k++) {
+        const a = k / 9 * Math.PI * 2, r = 8 + Math.random() * 10;
+        const puff = this.w(this.add.circle(c.x + Math.cos(a) * 6, c.y - 14 + Math.sin(a) * 4, r, k % 2 ? 0xd8d4cc : 0xa8a49c, 0.9)).setDepth(800003);
+        this.tweens.add({
+          targets: puff, x: c.x + Math.cos(a) * (26 + Math.random() * 14), y: c.y - 30 + Math.sin(a) * 14 - Math.random() * 16,
+          scale: 2.2, alpha: 0, duration: 1100 + Math.random() * 500, ease: 'Cubic.easeOut', onComplete: () => puff.destroy(),
+        });
       }
     }
 
@@ -843,8 +1012,8 @@
         seen.add(wk.id);
         const kind = wk.kind === 'migrant' ? (wk.offroad ? 'baggage' : 'settler') : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
           : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect')
-          : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'cheer' : 'prefect') : wk.kind;
-        const still = kind === 'fighter' || kind === 'cheer';   // fighting and cheering: no walking, no front/back pictures
+          : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'dance' : 'prefect') : wk.kind;
+        const still = kind === 'fighter' || kind === 'dance';   // fighting and dancing: no walking, no front/back pictures
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
         const rate = wk.kind === 'cart' || kind === 'caravan' || kind === 'baggage' || wk.kind === 'firefighter' ? 90 : 140;
@@ -861,13 +1030,20 @@
         // Slow walkers (people on foot) spread one tile over several steps.
         const tt = wk.slow ? Math.min(1, ((wk.glide || 0) + t) * wk.slow) : t;
         let x = wk.px + (wk.x - wk.px) * tt, y = wk.py + (wk.y - wk.py) * tt;
+        let hop = 0;
         if (still) {
-          // The band stands in a loose ring in front of the blockade, lunging as they fight.
-          const a = wk.id * 2.4, lunge = kind === 'fighter' ? Math.max(0, Math.sin(this.time.now / 120 + wk.id)) * 0.12 : 0;
-          x += Math.cos(a) * (0.55 - lunge); y += Math.sin(a) * (0.55 - lunge);
-          wk.facing = Math.cos(a) * CA - Math.sin(a) * SA > 0 ? 'l' : 'r';
+          // The fight spills over the free tiles round the blockade: each prefect squares
+          // up to a thief on one of them, lunging; after the win they dance there, hopping.
+          const spots = this.lastFightSpots || [{ x: wk.x, y: wk.y }];
+          const sp = spots[wk.id % spots.length];
+          const sway = Math.sin(this.time.now / 420 + wk.id * 1.3) * 0.15;
+          const lunge = kind === 'fighter' ? Math.max(0, Math.sin(this.time.now / 120 + wk.id)) * 0.12 : 0;
+          x = sp.x + 0.5 - 0.28 + lunge + sway * 0.4; y = sp.y + 0.5 + sway;
+          wk.facing = 'r';
+          if (kind === 'dance') { hop = Math.abs(Math.sin(this.time.now / 140 + wk.id)) * 5; wk.facing = Math.floor(this.time.now / 500 + wk.id) % 2 ? 'l' : 'r'; }
         }
         this.place(img, key, x, y);
+        img.y -= hop;
         img.y -= this.bridgeLift(x, y);
         img.setFlipX((wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
@@ -1133,8 +1309,8 @@
       this.makeMinimap();
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
-        'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
-        'P2: arrows move · ,/. or Num0-9 tool · Enter build · [ ] tax     ' +
+        'P1: WASD move · Q/E or 0-9 tool · Space build (hold: drag) · Z to P2 · X to Senate     ' +
+        'P2: arrows · ,/. or Num0-9 tool · Enter build · [ to P1 · ] to Senate     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -1424,7 +1600,9 @@
         fontFamily: FONT, fontSize: '19px', color, align: origin === 1 ? 'right' : 'center', lineSpacing: 10,
       }).setOrigin(origin, 0);
       this.statCols = [col(WIDTH / 2 - 60, 1, COLORS.dim), col(WIDTH / 2 + 60, 0.5, PHEX[0]), col(WIDTH / 2 + 250, 0.5, PHEX[1])];
-      this.overlay.add([shade, this.laurel, this.ovTitle, this.ovSub, this.ovBody, this.ovKey, ...this.menuTexts, ...this.statCols]);
+      this.sumG = this.add.graphics();
+      this.sumTexts = Array.from({ length: 90 }, () => this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', color: COLORS.ink }));
+      this.overlay.add([shade, this.laurel, this.ovTitle, this.ovSub, this.ovBody, this.ovKey, ...this.menuTexts, ...this.statCols, this.sumG, ...this.sumTexts]);
       this.toastText = this.u(this.add.text(WIDTH / 2, TOP + 20, '', {
         fontFamily: FONT, fontSize: '20px', color: '#fff', backgroundColor: '#000000aa',
       }).setOrigin(0.5, 0).setPadding(10, 4, 10, 4).setDepth(10).setVisible(false));
@@ -1441,6 +1619,7 @@
     showOverlay(kind) {
       this.mode = kind;
       this.overlay.setVisible(true);
+      this.clearSummary();
       const howTo =
         'GOAL      Grow both cities to ' + CFG.winPopulation + ' people in total. You win or lose together.\n' +
         '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
@@ -1471,8 +1650,8 @@
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
-        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ ] or Numpad - + tax\n' +
+        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z jump to the other player · X jump to your Senate\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + jump to your Senate\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
@@ -1522,6 +1701,7 @@
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'end') return [
         ...(this.sim.state === 'won' ? [{ label: 'Keep playing', act: () => this.keepPlaying() }] : []),
+        { label: 'Detailed summary', act: () => this.showSummary(0) },
         { label: 'Inspect the map', act: () => this.inspect() },
         { label: 'Play again', act: () => this.restart() },
         { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
@@ -1590,6 +1770,111 @@
       this.held.clear();
       this.cursors.forEach(c => { c.tool = 0; });
       this.toast('Inspecting the map  ·  move with WASD / arrows  ·  C whole map  ·  Esc back');
+    }
+
+    clearSummary() {
+      if (!this.sumG) return;
+      this.sumG.clear();
+      this.sumTexts.forEach(t => t.setText('').setVisible(false));
+    }
+
+    // A text from the summary pool.
+    sumText(k, x, y, text, opts = {}) {
+      const t = this.sumTexts[k];
+      t.setText(text).setPosition(x, y).setVisible(true).setOrigin(opts.ox || 0, opts.oy || 0)
+        .setFontSize(opts.size || 15).setColor(opts.color || COLORS.ink).setFontFamily(opts.serif ? 'Georgia, serif' : FONT);
+      return k + 1;
+    }
+
+    // Page 0: totals for each governor and the timeline. Pages 1+: a graph over the months.
+    showSummary(page) {
+      this.mode = 'summary';
+      this.summaryPage = page;
+      this.overlay.setVisible(true);
+      this.laurel.clear();
+      this.statCols.forEach(t => t.setText(''));
+      this.menuTexts.forEach(t => t.setText(''));
+      this.ovBody.setText('');
+      this.clearSummary();
+      const sim = this.sim, g = this.sumG, pages = SUMMARY_PAGES.length + 1;
+      this.ovTitle.setText('Detailed summary');
+      this.ovSub.setY(110).setText(page === 0 ? 'Totals and timeline' : SUMMARY_PAGES[page - 1][1] + ' over time');
+      this.ovKey.setText('← / → (A/D) page ' + (page + 1) + ' of ' + pages + '   ·   Esc or Space back');
+      let k = 0;
+      if (page === 0) {
+        const P = sim.players, st = i => P[i].stats;
+        const rows = [
+          ['Most people', i => st(i).peakPop], ['Grain grown', i => st(i).made.grain], ['Fish caught', i => st(i).made.fish],
+          ['Stone dug', i => st(i).made.stone], ['Iron dug', i => st(i).made.iron], ['Tools made', i => st(i).made.tools],
+          ['Weapons made', i => st(i).made.weapons], ['Taxes collected', i => st(i).earned.tax], ['Trade + food sold', i => st(i).earned.trade],
+          ['Port sales', i => st(i).earned.port], ['Wages paid', i => st(i).earned.wages], ['Buildings built', i => st(i).built],
+          ['Roads laid', i => st(i).roads], ['Lost to fire', i => st(i).burnt],
+        ];
+        const x0 = 110, y0 = 160;
+        g.fillStyle(0x15120f, 0.92); g.fillRect(x0 - 30, y0 - 20, 1100, 470);
+        k = this.sumText(k, x0 + 230, y0, CFG.players[0].name, { ox: 0.5, color: PHEX[0], size: 17 });
+        k = this.sumText(k, x0 + 360, y0, CFG.players[1].name, { ox: 0.5, color: PHEX[1], size: 17 });
+        rows.forEach(([label, f], r) => {
+          const y = y0 + 30 + r * 27;
+          if (r % 2 === 0) { g.fillStyle(0xffffff, 0.04); g.fillRect(x0 - 10, y - 3, 450, 25); }
+          k = this.sumText(k, x0, y, label, { color: COLORS.dim });
+          k = this.sumText(k, x0 + 230, y, String(Math.round(f(0))), { ox: 0.5 });
+          k = this.sumText(k, x0 + 360, y, String(Math.round(f(1))), { ox: 0.5 });
+        });
+        k = this.sumText(k, x0, y0 + 30 + rows.length * 27 + 8, 'Bandits driven off: ' + (sim.banditsBeaten || 0) + '   ·   Months played: ' + sim.month, { color: COLORS.gold });
+        // Timeline on the right.
+        const tx = 640, tl = sim.timeline || [];
+        k = this.sumText(k, tx, y0, 'Timeline', { color: COLORS.gold, size: 17 });
+        g.lineStyle(2, 0x6a5d48, 1); g.lineBetween(tx + 8, y0 + 32, tx + 8, y0 + 32 + Math.max(1, Math.min(tl.length, 18)) * 24 - 10);
+        const shown = tl.length > 18 ? tl.slice(0, 17).concat([{ month: tl[tl.length - 1].month, player: -1, text: '... and ' + (tl.length - 17) + ' more' }]) : tl;
+        shown.forEach((e, r) => {
+          const y = y0 + 30 + r * 24, col = e.player >= 0 ? PCOL[e.player] : 0xf2c14e;
+          g.fillStyle(col, 1); g.fillCircle(tx + 8, y + 9, 5);
+          k = this.sumText(k, tx + 22, y, 'Month ' + e.month, { color: COLORS.dim, size: 14 });
+          k = this.sumText(k, tx + 110, y, e.text, { size: 15, color: e.player >= 0 ? PHEX[e.player] : COLORS.ink });
+        });
+        if (!tl.length) k = this.sumText(k, tx + 22, y0 + 30, 'Nothing yet', { color: COLORS.dim });
+        return;
+      }
+      // A line graph: one line per governor, months along the bottom.
+      const [key] = SUMMARY_PAGES[page - 1], hist = sim.history || [];
+      const gx = 160, gy = 170, gw = 960, gh = 440;
+      g.fillStyle(0x15120f, 0.92); g.fillRect(gx - 70, gy - 20, gw + 200, gh + 80);
+      g.fillStyle(0xffffff, 0.04); g.fillRect(gx, gy, gw, gh);
+      const vals = hist.flatMap(h => h.players.map(p => p[key]));
+      let lo = Math.min(0, ...vals, 0), hi = Math.max(1, ...vals);
+      const nice = v => { const m = Math.pow(10, Math.floor(Math.log10(Math.max(1, v)))); return Math.ceil(v / m) * m; };
+      hi = nice(hi); if (lo < 0) lo = -nice(-lo);
+      const X = i => gx + (hist.length > 1 ? i / (hist.length - 1) : 0.5) * gw, Y = v => gy + gh - (v - lo) / (hi - lo) * gh;
+      for (let t = 0; t <= 4; t++) {
+        const v = lo + (hi - lo) * t / 4, y = Y(v);
+        g.lineStyle(1, 0xffffff, t === 0 ? 0.35 : 0.1); g.lineBetween(gx, y, gx + gw, y);
+        k = this.sumText(k, gx - 10, y, String(Math.round(v)), { ox: 1, oy: 0.5, color: COLORS.dim, size: 13 });
+      }
+      if (lo < 0) { g.lineStyle(1.5, 0xffffff, 0.4); g.lineBetween(gx, Y(0), gx + gw, Y(0)); }
+      // Timeline moments as faint markers, so you can see what happened when.
+      for (const e of sim.timeline || []) {
+        const i = hist.findIndex(h => h.month >= e.month);
+        if (i < 0) continue;
+        g.lineStyle(1, e.player >= 0 ? PCOL[e.player] : 0xf2c14e, 0.25); g.lineBetween(X(i), gy, X(i), gy + gh);
+      }
+      if (hist.length) {
+        for (let pl = 0; pl < 2; pl++) {
+          g.lineStyle(3, PCOL[pl], 1);
+          g.beginPath();
+          hist.forEach((h, i) => { if (i === 0) g.moveTo(X(i), Y(h.players[pl][key])); else g.lineTo(X(i), Y(h.players[pl][key])); });
+          g.strokePath();
+          const last = hist[hist.length - 1].players[pl][key];
+          g.fillStyle(PCOL[pl], 1); g.fillCircle(X(hist.length - 1), Y(last), 5);
+          k = this.sumText(k, X(hist.length - 1) + 10, Y(last) + (pl ? 10 : -10), CFG.players[pl].name + ' ' + last, { oy: 0.5, color: PHEX[pl], size: 14 });
+        }
+        const months = hist.map(h => h.month), steps = 6;
+        for (let t = 0; t <= steps; t++) {
+          const i = Math.round((hist.length - 1) * t / steps);
+          k = this.sumText(k, X(i), gy + gh + 8, 'M' + months[i], { ox: 0.5, color: COLORS.dim, size: 13 });
+        }
+      } else k = this.sumText(k, gx + gw / 2, gy + gh / 2, 'No months played yet', { ox: 0.5, color: COLORS.dim });
+      k = this.sumText(k, gx + gw / 2, gy + gh + 32, 'Months', { ox: 0.5, color: COLORS.dim, size: 13 });
     }
 
     exitToTitle() {
