@@ -65,6 +65,39 @@ window.CONFIG = {
     postFoodCap: 60,               // most food a trading post holds
   },
 
+  // ---------------- PORT (trade with cities off the map) ----------------
+  //  Warehouses cart their spare goods to the port, where ships buy them; ships also
+  //  bring stone and iron when a city runs short (carted from the port to its warehouse).
+  portTrade: {
+    sell: { grain: 1.5, fish: 1.5, tools: 6, weapons: 8 },   // denarii you get for each unit
+    keep: { grain: 100, fish: 60, tools: 20, weapons: 40 },  // each warehouse keeps this much before selling
+    buy: { stone: 4, iron: 5 },          // denarii you pay for each unit
+    buyBelow: { stone: 20, iron: 10 },   // ...bought when your warehouses hold less than this (iron only if you have a smithery)
+    buyLoad: 20,                         // units per purchase (at most one of each a month)
+    cartLoad: 30, cartsPerMonth: 3,      // carts of spare goods to the port
+    shipEveryMonths: 3,                  // a merchant ship sails in this often (for looks)
+  },
+
+  // ---------------- BANDITS ----------------
+  //  Now and then bandits block a road that carts or traders use, out in the wilderness
+  //  (at least wildDistance tiles from any Hovel or better, outside Senate areas), at the
+  //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
+  //  (weapons from a warehouse make each blow count double) until the bandits flee.
+  bandits: {
+    firstMonth: 18,        // no bandits before this month
+    everyMonths: 10,       // on average this many months between blockades
+    wildDistance: 12,      // tiles from the nearest Hovel-or-better house
+    minUse: 6,             // a road must carry at least this much traffic (cart steps, fading) to be worth blocking
+    strength: 100,         // the blockade's strength; each blow takes some off
+    crew: 3,               // prefects sent to fight
+    crewRange: 90,         // road tiles from a prefecture to the blockade
+    blow: 6,               // strength each prefect takes off per fight (every month at the blockade)
+    weaponBonus: 2,        // ...times this with a weapon (one used per prefect per fight)
+    fightEverySteps: 6,    // walker steps between fights
+    regen: 10,             // a blockade nobody is fighting gets this much strength back each month
+    cheerSteps: 12,        // steps the prefects cheer before tearing it down and going home
+  },
+
   // ---------------- BUILDINGS ----------------
   //  cost    = denarii to place it
   //  w, h    = size in tiles
@@ -116,6 +149,10 @@ window.CONFIG = {
                   crafts: true, perMonth: 2,        // iron turned into tools (until every farm has a set) or weapons
                   cartLoad: 2, cartRange: 10, warehouseRange: 10 }, // must be within 10 road tiles of a warehouse: iron comes from it, tools and weapons go to it
 
+    // The port: only ONE on the map, on the harbour site (deep water, marked with an anchor).
+    // Whoever builds it first owns it, but both players' warehouses cart spare goods to it to sell.
+    port:       { name: 'Port',       cost: 200, w: 3, h: 3, workers: 12, fireRate: 2, needsHarbour: true },
+
     // The Senate (one per player) fixes your city centre. Buildings inside its
     // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
     senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, workers: 10, fireRate: 1, onePerPlayer: true,
@@ -146,6 +183,7 @@ window.CONFIG = {
     burnMonths: 3,         // months a fire burns (spreading) before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
     riskFactor: 1.5,         // every building's fireRate is multiplied by this
+    earlyPop: 500, earlyFactor: 0.5, // fire risk x0.5 in a city until it has earlyPop people (each city on its own)
     prefectCut: 0.5,       // a prefect walking past keeps this share of the risk (0.5 = halves it, 0 = resets it)
     crewRange: 20,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
     crewSpeed: 1,          // road tiles a prefect runs each step when fighting a fire (people are slow)

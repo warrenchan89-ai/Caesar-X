@@ -39,14 +39,14 @@
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
   // Keys 1-8 pick TOOLS[0..7]; 9 and 0 step through their groups.
-  const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost'];
+  const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost', 'port'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
-    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery' };
+    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery', port: 'Port' };
   // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery,
-  // 0 = the one-each buildings: Senate / trading post.
+  // 0 = the one-of-a-kind buildings: Senate / trading post / the port.
   const GROUP4 = [TOOLS.indexOf('farm'), TOOLS.indexOf('wharf')];
   const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery')];
-  const GROUP0 = [TOOLS.indexOf('senate'), TOOLS.indexOf('tradepost')];
+  const GROUP0 = [TOOLS.indexOf('senate'), TOOLS.indexOf('tradepost'), TOOLS.indexOf('port')];
   const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
   const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
   const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
@@ -175,13 +175,20 @@
         if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
         // Typing CAESAR turns the secret test mode (easy fires) on or off.
         if (/^Key[A-Z]$/.test(code)) {
-          this.typed = ((this.typed || '') + code[3]).slice(-6);
-          if (this.typed === 'CAESAR') {
+          this.typed = ((this.typed || '') + code[3]).slice(-8);
+          if (this.typed.endsWith('CAESAR')) {
             this.typed = '';
             this.testMode = !this.testMode;
             this.newGame();
             this.showOverlay('title');
             this.toast(this.testMode ? 'Secret test mode ON: easy fires' : 'Test mode off');
+          }
+          // Typing GOLD gives both players endless money (on or off).
+          if (this.typed.endsWith('GOLD')) {
+            this.typed = '';
+            this.midas = !this.midas;
+            this.showOverlay('title');
+            this.toast(this.midas ? 'GOLD cheat ON: endless money' : 'Endless money off');
           }
         }
         return;
@@ -228,7 +235,7 @@
         const ti = c.tools.indexOf(code);
         if (ti === GROUP4[0] && GROUP4.includes(cur.tool)) cur.tool = GROUP4[(GROUP4.indexOf(cur.tool) + 1) % GROUP4.length];
         else if (ti >= 0) cur.tool = ti;
-        if (c.senate.includes(code)) cur.tool = GROUP0[(GROUP0.indexOf(cur.tool) + 1) % GROUP0.length];   // 0 again = trading post
+        if (c.senate.includes(code)) cur.tool = GROUP0[(GROUP0.indexOf(cur.tool) + 1) % GROUP0.length];   // 0 again = trading post, then port
         if (c.group.includes(code)) {
           const g = GROUP9.indexOf(cur.tool);
           cur.tool = GROUP9[(g + 1) % GROUP9.length];   // 9 again = next one in the group
@@ -311,9 +318,10 @@
     // ------------------------------------------------------------ loop
     update(time, delta) {
       this.updateCamera(delta);
+      if (this.midas && this.sim) this.sim.players.forEach(p => { p.money = Math.max(p.money, 99999); });
       if (this.mode === 'inspect') {
         this.handleHeldKeys(time);
-        this.drawWalkers(); this.drawBoats(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
+        this.drawWalkers(); this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
         return;
       }
       if (this.mode !== 'play') { this.drawWalkers(); return; }
@@ -332,7 +340,7 @@
         }
       }
       this.drawWalkers();
-      if (this.sim) this.drawBoats();
+      if (this.sim) { this.drawBoats(); this.drawPort(); this.drawBandits(); }
       this.drawBirds(delta);
       this.drawCursors();
       this.updateHud();
@@ -398,6 +406,10 @@
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
         if (ev.kind === 'foodlow') { this.floatAt(c.x, c.y - 70, ev.text, '#ffd23f', 16); this.toast(CFG.players[ev.player].name + ': ' + ev.text); continue; }
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
+        if (ev.kind === 'sold') { this.floatAt(c.x, c.y - 80, '+' + ev.count, COLORS.gold, 18); continue; }
+        if (ev.kind === 'bought') { this.floatAt(c.x, c.y - 80, ev.text, '#e4ddd0', 14); continue; }
+        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text); continue; }
+        if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text); continue; }
         if (ev.kind === 'linked' || ev.kind === 'unlinked') {
           for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
           continue;
@@ -636,6 +648,90 @@
       for (const [id, img] of this.boatImages) if (!seen.has(id)) { img.destroy(); this.boatImages.delete(id); }
     }
 
+    // The harbour site's anchor sign (until a port is built), and the merchant ship:
+    // it sails in from the map edge, moors at the port for a while, and sails out again.
+    drawPort() {
+      const sim = this.sim, hb = sim.harbour;
+      if (!hb) return;
+      const port = [...sim.buildings.values()].find(b => b.type === 'port');
+      if (!port) {
+        if (!this.harbourImg) this.harbourImg = this.w(this.add.image(0, 0, 'harbour'));
+        this.place(this.harbourImg, 'harbour', hb.x, hb.y).setDepth(depthAt(hb.x + 2, hb.y + 2) + 4).setVisible(true);
+      } else if (this.harbourImg) this.harbourImg.setVisible(false);
+      if (!this.shipImg) this.shipImg = this.w(this.add.image(0, 0, 'ship0')).setVisible(false);
+      const path = sim.harbourShipPath, img = this.sprites.get(port ? port.id : -1);
+      const working = port && port.road && !port.burning && port.staff > 0 && path && path.length > 1;
+      let docked = false;
+      if (working) {
+        const n = path.length - 1, dock = 60, wait = 40, T = 2 * n + dock + wait;
+        const s = (sim.stepCount + Math.min(1, sim.stepClock / CFG.walkerStepSeconds)) / 2;
+        const t = s % T;
+        if (t < n || (t >= n + dock && t < 2 * n + dock)) {
+          const inbound = t < n, u = inbound ? t : 2 * n + dock - t;
+          const k = Math.min(n - 1, Math.floor(u)), f = u - k;
+          const [x0, y0] = path[k], [x1, y1] = path[k + 1];
+          const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+          this.place(this.shipImg, 'ship' + (Math.floor(this.time.now / 200) % 4), x, y).setDepth(depthAt(x, y) + 6).setVisible(true);
+          const dx = (inbound ? 1 : -1) * ((x1 - x0) - (y1 - y0));
+          if (dx) this.shipImg.setFlipX(dx < 0);
+        } else {
+          this.shipImg.setVisible(false);
+          docked = t >= n && t < n + dock;
+        }
+      } else this.shipImg.setVisible(false);
+      if (img && !port.burning) {
+        const key = docked ? 'port_ship' : 'port';
+        if (img.texture.key !== key) this.place(img, key, port.x, port.y);
+      }
+    }
+
+    // A bandit blockade: barricade, a few bandits waving clubs, and a strength bar.
+    // When they are beaten the bandits run off and the barricade is torn down.
+    drawBandits() {
+      const bl = this.sim.blockade;
+      if (!this.banditG) this.banditG = this.w(this.add.graphics()).setDepth(800000);
+      const g = this.banditG;
+      g.clear();
+      if (bl && !this.banditShow) {
+        const imgs = [this.w(this.add.image(0, 0, 'blockade'))];
+        for (let k = 0; k < 3; k++) imgs.push(this.w(this.add.image(0, 0, 'bandit0')));
+        this.banditShow = { x: bl.x, y: bl.y, imgs };
+      }
+      const show = this.banditShow;
+      if (!show) return;
+      if (!bl || bl.x !== show.x || bl.y !== show.y) {
+        // Beaten: the bandits flee off the map side, the barricade falls apart.
+        this.banditShow = null;
+        const [bar, ...men] = show.imgs;
+        const away = show.x < MW / 2 ? -1 : 1;
+        men.forEach((m, k) => {
+          const to = iso(show.x + away * 14, show.y + (k - 1) * 4);
+          m.setFlipX(away < 0);
+          this.tweens.add({ targets: m, x: to.x, y: to.y, alpha: 0, duration: 2600 / this.speed, delay: k * 120, onComplete: () => m.destroy() });
+        });
+        this.tweens.add({ targets: bar, scaleY: 0.2, alpha: 0, angle: 8, duration: 1400 / this.speed, delay: 1800 / this.speed, onComplete: () => bar.destroy() });
+        return;
+      }
+      const [bar, ...men] = show.imgs;
+      this.place(bar, 'blockade', bl.x, bl.y).setDepth(depthAt(bl.x, bl.y) + 6.5);
+      const hit = this.sim.stepCount - (bl.hit || -99) < 3;
+      men.forEach((m, k) => {
+        const a = k * 2.1 + 0.6;
+        const x = bl.x + 0.5 + Math.cos(a) * 0.35, y = bl.y + 0.5 + Math.sin(a) * 0.35;
+        this.place(m, 'bandit' + (Math.floor(this.time.now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
+        m.setTint(hit && k === Math.floor(this.time.now / 100) % 3 ? 0xff9a9a : 0xffffff);
+      });
+      // Strength bar above the barricade (red), and a clash spark when blows land.
+      const c = isoC(bl.x, bl.y), top = c.y - 70, frac = Math.max(0, bl.strength) / CFG.bandits.strength;
+      g.fillStyle(0x000000, 0.65); g.fillRect(c.x - 31, top - 1, 62, 9);
+      g.fillStyle(0xd23a2a); g.fillRect(c.x - 30, top, 60 * frac, 7);
+      if (hit) {
+        g.fillStyle(0xfff1a8, 0.9);
+        const sx = c.x + Math.sin(this.time.now / 40) * 10, sy = c.y - 30;
+        for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.fillTriangle(sx, sy, sx + Math.cos(a) * 12, sy + Math.sin(a) * 12, sx + Math.cos(a + 0.4) * 5, sy + Math.sin(a + 0.4) * 5); }
+      }
+    }
+
     refreshFireFrames() {
       if (!this.sim) return;
       for (const b of this.sim.buildings.values()) {
@@ -724,26 +820,34 @@
       for (const wk of this.sim.walkers.values()) {
         seen.add(wk.id);
         const kind = wk.kind === 'migrant' ? (wk.offroad ? 'baggage' : 'settler') : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
-          : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect') : wk.kind;
+          : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect')
+          : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'cheer' : 'prefect') : wk.kind;
+        const still = kind === 'fighter' || kind === 'cheer';   // fighting and cheering: no walking, no front/back pictures
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
         const rate = wk.kind === 'cart' || kind === 'caravan' || kind === 'baggage' || wk.kind === 'firefighter' ? 90 : 140;
-        const frame = moving && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
+        const frame = (moving || still) && !this.paused ? Math.floor(this.time.now / rate * Math.min(2, this.speed) + wk.id) % 4 : 0;
         // Which way it faces: map y runs up/down the screen (back or front view),
         // map x runs sideways (side view, flipped when going left).
         const mx = wk.x - wk.px, my = wk.y - wk.py;
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        const key = kind + (face === 'u' || face === 'd' ? face : '') + frame;
+        const key = kind + (!still && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         // Slow walkers (people on foot) spread one tile over several steps.
         const tt = wk.slow ? Math.min(1, ((wk.glide || 0) + t) * wk.slow) : t;
-        const x = wk.px + (wk.x - wk.px) * tt, y = wk.py + (wk.y - wk.py) * tt;
+        let x = wk.px + (wk.x - wk.px) * tt, y = wk.py + (wk.y - wk.py) * tt;
+        if (still) {
+          // The band stands in a loose ring in front of the blockade, lunging as they fight.
+          const a = wk.id * 2.4, lunge = kind === 'fighter' ? Math.max(0, Math.sin(this.time.now / 120 + wk.id)) * 0.12 : 0;
+          x += Math.cos(a) * (0.55 - lunge); y += Math.sin(a) * (0.55 - lunge);
+          wk.facing = Math.cos(a) * CA - Math.sin(a) * SA > 0 ? 'l' : 'r';
+        }
         this.place(img, key, x, y);
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX(face === 'l');
+        img.setFlipX((wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -1065,7 +1169,7 @@
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
-        P.money.setText(Math.floor(p.money) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
+        P.money.setText((this.midas ? '\u221e' : Math.floor(p.money)) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
         P.money.setColor(p.money < 0 ? '#ff6b5e' : COLORS.gold);
         P.people.setText('People ' + p.pop);
         const happy = p.mood >= CFG.moodToArrive;
@@ -1083,7 +1187,7 @@
         P.pct.setY(P.pct.box.y + 1 + (since < 300 ? 16 * (1 - since / 300) : 0));
         // Goods: a ticker sliding left, so it reads left to right.
         const goods = 'Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
-          (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') +
+          (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') + (p.port ? '  ·  Port ' + (p.port > 0 ? '+' : '') + Math.round(p.port) : '') +
           '  ·  Stone ' + Math.floor(p.stone) + '  ·  Iron ' + Math.floor(p.iron) + '  ·  Tools ' + Math.floor(p.tools) + '  ·  Arms ' + Math.floor(p.weapons) + '        ';
         P.goods.setText(goods);
         const one = P.goods.width;
@@ -1136,6 +1240,7 @@
       if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       if (this.testMode) status.push('Test mode');
+      if (this.midas) status.push('Endless money');
       if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
       else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
@@ -1161,6 +1266,8 @@
       const tool = TOOLS[cur.tool];
       if (!b) {
         const t = this.sim.terrainAt(cur.x, cur.y);
+        const hb = this.sim.harbour;
+        if (hb && cur.x >= hb.x && cur.y >= hb.y && cur.x < hb.x + hb.w && cur.y < hb.y + hb.h) return 'Harbour site: the only place for the port (key 0, press 3 times)';
         if (t === Sim.TERRAIN.WATER) return tool === 'wharf' ? 'Water - a wharf must be part water, part land' : 'Water - cannot build here';
         if (t === Sim.TERRAIN.TREE) return 'Trees - use Clear (1) to chop them down for ' + CFG.treeClearCost;
         if (t === Sim.TERRAIN.ROCK) return 'Rocks - cannot be built on. Build a quarry (9) touching them';
@@ -1180,9 +1287,12 @@
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
           smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
           senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
+          port: 'Port: one on the whole map, only on the harbour site (anchor sign). Both cities sell spare goods there and buy stone/iron',
         };
         return soil + hints[tool];
       }
+      const bl = this.sim.blockade;
+      if (bl && Math.abs(cur.x - bl.x) <= 1 && Math.abs(cur.y - bl.y) <= 1) return 'Bandit blockade: strength ' + Math.max(0, Math.round(bl.strength)) + '. Carts and traders are stuck. Prefects within ' + CFG.bandits.crewRange + ' road tiles come to fight' + (bl.noPrefects ? '  -  NO PREFECTURE IN REACH!' : '');
       if (b.owner === Sim.PUBLIC) return 'Main road - settlers arrive along it from both edges of the map';
       const whose = b.owner === i ? '' : ' (' + CFG.players[b.owner].name + ')';
       const noRoad = b.road ? '' : '  -  NOT JOINED TO MAIN ROAD!';
@@ -1220,6 +1330,10 @@
           : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
           : '  ·  waiting for the other city\'s trading post';
         extra += '  ·  food from traders: grain ' + Math.floor(b.goods.grain) + ', fish ' + Math.floor(b.goods.fish);
+      }
+      if (b.type === 'port') {
+        const t = CFG.portTrade;
+        extra = '  ·  ships buy ' + Object.keys(t.sell).map(g => g + ' ' + t.sell[g]).join(', ') + '  ·  sell stone ' + t.buy.stone + ', iron ' + t.buy.iron + '  ·  both cities may use it';
       }
       if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' : '';
       if (b.aura) extra += '  ·  in Senate aura';
@@ -1278,6 +1392,13 @@
       this.tweens.add({ targets: this.ovKey, alpha: 0.35, yoyo: true, repeat: -1, duration: 700 });
     }
 
+    // The how-to text shrinks to fit between the title and the key line.
+    fitHowTo(text, top) {
+      this.ovBody.setScale(1).setY(top).setText(text);
+      const room = HEIGHT - 62 - top;
+      if (this.ovBody.height > room) this.ovBody.setScale(room / this.ovBody.height);
+    }
+
     showOverlay(kind) {
       this.mode = kind;
       this.overlay.setVisible(true);
@@ -1293,7 +1414,7 @@
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Workers go to food (farms, wharfs, markets) first, then prefectures, then the rest.\n' +
         '               A house drops a level only after 2 months short; its extra family moves to a house with room.\n\n' +
-        'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk.\n' +
+        'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk. Half the risk until a city has ' + CFG.fire.earlyPop + ' people.\n' +
         '               A building that catches fire is lost. A prefect who brings water from a well ends the\n' +
         '               fire at once, before it spreads to the neighbours. Clear the rubble and rebuild.\n\n' +
         'SENATE    Key 0. One each, costs money + stone; build it where at least half your people live. Inside its gold circle:\n' +
@@ -1304,6 +1425,10 @@
         '               selling food your markets can fetch. Both posts = money, more the further apart. If both Senate areas touch, LINKED:\n' +
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
+        'PORT        Key 0 three times: one port on the map, only on the harbour site (anchor sign). Either city' + "'" + 's warehouses\n' +
+        '               cart spare grain, fish, tools and weapons to it to sell, and ships bring stone and iron when you run short.\n\n' +
+        'BANDITS   Now and then bandits block a busy road out in the wild (far from Hovels, outside Senate areas). Carts and\n' +
+        '               traders stop. Prefects from both cities band together to fight - weapons in a warehouse make them hit twice as hard.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
@@ -1313,18 +1438,18 @@
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
       this.menuTexts.forEach(t => t.setText(''));
-      this.ovBody.setText('');
+      this.ovBody.setText('').setScale(1).setY(150);
       if (kind === 'title') {
         this.ovSub.setY(110);
         this.ovTitle.setText('CAESAR X');
-        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : ''));
-        this.ovBody.setText(howTo);
+        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : ''));
+        this.fitHowTo(howTo, 150);
         this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
       } else if (kind === 'help') {
         this.ovSub.setY(110);
         this.ovTitle.setText('How to play');
         this.ovSub.setText('');
-        this.ovBody.setText(howTo);
+        this.fitHowTo(howTo, 120);
         this.ovKey.setText(this.helpFromMenu ? 'Press H or Esc to go back to the menu' : 'Press H to carry on');
       } else if (kind === 'menu') {
         this.ovSub.setY(110);

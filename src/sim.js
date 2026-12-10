@@ -67,6 +67,10 @@
       this.generateMap(config.map.seed);
       this.layMainRoad();
       this.placeShoals();
+      this.placeHarbour();
+      this.roadUse = new Float32Array(this.w * this.h);   // recent cart/trader traffic on each road tile
+      this.blockade = null;                               // bandits' road block { x, y, strength }
+      this.nextBandit = (config.bandits || {}).firstMonth || 18;
       this.refreshAccess();
       this.totalPop = 0;
     }
@@ -212,12 +216,18 @@
         const tx = x + i, ty = y + j;
         if (!this.inside(tx, ty)) return { ok: false, reason: 'Off the map' };
         const t = this.terrainAt(tx, ty);
-        if (t === WATER && !d.needsShore) return { ok: false, reason: 'Water' };
+        if (t === WATER && !d.needsShore && !d.needsHarbour) return { ok: false, reason: 'Water' };
+        const hb = this.harbour;
+        if (hb && type !== 'port' && tx >= hb.x && ty >= hb.y && tx < hb.x + hb.w && ty < hb.y + hb.h) return { ok: false, reason: 'Harbour site: kept for the port' };
         if (t === TREE) return { ok: false, reason: 'Trees' };
         if (t === ROCK) return { ok: false, reason: 'Rocks' };
         const b = this.buildingAt(tx, ty);
         if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
         if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
+      }
+      if (d.needsHarbour) {
+        if (!this.harbour || x !== this.harbour.x || y !== this.harbour.y) return { ok: false, reason: 'The port goes on the harbour site (the anchor sign)' };
+        if ([...this.buildings.values()].some(b => b.type === 'port')) return { ok: false, reason: 'Only one port on the map' };
       }
       if (d.needsShore) {
         let wet = 0;
@@ -479,6 +489,67 @@
         if ([...this.shoals].some(j => Math.abs(j % this.w - i % this.w) + Math.abs(((j / this.w) | 0) - ((i / this.w) | 0)) < 8)) { k--; continue; }
         this.shoals.add(i);
       }
+    }
+
+    // The one harbour site: a 3x3 spot with land at the back (y) and deep water at the
+    // front (y+2), on the river or a lake, away from the main road, nearest the map's middle.
+    placeHarbour() {
+      const W = (x, y) => this.inside(x, y) && this.terrainAt(x, y) === WATER;
+      const ok = (x, y) => this.inside(x, y) && [GRASS, FERTILE].includes(this.terrainAt(x, y));
+      // Water that ships can reach from the edge of the map.
+      const sea = new Uint8Array(this.w * this.h), queue = [];
+      for (let x = 0; x < this.w; x++) for (const y of [0, this.h - 1]) if (W(x, y)) { sea[this.idx(x, y)] = 1; queue.push(this.idx(x, y)); }
+      for (let y = 0; y < this.h; y++) for (const x of [0, this.w - 1]) if (W(x, y) && !sea[this.idx(x, y)]) { sea[this.idx(x, y)] = 1; queue.push(this.idx(x, y)); }
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q], x = i % this.w, y = (i / this.w) | 0;
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          if (!this.inside(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (sea[ni] || !(this.terrain[ni] === WATER || this.bridge[ni])) continue;
+          sea[ni] = 1; queue.push(ni);
+        }
+      }
+      let best = null;
+      for (let y = 2; y < this.h - 5; y++) for (let x = 2; x < this.w - 5; x++) {
+        if (Math.abs(y - this.mainRoadY) < 8) continue;
+        if (![0, 1, 2].every(i => ok(x + i, y))) continue;                  // land row
+        if (![0, 1, 2].every(i => W(x + i, y + 2) && W(x + i, y + 3))) continue;   // deep water in front
+        let wet = 0;
+        for (let i = 0; i < 3; i++) if (W(x + i, y + 1)) wet++; else if (!ok(x + i, y + 1)) wet = 9;
+        if (wet > 3) continue;
+        const score = Math.abs(x + 1.5 - this.w / 2) + Math.abs(y - this.mainRoadY - 16) * 0.5 + (sea[this.idx(x + 1, y + 3)] ? 0 : 1000);
+        if (!best || score < best.score) best = { x, y, score };
+      }
+      this.harbour = best ? { x: best.x, y: best.y, w: 3, h: 3 } : null;
+      if (this.harbour) this.harbourShipPath = this.waterPathToEdge(this.harbour);
+    }
+
+    // A ship's way in: from a water tile at the map edge to the harbour's water (by BFS).
+    waterPathToEdge(r) {
+      const wet = i => this.terrain[i] === WATER || this.bridge[i];
+      const start = [];
+      for (let j = 0; j < r.h + 1; j++) for (let i = 0; i < r.w; i++) {
+        if (this.inside(r.x + i, r.y + j) && this.terrain[this.idx(r.x + i, r.y + j)] === WATER) start.push(this.idx(r.x + i, r.y + j));
+      }
+      const prev = new Map(start.map(i => [i, -1]));
+      const queue = start.slice();
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q], x = i % this.w, y = (i / this.w) | 0;
+        if (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1) {
+          const path = [];
+          for (let c = i; c !== -1; c = prev.get(c)) path.push([c % this.w, (c / this.w) | 0]);
+          return path;   // from the edge to the harbour
+        }
+        for (const [dx, dy] of DIRS) {
+          const nx = x + dx, ny = y + dy;
+          if (!this.inside(nx, ny)) continue;
+          const ni = this.idx(nx, ny);
+          if (!wet(ni) || prev.has(ni)) continue;
+          prev.set(ni, i); queue.push(ni);
+        }
+      }
+      return null;
     }
 
     // A fishing boat's trip: from the wharf's water to the nearest fish shoal
@@ -828,9 +899,10 @@
       for (const wk of [...this.walkers.values()]) {
         const home = this.buildings.get(wk.home);
         if (wk.kind !== 'migrant' && wk.kind !== 'caravan' && (!home || home.type === 'rubble')) { this.walkers.delete(wk.id); continue; }
+        if (wk.kind === 'fighter' && !wk.path) { this.tickFighter(wk, home); continue; }
         const speed = wk.kind === 'migrant' ? this.cfg.migrantSpeed
           : wk.kind === 'caravan' ? (this.cfg.caravanSpeed || 2)
-          : wk.kind === 'firefighter' ? this.cfg.fire.crewSpeed
+          : wk.kind === 'firefighter' || wk.kind === 'fighter' ? this.cfg.fire.crewSpeed
           : wk.kind === 'cart' ? (typeof wk.fast === 'number' ? wk.fast : wk.fast ? 2 : 1)
           : (this.cfg.peopleSpeed || 1);
         if (speed < 1) {
@@ -852,9 +924,16 @@
     moveWalker(wk, home) {
       // Walkers with a route (carts, settlers, walkers going home).
       if (wk.path) {
+        // Bandits: carts and traders stop in front of a blockade.
+        const bl = this.blockade, nx0 = wk.path[0];
+        if (bl && nx0 && (wk.kind === 'cart' || wk.kind === 'caravan') && nx0[0] === bl.x && nx0[1] === bl.y) { wk.stuck = true; return; }
+        wk.stuck = false;
         const next = wk.path.shift();
         const ok = next && (wk.offroad ? (this.passable(next[0], next[1]) || wk.path.length === 0) : this.isRoad(next[0], next[1]));
-        if (ok) { wk.x = next[0]; wk.y = next[1]; this.serviceAround(wk); }
+        if (ok) {
+          wk.x = next[0]; wk.y = next[1]; this.serviceAround(wk);
+          if (wk.kind === 'cart' || wk.kind === 'caravan') this.roadUse[this.idx(wk.x, wk.y)] += 1;
+        }
         else if (next) { wk.path = null; wk.lost = (wk.lost || 0) + 1; } // road was removed: re-plan
         if (wk.path && wk.path.length === 0) this.arrive(wk, home);
         else if (!wk.path) this.replan(wk, home);
@@ -956,8 +1035,25 @@
           if (path.length === 0) this.arrive(wk, null);
           return;
         }
+      } else if (wk.kind === 'fighter') {
+        if (wk.stage === 'go' && !failed && this.blockade) {
+          wk.stage = 'fight'; wk.t = 0; wk.path = null;
+          this.walkers.set(wk.id, wk);
+          return;
+        }
+        if (wk.stage === 'go' && home) {
+          // Too late (the bandits have gone) or no way through: back home.
+          const path = this.roadPath(wk.x, wk.y, this.accessTiles(home));
+          if (path && path.length) { wk.stage = 'home'; wk.path = path; this.walkers.set(wk.id, wk); return; }
+        }
+        if (home) { home.walkerId = 0; home.fighting = false; home.cooldown = this.cfg.walkerRestSteps; }
       } else if (wk.kind === 'cart') {
         const m = this.buildings.get(wk.target);
+        if (m && m.type === 'port') {
+          if (!failed) this.portSells(wk, m);
+          else if (home && home.goods) home.goods[wk.good] += wk.load;   // no way to the port: the goods go back
+          return;
+        }
         const food = wk.good === 'fish' ? 'fish' : 'grain';
         if (m && m.type === 'market') {
           m[TRANSIT[food]] = Math.max(0, m[TRANSIT[food]] - wk.load);
@@ -1017,7 +1113,7 @@
       if (!wellTiles.size) return false;
       let best = null;
       for (const p of this.buildings.values()) {
-        if (p.type !== 'prefecture' || !this.ally(p.owner, b.owner) || !p.road || p.burning || p.staff <= 0) continue;
+        if (p.type !== 'prefecture' || !this.ally(p.owner, b.owner) || !p.road || p.burning || p.staff <= 0 || p.fighting) continue;
         const fromP = this.roadDistances(this.accessTiles(p), R);
         for (const i of wellTiles) {
           const d1 = fromP.get(i);
@@ -1055,7 +1151,10 @@
         }
         if (!d || !d.fireRate) continue;
         const levelBoost = b.type === 'house' ? cfg.houseLevels[b.level].fireRateFactor : 1;
-        b.risk += d.fireRate * (cfg.fire.riskFactor || 1) * levelBoost * (0.5 + this.rnd());
+        // Young cities (under earlyPop people) catch fire at half the rate.
+        const owner = this.players[b.owner];
+        const early = owner && cfg.fire.earlyPop && owner.pop < cfg.fire.earlyPop ? (cfg.fire.earlyFactor || 1) : 1;
+        b.risk += d.fireRate * (cfg.fire.riskFactor || 1) * levelBoost * early * (0.5 + this.rnd());
         if (b.risk >= 100) {
           b.burning = cfg.fire.burnMonths;
           const coming = this.sendFireCrew(b);
@@ -1082,6 +1181,7 @@
       this.tickFire();
       this.refreshAccess();
       this.tickTrade();
+      this.tickBandits();
       for (const p of this.players) {
         const mine = [...this.buildings.values()].filter(b => b.owner === p.index);
         const houses = mine.filter(b => b.type === 'house');
@@ -1247,6 +1347,7 @@
         //     farms; a nearly full warehouse sends goods on to an emptier one.
         const served = this.servedPop(mine);
         this.shareGoods(p.index, mine, shared, served);
+        this.portTrade(p, mine);
 
         // 2c. Markets work as granaries: a full market carts food on to a
         //     linked market that has less, so food can travel along a chain.
@@ -1404,6 +1505,8 @@
             (b.aura ? 1 + this.def('senate').auraTax : 1);
         }
         p.wages = p.employed * cfg.wagePerWorker;
+        p.port = (p.portMonth || 0) - (p.portBuys || 0);   // already paid as carts arrive / loads are bought
+        p.portMonth = 0; p.portBuys = 0;
         p.income = p.taxIncome + p.foodSales + p.trade - p.wages;
         p.money += p.income;
 
@@ -1503,6 +1606,11 @@
       if (!posts[0] || !posts[1]) return;
       const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
       const dist = path ? path.length : this.w + this.h;
+      // A bandit blockade on the road between the posts stops the trade.
+      if (path && this.blockade && path.some(([x, y]) => x === this.blockade.x && y === this.blockade.y)) {
+        this.tradeRoute = { dist, factor: 0, blocked: true };
+        return;
+      }
       // Separate cities: the further apart, the more the trade is worth (linked: no bonus).
       const factor = this.linked ? 1 : Math.min(t.maxDistanceFactor || 2, 1 + dist * (t.distanceBonusPerTile || 0));
       const value = t.perPerson * (this.players[0].pop + this.players[1].pop) * factor;
@@ -1535,6 +1643,175 @@
         if (n <= 0) continue;
         post.goods[good] += n;
         p.money -= n * t.traderFoodPrice;
+      }
+    }
+
+    // ------------------------------------------------ port
+    workingPort() {
+      return [...this.buildings.values()].find(b => b.type === 'port' && b.road && !b.burning && b.staff > 0) || null;
+    }
+
+    // Each month a city with warehouses carts its spare goods (above what each
+    // warehouse keeps) to the port, where ships buy them. Either player may use the
+    // port, whoever built it. When a city runs short of stone (or iron, if it has a
+    // smithery) a ship's load is bought and carted from the port to a warehouse.
+    portTrade(p, mine) {
+      const port = this.workingPort();
+      p.portSales = p.portSales || 0;
+      if (!port) return;
+      const t = this.cfg.portTrade;
+      const stores = mine.filter(b => b.type === 'warehouse' && b.road && !b.burning);
+      let carts = 0;
+      for (const good of Object.keys(t.sell)) {
+        for (const s of stores.slice().sort((a, c) => c.goods[good] - a.goods[good])) {
+          while (carts < t.cartsPerMonth) {
+            const load = Math.min(t.cartLoad, Math.floor(s.goods[good] - (t.keep[good] || 0)));
+            if (load < Math.min(t.cartLoad, 10)) break;
+            s.goods[good] -= load;
+            if (!this.sendCart(p.index, s, port, load, good, this.def('warehouse').shareSpeed || 2)) { s.goods[good] += load; break; }
+            carts++;
+          }
+        }
+      }
+      // Buying: one load of each good a month at most.
+      const hasSmithery = mine.some(b => b.type === 'smithery');
+      for (const good of Object.keys(t.buy)) {
+        if (good === 'iron' && !hasSmithery) continue;
+        const coming = [...this.walkers.values()].some(w => w.kind === 'cart' && w.good === good && w.owner === p.index && w.home === port.id);
+        if (coming || p[good] >= t.buyBelow[good]) continue;
+        const cost = t.buyLoad * t.buy[good];
+        if (p.money < cost) continue;
+        const store = stores.filter(s => this.storeRoom(s) >= t.buyLoad)
+          .map(s => ({ s, d: Math.abs(s.x - port.x) + Math.abs(s.y - port.y) })).sort((a, c) => a.d - c.d)[0];
+        if (!store) continue;
+        store.s.inTransit += t.buyLoad;
+        if (!this.sendCart(p.index, port, store.s, t.buyLoad, good, this.def('warehouse').shareSpeed || 2)) { store.s.inTransit -= t.buyLoad; continue; }
+        p.money -= cost;
+        p.portBuys = (p.portBuys || 0) + cost;
+        this.events.push({ kind: 'bought', player: p.index, x: port.x, y: port.y, text: 'Bought ' + t.buyLoad + ' ' + good + ' at the port (-' + cost + ')' });
+      }
+    }
+
+    // A cart reached the port: the ship pays for the goods.
+    portSells(wk, port) {
+      const t = this.cfg.portTrade, p = this.players[wk.owner];
+      const value = Math.round(wk.load * (t.sell[wk.good] || 0));
+      p.money += value;
+      p.portMonth = (p.portMonth || 0) + value;
+      this.events.push({ kind: 'sold', player: wk.owner, x: port.x, y: port.y, count: value, text: 'Sold ' + wk.load + ' ' + wk.good + ' at the port (+' + value + ')' });
+    }
+
+    // ------------------------------------------------ bandits
+    // Bandits block a busy road out in the wilderness: at least wildDistance tiles
+    // from any Hovel or better (tents don't count) and outside every Senate area,
+    // at the wild spot nearest a city.
+    banditSpot() {
+      const c = this.cfg.bandits;
+      const towns = [...this.buildings.values()].filter(b => b.type === 'house' && b.level >= 1 && b.pop > 0);
+      if (!towns.length) return null;
+      const senates = [...this.buildings.values()].filter(b => b.type === 'senate' && b.road && !b.burning);
+      let best = null;
+      for (const b of this.buildings.values()) {
+        if (b.type !== 'road' || !b.road) continue;
+        const i = this.idx(b.x, b.y);
+        if (this.roadUse[i] < c.minUse || this.bridge[i] || b.x < 3 || b.x > this.w - 4) continue;
+        let d = Infinity;
+        for (const h of towns) d = Math.min(d, Math.hypot(b.x - (h.x + h.w / 2), b.y - (h.y + h.h / 2)));
+        if (d < c.wildDistance) continue;
+        if (senates.some(s => this.inAuraOf(s, b))) continue;
+        if (!best || d < best.d || (d === best.d && this.roadUse[i] > best.use)) best = { x: b.x, y: b.y, d, use: this.roadUse[i] };
+      }
+      return best;
+    }
+
+    tickBandits() {
+      const c = this.cfg.bandits;
+      if (!c) return;
+      for (let i = 0; i < this.roadUse.length; i++) if (this.roadUse[i]) this.roadUse[i] *= 0.85;
+      if (this.blockade) {
+        const bl = this.blockade;
+        const fighting = [...this.walkers.values()].some(w => w.kind === 'fighter' && w.stage === 'fight');
+        if (!fighting) bl.strength = Math.min(c.strength, bl.strength + (c.regen || 0));
+        this.sendFighters();
+        return;
+      }
+      if (this.month < this.nextBandit) return;
+      const spot = this.banditSpot();
+      if (!spot) return;
+      this.nextBandit = this.month + Math.round(c.everyMonths * (0.6 + 0.8 * this.rnd()));
+      this.blockade = { x: spot.x, y: spot.y, strength: c.strength, since: this.month };
+      const near = this.nearestOwner(spot.x, spot.y);
+      this.events.push({ kind: 'blockade', player: near, x: spot.x, y: spot.y, text: 'Bandits are blocking a road! Carts and traders are stuck' });
+      this.sendFighters();
+    }
+
+    // The player whose houses are nearest a tile.
+    nearestOwner(x, y) {
+      let best = null;
+      for (const b of this.buildings.values()) {
+        if (b.type !== 'house' || b.owner < 0) continue;
+        const d = Math.hypot(b.x - x, b.y - y);
+        if (!best || d < best.d) best = { d, o: b.owner };
+      }
+      return best ? best.o : 0;
+    }
+
+    // Prefects from the nearest prefectures (either city) band together to fight.
+    sendFighters() {
+      const bl = this.blockade, c = this.cfg.bandits;
+      if (!bl) return;
+      const have = [...this.walkers.values()].filter(w => w.kind === 'fighter' && w.stage !== 'home').length;
+      let need = c.crew - have;
+      if (need <= 0) return;
+      const dist = this.roadDistances([[bl.x, bl.y]], c.crewRange);
+      const prefs = [];
+      for (const p of this.buildings.values()) {
+        if (p.type !== 'prefecture' || !p.road || p.burning || p.staff <= 0 || p.fighting) continue;
+        let d = Infinity, at = null;
+        for (const [x, y] of this.accessTiles(p)) {
+          const v = dist.get(this.idx(x, y));
+          if (v !== undefined && v < d) { d = v; at = [x, y]; }
+        }
+        if (at) prefs.push({ p, d, at });
+      }
+      prefs.sort((a, b) => a.d - b.d);
+      bl.noPrefects = prefs.length === 0 && have === 0;
+      for (const { p, at } of prefs) {
+        if (need <= 0) break;
+        const path = this.roadPath(at[0], at[1], [[bl.x, bl.y]]);
+        if (!path) continue;
+        if (p.walkerId) this.walkers.delete(p.walkerId);
+        const armed = this.goodsFor(p.owner, 'weapons') >= 1;
+        if (armed) this.spendGoods(p.owner, 'weapons', 1);
+        const wk = this.spawnWalker('fighter', p.owner, p, at[0], at[1], { path, stage: 'go', armed, t: 0 });
+        p.walkerId = wk.id; p.fighting = true;
+        need--;
+        if (path.length === 0) this.arrive(wk, p);
+      }
+    }
+
+    // A fighter at the blockade: every few steps the band lands blows; when the
+    // strength is gone the bandits flee, the prefects cheer and tear it down, then go home.
+    tickFighter(wk, home) {
+      const c = this.cfg.bandits, bl = this.blockade;
+      wk.t = (wk.t || 0) + 1;
+      if (wk.stage === 'fight') {
+        if (!bl) { wk.stage = 'cheer'; wk.t = 0; return; }
+        if (wk.t % c.fightEverySteps === 0) {
+          bl.strength -= c.blow * (wk.armed ? c.weaponBonus : 1);
+          bl.hit = this.stepCount;
+          if (bl.strength <= 0) {
+            this.blockade = null;
+            this.events.push({ kind: 'fled', player: wk.owner, x: bl.x, y: bl.y, text: 'The prefects drove the bandits off! The road is open' });
+            for (const f of this.walkers.values()) if (f.kind === 'fighter' && f.stage === 'fight') { f.stage = 'cheer'; f.t = 0; }
+          }
+        }
+        return;
+      }
+      if (wk.stage === 'cheer' && wk.t >= (c.cheerSteps || 12)) {
+        wk.stage = 'home';
+        wk.path = home ? this.roadPath(wk.x, wk.y, this.accessTiles(home)) : null;
+        if (!wk.path || wk.path.length === 0) this.arrive(wk, home);
       }
     }
 

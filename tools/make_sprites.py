@@ -256,6 +256,18 @@ def person(i, j, tunic, extra=None, f=0):
             d.rectangle([x-2, u-10, x+2, u-9], fill=hx('#b8874f')); d.point((x-1, u-11), fill=hx('#e0782a')); d.point((x+1, u-11), fill=hx('#7aa83a'))
         if extra == 'bundle':
             d.rectangle([x-4, u-7, x-2, u-5], fill=hx('#c9a26b'))
+        if extra == 'sword':   # prefect fighting: helmet, round shield, sword swinging up (f 0/1) and down (2/3)
+            d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
+            d.ellipse([x-5, u-7, x-2, u-3], fill=hx('#b8322a'), outline=hx('#d9a63a'))
+            if f < 2: d.line([(x+2, u-5), (x+4, u-11)], fill=hx('#dfe6ea')); d.point((x+2, u-5), fill=hx('#e9b98f'))
+            else: d.line([(x+2, u-4), (x+7, u-3)], fill=hx('#dfe6ea')); d.point((x+2, u-4), fill=hx('#e9b98f'))
+        if extra == 'cheer':   # prefect cheering: helmet, both arms (and sword) up
+            d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
+            d.line([(x-2, u-6), (x-3, u-10)], fill=hx('#e9b98f')); d.line([(x+2, u-6), (x+3, u-10)], fill=hx('#e9b98f'))
+            d.line([(x+3, u-10), (x+4, u-14)], fill=hx('#dfe6ea'))
+        if extra == 'hood':    # bandit: dark hood and a club
+            d.rectangle([x-2, u-9, x+2, u-7], fill=hx('#2b2622')); d.point((x, u-8), fill=hx('#e9b98f'))
+            d.line([(x+2, u-5), (x+5, u-9 + (f % 2) * 2)], fill=hx('#6b4528'))
     return draw
 
 CART_LOAD = 'grain'   # what a plain cart carries: grain, stone or iron
@@ -1002,7 +1014,7 @@ def wharf(i, j):
         rx, ry = R(P(i+1.05, j+1.35, Z)); d.ellipse([rx-3, ry-2, rx+3, ry+1], outline=hx('#c9a26b'))
     return draw
 
-def boat(f=0, facing='r'):
+def boat(f=0, facing='r', big=False):
     """Fishing boat seen from above at an angle (Caesar 3 style): a long pointed hull with a
     curled prow, open deck with benches, a fisherman, and a curved white sail with a red cross."""
     import math
@@ -1012,7 +1024,8 @@ def boat(f=0, facing='r'):
         ang = math.radians(22)
         ux, uy = math.cos(ang)*fl, math.sin(ang)          # along the hull (towards the prow)
         vx, vy = -math.sin(ang)*.5*fl, math.cos(ang)*.5   # across the hull, squashed for the view
-        def at(a, b, z=0): return (cx + ux*a + vx*b, cy + uy*a + vy*b - z)
+        k = 1.4 if big else 1
+        def at(a, b, z=0): return (cx + (ux*a + vx*b)*k, cy + (uy*a + vy*b)*k - z*k)
         bob = (0, 1, 0, -1)[f] * .4
         # wake ripples
         for k in range(3):
@@ -1043,7 +1056,7 @@ def boat(f=0, facing='r'):
         lo0, lo1 = at(-5, -1, 9), at(7, 1, 9)
         belly = (fl*bl, -1)
         sail = [y0, y1, (y1[0]+belly[0], y1[1]+7), (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1]), (y0[0]+belly[0], y0[1]+7)]
-        d.polygon([R(q) for q in sail], fill=hx('#f1ead6'), outline=hx('#7a6a4a'))
+        d.polygon([R(q) for q in sail], fill=hx('#e8d9b0') if big else hx('#f1ead6'), outline=hx('#7a6a4a'))
         # red cross on the sail, mapped onto the sail's own (slanted, bellied) shape
         TL, TR = y0, y1
         BR, BL = (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1])
@@ -1051,8 +1064,11 @@ def boat(f=0, facing='r'):
             top = lerp(TL, TR, u); bot = lerp(BL, BR, u); q = lerp(top, bot, v)
             return (q[0] + belly[0]*.5*math.sin(math.pi*v), q[1])
         def patch(u0, u1, v0, v1):
-            d.polygon([R(on_sail(u0, v0)), R(on_sail(u1, v0)), R(on_sail(u1, v1)), R(on_sail(u0, v1))], fill=hx('#b8322a'))
-        patch(.43, .57, .1, .9); patch(.1, .9, .42, .56)
+            d.polygon([R(on_sail(u0, v0)), R(on_sail(u1, v0)), R(on_sail(u1, v1)), R(on_sail(u0, v1))], fill=hx('#6a3fa8') if big else hx('#b8322a'))
+        if big:   # merchant ship: purple and gold stripes, oars along the side
+            for v0 in (.15, .45, .75): patch(0, 1, v0, v0 + .12)
+            for a in range(-8, 10, 3): d.line([R(at(a, 6, 1)), R(at(a - 2, 10, -2))], fill=hx('#4a2e1c'))
+        else: patch(.43, .57, .1, .9); patch(.1, .9, .42, .56)
         # shading on the sail's lee side
         d.line([R((y1[0]+belly[0], y1[1]+7)), R((lo1[0]+belly[0], lo1[1]))], fill=hx('#cfc4a6'))
         d.polygon([R(mt), R((mt[0]+5*fl, mt[1]+1 + f % 2)), R((mt[0], mt[1]+2))], fill=hx('#b8322a'))
@@ -1337,6 +1353,90 @@ def tree(kind):
     return draw_maker
 
 # ---------------------------------------------------------------- rendering
+def port(i, j):
+    """3x3 harbour on the shore: a white stone quay over the water with bollards, a big
+    timber treadwheel crane, a stone warehouse with a terracotta roof and arches, amphorae
+    and bales waiting, and a purple-sailed merchant ship moored alongside."""
+    shadow_box(i+.2, j+.15, 1.7, .9, 22)
+    def draw():
+        poly([P(i, j+1.5), P(i+3, j+1.5), P(i+3, j+3), P(i, j+3)], hx('#3f86bd'))     # deep water
+        for k in range(14):
+            x, y = R(P(i+random.uniform(.1, 2.9), j+random.uniform(1.8, 2.95))); d.line([(x, y), (x+3, y)], fill=hx('#7cbbe3'))
+        poly([P(i, j), P(i+3, j), P(i+3, j+1.5), P(i, j+1.5)], hx('#c9b48a'), hx('#8f7a50'))   # shore
+        Z = 5; a0, a1, b0, b1 = i+.05, i+2.95, j+.05, j+1.85
+        L, Rt = faces(a0, b0, a1-a0, b1-b0, -4, Z)
+        poly(L, hx('#d8d2c4')); poly(Rt, hx('#b9b2a2'))
+        for k in range(1, 12): ln(P(a0 + (a1-a0)*k/12, b1, -4), P(a0 + (a1-a0)*k/12, b1, Z), hx('#9c9482'))
+        ln(P(a0, b1, 0), P(a1, b1, 0), hx('#9c9482'))
+        poly([P(a0, b0, Z), P(a1, b0, Z), P(a1, b1, Z), P(a0, b1, Z)], hx('#e9e3d3'), hx('#8f877a'))
+        for k in range(1, 9): ln(P(a0 + (a1-a0)*k/9, b0, Z), P(a0 + (a1-a0)*k/9, b1, Z), hx('#d3ccba'))
+        for k in range(1, 5): ln(P(a0, b0 + (b1-b0)*k/5, Z), P(a1, b0 + (b1-b0)*k/5, Z), hx('#d3ccba'))
+        for u in (.4, 1.2, 2.0, 2.7):   # bollards on the quay edge
+            q = R(P(i+u, b1-.08, Z)); d.rectangle([q[0]-1, q[1]-3, q[0]+1, q[1]], fill=hx('#4a3a2e'))
+        # stone warehouse with arches and a terracotta roof (back left)
+        wall_box(i+.15, j+.15, 1.5, .8, Z, Z+14, 'plaster', band=False)
+        for k in range(3): on_L(i+.3+k*.45, i+.55+k*.45, j+.95, Z, Z+9, hx('#4a3226'), arch=True)
+        gable_i(i+.1, j+.1, 1.6, .9, Z+14, 9)
+        # treadwheel crane (right): A-frame, jib over the water, rope and a hanging bale
+        cx0, cy0 = i+2.3, j+.6
+        for (u, v) in ((cx0-.25, cy0-.2), (cx0+.25, cy0-.2), (cx0-.25, cy0+.2), (cx0+.25, cy0+.2)):
+            ln(P(u, v, Z), P(cx0, cy0, Z+26), hx('#5a3a22'))
+        jt = P(cx0+.1, cy0+1.4, Z+30); ln(P(cx0, cy0, Z+26), jt, hx('#6b4528'))
+        ln(jt, (jt[0], jt[1]+20), hx('#c9a26b'))
+        bx, by = R((jt[0], jt[1]+20)); d.rectangle([bx-3, by, bx+3, by+5], fill=hx('#b8874f'), outline=hx('#5a3a22'))
+        wc = R(P(cx0, cy0-.05, Z+10)); d.ellipse([wc[0]-8, wc[1]-11, wc[0]+8, wc[1]+11], outline=hx('#6b4528'))
+        for a in range(0, 360, 45):
+            import math
+            d.line([wc, (wc[0]+7*math.cos(math.radians(a)), wc[1]+10*math.sin(math.radians(a)))], fill=hx('#8b5a3a'))
+        # amphorae and bales on the quay
+        for q, (a, b) in enumerate([(i+.4, j+1.3), (i+.55, j+1.4), (i+.7, j+1.3), (i+1.0, j+1.45), (i+1.2, j+1.35)]):
+            p_ = R(P(a, b, Z)); d.ellipse([p_[0]-2, p_[1]-6, p_[0]+2, p_[1]], fill=hx('#c8673a'), outline=hx('#7a3b20'))
+        for (a, b) in ((i+1.6, j+1.3), (i+1.8, j+1.45)):
+            wall_box(a, b, .25, .22, Z, Z+5, 'wood', top='#b8874f')
+    return draw
+
+def port_ship():
+    """The port with its moored merchant ship."""
+    def mk(i, j):
+        a = port(i, j)
+        def draw():
+            a()
+            global OX, OY
+            ox, oy = OX, OY
+            q = P(i+2.0, j+2.7); OX, OY = OX + (q[0] - P(.5, .5)[0]), OY + (q[1] - P(.5, .5)[1])
+            boat(1, 'r', True)()
+            OX, OY = ox, oy
+        return draw
+    return mk
+
+def harbour_site():
+    """Where the one port can go: a stone mooring post with a ring and a little anchor sign."""
+    def draw():
+        c = R(P(.5, .5))
+        d.ellipse([c[0]-9, c[1]-3, c[0]+9, c[1]+4], outline=hx('#f2c14e'))
+        d.rectangle([c[0]-2, c[1]-12, c[0]+2, c[1]], fill=hx('#d8d2c4'), outline=hx('#7a7266'))
+        d.ellipse([c[0]-3, c[1]-8, c[0]+3, c[1]-4], outline=hx('#4a3a2e'))
+        a = (c[0]+7, c[1]-14)   # anchor sign
+        d.line([a, (a[0], a[1]+8)], fill=hx('#2b2622')); d.line([(a[0]-2, a[1]+1), (a[0]+2, a[1]+1)], fill=hx('#2b2622'))
+        d.arc([a[0]-3, a[1]+4, a[0]+3, a[1]+10], 0, 180, fill=hx('#2b2622'))
+    return draw
+
+def blockade(i, j):
+    """Bandits' road block: sharpened stakes, an overturned cart, crates and a black rag flag."""
+    shadow_box(i+.1, j+.3, .8, .4, 8)
+    def draw():
+        for k in range(6):
+            u = i + .1 + k*.16
+            ln(P(u, j+.35, 0), P(u+.05, j+.55, 11), hx('#5a3a22')); ln(P(u+.02, j+.35, 0), P(u+.07, j+.55, 11), hx('#7a5232'))
+        ln(P(i+.05, j+.45, 4), P(i+1.0, j+.45, 4), hx('#4a2e1c'))
+        wall_box(i+.15, j+.6, .3, .25, 0, 5, 'wood', top='#8b5a3a')
+        wall_box(i+.55, j+.65, .25, .25, 0, 4, 'wood', top='#8b5a3a')
+        wc = R(P(i+.8, j+.3, 4)); d.ellipse([wc[0]-4, wc[1]-4, wc[0]+4, wc[1]+4], outline=hx('#3a2418'))
+        d.line([(wc[0]-3, wc[1]), (wc[0]+3, wc[1])], fill=hx('#3a2418'))
+        fp = P(i+.1, j+.4, 0); ln(fp, (fp[0], fp[1]-22), hx('#3a2418'))
+        tx, ty = R((fp[0], fp[1]-22)); d.polygon([(tx+1, ty), (tx+9, ty+3), (tx+5, ty+4), (tx+1, ty+6)], fill=hx('#1c1a1a'))
+    return draw
+
 def render(maker, w=1, seed=1, flat=False):
     """Draw one sprite. Returns (PIL image at SCALE, anchor x, anchor y): the anchor is
     where the top corner of the footprint, P(0, 0), sits in the image."""
@@ -1391,11 +1491,13 @@ add('farm_tools', farm_tools, 3, seed=1)
 for gd in GOOD_KINDS:
     for n in (1, 2, 3, 4): add('good_%s%d' % (gd, n), lambda i, j, gd=gd, n=n: good_stack(i, j, gd, n))
 for f in range(4): add('boat%d' % f, lambda f=f: boat(f), flat=True)
+for f in range(4): add('ship%d' % f, lambda f=f: boat(f, 'r', True), flat=True)
+add('port', port, 3); add('port_ship', port_ship(), 3); add('harbour', harbour_site, flat=True); add('blockade', blockade)
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
         'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3), 'senate': (senate, 3),
-        'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3)}
+        'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3), 'port': (port, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, seed=70+f)
@@ -1408,6 +1510,9 @@ for f in range(4):
     add('firefighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'water', f))
     add('cart%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, False, f))
     add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
+    add('fighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'sword', f))
+    add('cheer%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'cheer', f))
+    add('bandit%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#3b3430', 'hood', f))
     for fc in ('u', 'd'):   # walking up the screen (away) and down (toward us)
         add('prefect%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'helmet', f, fc))
         add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))
