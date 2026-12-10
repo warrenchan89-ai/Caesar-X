@@ -968,6 +968,9 @@
           people: txt(x, 31, '', 14, COLORS.ink),
           mood: txt(x + 110, 31, '', 14, COLORS.ink),
           stats: txt(x, 51, '', 13, COLORS.dim),
+          // Job shares roll up one at a time; goods slide past like a ticker.
+          pct: this.masked(txt(x + 100, 51, '', 13, '#ffb347'), x + 100, 50, 110, 18),
+          goods: this.masked(txt(x + 215, 51, '', 13, COLORS.dim), x + 215, 50, 225, 18),
           tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(2, 2, 2, 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
           fire: this.makeFireBadge(i),
@@ -991,6 +994,15 @@
         'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
         'P2: arrows move · ,/. or Num1-9 / Num. tool · Enter/Num0 build · [ ] tax     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
+    }
+
+    // Show a text only inside a box (for the scrolling readouts).
+    masked(t, x, y, w, h) {
+      const m = this.make.graphics({}, false);
+      m.fillStyle(0xffffff); m.fillRect(x, y, w, h);
+      t.setMask(m.createGeometryMask());
+      t.box = { x, y, w, h };
+      return t;
     }
 
     // A fire alarm for each player, just under the top bar on their side: a flame
@@ -1041,6 +1053,15 @@
     updateHud() {
       const sim = this.sim;
       this.updateFireBadges();
+      // Music follows the city that is furthest along: tents/hovels, any House, a Senate.
+      if (window.CaesarMusic) {
+        let st = 0;
+        for (const b of sim.buildings.values()) {
+          if (b.type === 'senate') { st = 2; break; }
+          if (b.type === 'house' && b.level >= 2 && b.pop > 0) st = 1;
+        }
+        CaesarMusic.setStage(st);
+      }
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
@@ -1051,10 +1072,23 @@
         P.mood.setText('Mood ' + Math.round(p.mood) + (p.moodReason === 'happy' ? '  (happy)' : '  - ' + p.moodReason));
         P.mood.setColor(happy ? '#9be07a' : p.mood < CFG.moodToLeave ? '#ff6b5e' : '#ffb347');
         const ts = p.tierShare || [], pct = v => v == null ? '-' : Math.round(v * 100) + '%';
-        const short = ts.some(v => v != null && v < 0.99) ? ' (food ' + pct(ts[0]) + ', prefects ' + pct(ts[1]) + ', other ' + pct(ts[2]) + ')' : '';
-        this.fitText(P.stats, 'Jobs ' + p.employed + '/' + p.jobs + short + '  ·  Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
+        P.stats.setText('Jobs ' + p.employed + '/' + p.jobs);
+        // Share of jobs filled, by group: one at a time, rolling up from below every 2.2 s.
+        const now = this.time.now;
+        const shares = ts.some(v => v != null && v < 0.99)
+          ? [['food', ts[0]], ['prefects', ts[1]], ['other', ts[2]]].filter(([, v]) => v != null).map(([k, v]) => k + ' ' + pct(v))
+          : ['all jobs filled'];
+        const k = Math.floor(now / 2200) % shares.length, since = now % 2200;
+        P.pct.setText(shares[k]).setColor(shares.length > 1 ? '#ffb347' : COLORS.dim);
+        P.pct.setY(P.pct.box.y + 1 + (since < 300 ? 16 * (1 - since / 300) : 0));
+        // Goods: a ticker sliding left, so it reads left to right.
+        const goods = 'Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
           (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') +
-          '  ·  Stone ' + Math.floor(p.stone) + '  Iron ' + Math.floor(p.iron) + '  Tools ' + Math.floor(p.tools) + '  Arms ' + Math.floor(p.weapons), 440);
+          '  ·  Stone ' + Math.floor(p.stone) + '  ·  Iron ' + Math.floor(p.iron) + '  ·  Tools ' + Math.floor(p.tools) + '  ·  Arms ' + Math.floor(p.weapons) + '        ';
+        P.goods.setText(goods);
+        const one = P.goods.width;
+        P.goods.setText(goods + goods);
+        P.goods.setX(P.goods.box.x - (now * 0.035) % Math.max(1, one));
         const cur = this.cursors[i];
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
