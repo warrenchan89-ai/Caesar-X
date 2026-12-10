@@ -1151,7 +1151,10 @@
         }
         if (!d || !d.fireRate) continue;
         const levelBoost = b.type === 'house' ? cfg.houseLevels[b.level].fireRateFactor : 1;
-        b.risk += d.fireRate * (cfg.fire.riskFactor || 1) * levelBoost * (0.5 + this.rnd());
+        // Young cities (under earlyPop people) catch fire at half the rate.
+        const owner = this.players[b.owner];
+        const early = owner && cfg.fire.earlyPop && owner.pop < cfg.fire.earlyPop ? (cfg.fire.earlyFactor || 1) : 1;
+        b.risk += d.fireRate * (cfg.fire.riskFactor || 1) * levelBoost * early * (0.5 + this.rnd());
         if (b.risk >= 100) {
           b.burning = cfg.fire.burnMonths;
           const coming = this.sendFireCrew(b);

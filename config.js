@@ -183,6 +183,7 @@ window.CONFIG = {
     burnMonths: 3,         // months a fire burns (spreading) before the building is rubble
     spreadRisk: 25,        // fire risk added to neighbours each month while burning
     riskFactor: 1.5,         // every building's fireRate is multiplied by this
+    earlyPop: 500, earlyFactor: 0.5, // fire risk x0.5 in a city until it has earlyPop people (each city on its own)
     prefectCut: 0.5,       // a prefect walking past keeps this share of the risk (0.5 = halves it, 0 = resets it)
     crewRange: 20,         // a prefect runs at most this many road tiles to a well, and again from the well to the fire
     crewSpeed: 1,          // road tiles a prefect runs each step when fighting a fire (people are slow)

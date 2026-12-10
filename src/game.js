@@ -1414,7 +1414,7 @@
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Workers go to food (farms, wharfs, markets) first, then prefectures, then the rest.\n' +
         '               A house drops a level only after 2 months short; its extra family moves to a house with room.\n\n' +
-        'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk.\n' +
+        'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk. Half the risk until a city has ' + CFG.fire.earlyPop + ' people.\n' +
         '               A building that catches fire is lost. A prefect who brings water from a well ends the\n' +
         '               fire at once, before it spreads to the neighbours. Clear the rubble and rebuild.\n\n' +
         'SENATE    Key 0. One each, costs money + stone; build it where at least half your people live. Inside its gold circle:\n' +

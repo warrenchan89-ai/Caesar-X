@@ -1015,4 +1015,20 @@ test('a blockade stops carts; prefects band together and drive the bandits off (
   if (process.env.SHOW) console.log('steps to clear', plain, armed);
 });
 
+
+test('fire risk is halved in a city until it has 500 people', () => {
+  const grow = pop => {
+    const sim = freshSim({ realFire: true });
+    sim.players[0].money = 9999;
+    sim.place(0, 'market', 10, sim.mainRoadY + 1);
+    const m = sim.buildingAt(10, sim.mainRoadY + 1);
+    sim.players[0].pop = pop;
+    sim.updateTotals = () => {};
+    let total = 0;
+    for (let k = 0; k < 200; k++) { m.risk = 0; sim.rnd = () => 0.5; sim.tickFire(); total += m.risk; }
+    return total;
+  };
+  const small = grow(100), big = grow(600);
+  assert.ok(Math.abs(small / big - 0.5) < 1e-9, small + ' vs ' + big);
+});
 console.log(passed + ' tests passed');
