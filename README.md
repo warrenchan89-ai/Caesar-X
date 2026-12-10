@@ -19,8 +19,8 @@ unzip it, and double-click `index.html`. It opens in your web browser. No instal
 | | Player 1 (left hand side) | Player 2 (right hand side) |
 |---|---|---|
 | Move cursor | W A S D | Arrow keys |
-| Pick building | Q / E, or 1–8 | , / . or Numpad 1–8 |
-| Build | Space | Enter or Numpad 0 |
+| Pick building | Q / E, or 1–8 | , / . or Numpad 0–9 |
+| Build | Space | Enter or Numpad Enter |
 | Draw a line of roads | Hold Space while moving | Hold Enter while moving |
 | Tax down / up | Z / X | [ / ] or Numpad − / + |
 

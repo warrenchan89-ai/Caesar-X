@@ -43,6 +43,7 @@ window.CONFIG = {
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
+  wellsShared: true,        // any well waters both cities' houses (from the start)
   startMoney: 1000,         // denarii each player starts with
   defaultTax: 8,            // tax rate % at the start
   minTax: 0,
@@ -119,7 +120,7 @@ window.CONFIG = {
                   shoalNear: 8 },   // full catch when a fish shoal is within this many water tiles; less the further the boat sails
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
                   serveRange: 20,                   // families walk up to this many road tiles to their nearest market
-                  cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
+                  cartLoad: 10, linkRange: 40, fetchRange: 999,   // linkRange = max road tiles to pass food to another market; fetchRange = how far a hungry market fetches from any warehouse
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2, onePerPlayer: true,

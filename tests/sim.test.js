@@ -814,7 +814,8 @@ test('linked cities: Senate auras touch -> shared water, prefects, markets and g
   assert.ok(sim.place(1, 'senate', 20 + 2 * R + 6, y + 1).ok, 'far apart');
   sim.refreshAccess();
   assert.ok(!sim.linked, 'auras apart: separate');
-  // player 1's house can't use player 0's well while separate
+  // with wellsShared off, player 1's house can't use player 0's well while separate
+  sim.cfg.wellsShared = false;
   sim.place(0, 'well', 30, y - 2);
   sim.place(1, 'house', 31, y - 1);
   sim.refreshAccess();
@@ -895,13 +896,14 @@ test('far farms cart to a warehouse; it sends food on to the warehouse near a hu
   for (const x of [120, 123, 126]) { fertile(sim, x, y + 1, 3, 3); assert.ok(sim.place(0, 'farm', x, y + 1).ok); }
   sim.place(0, 'warehouse', 130, y + 1);
   const farStore = sim.buildingAt(130, y + 1);
-  let maxFar = 0, maxHome = 0;
+  let maxFar = 0, maxHome = 0, toStore = false;
   for (let m = 0; m < 14; m++) {
     run(sim, 1);
+    toStore = toStore || sim.buildingAt(120, y + 1).toStore;   // set in months a full load leaves
     maxFar = Math.max(maxFar, farStore.goods.grain + farStore.inTransit);
     maxHome = Math.max(maxHome, home.goods.grain);
   }
-  assert.ok(sim.buildingAt(120, y + 1).toStore, 'farm sends to the warehouse');
+  assert.ok(toStore, 'farm sends to the warehouse');
   assert.ok(maxFar > 0, 'far warehouse got grain');
   assert.ok(maxHome > 0 || mk.stock > 0, 'grain reached the main city: home ' + maxHome + ', market ' + mk.stock);
   const fed = [...sim.buildings.values()].filter(b => b.type === 'house' && b.fed).length;
@@ -1043,5 +1045,30 @@ test('both players are told: heat wave when a city reaches 500, bandits from 1,5
   sim.totalPop = 1500; sim.tickBandits();
   assert.ok(sim.events.some(e => e.kind === 'banditsactive'));
   assert.strictEqual(sim.nextBandit, 40 + sim.cfg.bandits.firstDelay);
+});
+
+test('wells are shared by both cities from the start', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[1].money = 999;
+  assert.ok(sim.place(0, 'well', 10, y - 2).ok);
+  assert.ok(sim.place(1, 'house', 11, y - 1).ok);
+  sim.refreshAccess();
+  assert.ok(sim.buildingAt(11, y - 1).water, "player 2's house uses player 1's well");
+});
+
+test('a hungry market fetches food from a warehouse far beyond its link range', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9999;
+  workers(sim, 0, 4, 12);
+  sim.place(0, 'market', 8, y + 1);
+  const mk = sim.buildingAt(8, y + 1);
+  sim.place(0, 'warehouse', 120, y + 1);
+  const far = sim.buildingAt(120, y + 1);
+  far.goods.fish = 200; far.goods.grain = 200; sim.updateTotals();
+  run(sim, 6);
+  assert.ok(far.goods.fish < 200, 'fish fetched: ' + far.goods.fish);
+  assert.ok(mk.fish > 0 || mk.fishTransit > 0 || [...sim.buildings.values()].some(b => b.type === 'house' && b.hasFish), 'fish reached the market');
 });
 console.log(passed + ' tests passed');

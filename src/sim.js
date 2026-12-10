@@ -463,11 +463,14 @@
       return { kind: 'well', radius: d.radius };
     }
 
+    // Wells water both cities' houses from the start (cfg.wellsShared); otherwise only linked cities share.
+    wellFor(wl, player) { return this.cfg.wellsShared || this.ally(wl.owner, player); }
+
     refreshWater() {
       const wells = [...this.buildings.values()].filter(b => b.type === 'well');
       for (const wl of wells) { const k = this.wellKind(wl, wl.owner); wl.kind = k.kind; wl.radius = k.radius; }
       for (const b of this.buildings.values()) {
-        if (b.type === 'house') b.water = wells.some(wl => this.ally(wl.owner, b.owner) && rectGap(wl, b) <= wl.radius);
+        if (b.type === 'house') b.water = wells.some(wl => this.wellFor(wl, b.owner) && rectGap(wl, b) <= wl.radius);
       }
     }
 
@@ -768,7 +771,7 @@
         const k = this.wellKind(fake, player);
         const houses = new Set();
         for (const b of this.buildings.values()) {
-          if (b.type === 'house' && b.owner === player && rectGap(b, fake) <= k.radius) houses.add(b.id);
+          if (b.type === 'house' && (b.owner === player || this.cfg.wellsShared) && rectGap(b, fake) <= k.radius) houses.add(b.id);
         }
         return { roads: new Map(), buildings: houses, radius: k.radius, kind: k.kind };
       }
@@ -777,7 +780,7 @@
         // and its food (the nearest market by road, families walk up to serveRange).
         const wells = new Set();
         for (const b of this.buildings.values()) {
-          if (b.type === 'well' && this.ally(b.owner, player) && !b.burning && rectGap(b, fake) <= (b.radius || this.def('well').radius)) wells.add(b.id);
+          if (b.type === 'well' && this.wellFor(b, player) && !b.burning && rectGap(b, fake) <= (b.radius || this.def('well').radius)) wells.add(b.id);
         }
         const r = this.cfg.houseRoadReach, starts = [];
         for (let yy = y - r; yy < y + d.h + r; yy++) for (let xx = x - r; xx < x + d.w + r; xx++) {
@@ -1105,7 +1108,7 @@
       // Road tiles a prefect can fill a bucket from: within reach of one of the owner's wells.
       const wellTiles = new Set();
       for (const w of this.buildings.values()) {
-        if (w.type !== 'well' || !this.ally(w.owner, b.owner)) continue;
+        if (w.type !== 'well' || !this.wellFor(w, b.owner)) continue;
         for (let y = w.y - reach; y <= w.y + reach; y++) for (let x = w.x - reach; x <= w.x + reach; x++) {
           const i = this.inside(x, y) ? this.idx(x, y) : -1;
           if (i >= 0 && toFire.has(i)) wellTiles.add(i);
@@ -1394,7 +1397,9 @@
             const aim = Math.max(cfg.marketReserve, Math.ceil(2 * per * (served.get(mk.id) || 0)));
             for (let n = 0; n < md.chainCartsPerMonth && level(mk) < aim / 2; n++) {
               const has = s => s.goods[food] >= md.cartLoad;
-              const src = this.nearestStore(mk, md.linkRange, has, 'tradepost') || this.nearestStore(mk, md.linkRange, has);
+              // Nearby first (trading post, then warehouse); failing that, any warehouse the roads reach.
+              const src = this.nearestStore(mk, md.linkRange, has, 'tradepost') || this.nearestStore(mk, md.linkRange, has) ||
+                this.nearestStore(mk, md.fetchRange || 999, has);
               if (!src) break;
               const load = Math.min(md.chainCartLoad, Math.floor(src.goods[food]), aim - level(mk));
               if (load < md.cartLoad || !this.sendCart(p.index, src, mk, load, food)) break;

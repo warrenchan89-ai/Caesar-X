@@ -65,10 +65,10 @@
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
-      prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
+      prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter'],
       taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
       tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
-      group: ['Numpad9'], senate: ['NumpadDecimal'],
+      group: ['Numpad9'], senate: ['Numpad0', 'NumpadDecimal'],   // Numpad 0 = Senate / trade / port, like key 0 for player 1
     },
   ];
 
@@ -1124,7 +1124,7 @@
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
         'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
-        'P2: arrows move · ,/. or Num1-9 / Num. tool · Enter/Num0 build · [ ] tax     ' +
+        'P2: arrows move · ,/. or Num0-9 tool · Enter build · [ ] tax     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -1461,7 +1461,7 @@
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 and . pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
