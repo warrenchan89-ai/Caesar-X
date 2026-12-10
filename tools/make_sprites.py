@@ -2101,6 +2101,102 @@ def gatehouse2(i, j, along_x=True):
         bx, by = R((fp[0], fp[1]-9)); d.rectangle([bx+1, by, bx+5, by+6], fill=hx('#b8322a')); d.point((bx+3, by+3), fill=hx('#e8b923'))
     return draw
 
+# --- Quarry v4 (approved by Warren 2026-12-10): current pit + ladder, A-frame crane, big drum treadwheel ---
+def wheel_ij(ic, jc, zc, r):
+    # thick wheel standing in the plane j = jc (axle along j), projected through P
+    rz = r*TT/ZS; DEP = .2
+    ring = lambda rr, o: [P(ic + rr*math.cos(t), jc + o, zc + rr/r*rz*math.sin(t)) for t in [k*math.pi/32 for k in range(64)]]
+    def draw_ring(pts, col, w=1):
+        d.line([R(p) for p in pts] + [R(pts[0])], fill=col, width=w)
+    # back rim
+    draw_ring(ring(r, -DEP), hx('#3a2418'), 2)
+    draw_ring(ring(r*.86, -DEP), hx('#4a2e1c'))
+    # tread boards across the rim (the drum's thickness)
+    for k in range(64):
+        t = k*math.pi/32
+        a = P(ic + r*math.cos(t), jc - DEP, zc + rz*math.sin(t)); b = P(ic + r*math.cos(t), jc, zc + rz*math.sin(t))
+        ln(a, b, hx('#a8743f') if k % 4 else hx('#5a3a22'))
+    # back spokes peek through
+    for k in range(8):
+        t = k*math.pi/4 + math.pi/8
+        ln(P(ic, jc-DEP, zc), P(ic + r*.86*math.cos(t), jc-DEP, zc + rz*.86*math.sin(t)), hx('#5a3a22'))
+    # axle
+    ln(P(ic, jc-DEP-.06, zc), P(ic, jc+.06, zc), hx('#2b1f18'))
+    # front face: thick rim + thick spokes
+    for k in range(8):
+        t = k*math.pi/4
+        p0, p1 = P(ic, jc, zc), P(ic + r*.88*math.cos(t), jc, zc + rz*.88*math.sin(t))
+        d.line([R(p0), R(p1)], fill=hx('#7c5230'), width=2)
+    draw_ring(ring(r, 0), hx('#3a2418'), 2)
+    draw_ring(ring(r*.93, 0), hx('#b07a44'), 2)
+    draw_ring(ring(r*.84, 0), hx('#4a2e1c'))
+    c = R(P(ic, jc, zc)); d.ellipse([c[0]-2, c[1]-2, c[0]+2, c[1]+2], fill=hx('#3a2418'))
+
+def quarry4(i, j):
+    shadow_box(i+1.35, j+.2, .4, .45, 32)
+    shadow_box(i+.2, j+1.3, .6, .5, 10)
+    def draw():
+        poly([P(i+.05, j+.05), P(i+1.95, j+.05), P(i+1.95, j+1.95), P(i+.05, j+1.95)], hx('#cbc3b0'), hx('#8a8272'))
+        for _ in range(30):
+            x, y = R(P(i+random.uniform(.1, 1.9), j+random.uniform(.1, 1.9)))
+            d.point((x, y), fill=random.choice((hx('#a69d88'), hx('#ddd6c6'))))
+        GROUND = hx('#cbc3b0')
+        def pit(i0, j0, i1, j1, z0, z1, wall_l, wall_r, floor):
+            poly([P(i0, j0, z0), P(i1, j0, z0), P(i1, j0, z1), P(i0, j0, z1)], hx(wall_l), hx('#6b6352'))
+            poly([P(i0, j0, z0), P(i0, j1, z0), P(i0, j1, z1), P(i0, j0, z1)], hx(wall_r), hx('#6b6352'))
+            poly([P(i0, j0, z1), P(i1, j0, z1), P(i1, j1, z1), P(i0, j1, z1)], hx(floor))
+            for k in range(1, 4):
+                a = P(i0 + (i1-i0)*k/4, j0, z0-1); ln(a, (a[0], a[1] + (z0-z1)*ZS*.6), hx('#8a8272'))
+            above = GROUND if z0 == 0 else hx(rimcol[0])
+            poly([P(i0, j1, z0), P(i1, j1, z0), P(i1, j1, z1-1), P(i0, j1, z1-1)], above)
+            poly([P(i1, j0, z0), P(i1, j1, z0), P(i1, j1, z1-1), P(i1, j0, z1-1)], above)
+            ln(P(i0, j1, z0), P(i1, j1, z0), hx('#8a8272')); ln(P(i1, j0, z0), P(i1, j1, z0), hx('#8a8272'))
+        rimcol = ['#a69d88']
+        pit(i+.2, j+.2, i+1.2, j+1.15, 0, -7, '#a69d88', '#bdb4a0', '#a69d88')
+        pit(i+.38, j+.36, i+.95, j+.9, -7, -14, '#8a8170', '#9c937e', '#857c68')
+        stone_blocks(i+.6, j+.42, 2, -14)
+        # ladder standing up out of the deep floor, poking above the rim.
+        # Below ground it is clipped to the pit opening, so the near rim hides its foot.
+        lb, lt = (i+.5, j+.62, -14), (i+.44, j+.5, 9)
+        def at(z):
+            t = (z-lb[2])/(lt[2]-lb[2]); return lb[0]+(lt[0]-lb[0])*t, lb[1]+(lt[1]-lb[1])*t
+        def ladder(z0, z1):
+            for o in (-.07, .07):
+                a0, a1 = at(z0), at(z1)
+                ln(P(a0[0]+o, a0[1], z0), P(a1[0]+o, a1[1], z1), hx('#5a3a22'))
+                ln(P(a0[0]+o+.02, a0[1], z0), P(a1[0]+o+.02, a1[1], z1), hx('#9a6a3e'))
+            for zz in range(-12, 9, 3):
+                if z0 <= zz <= z1:
+                    ci, cj = at(zz); ln(P(ci-.07, cj, zz), P(ci+.08, cj, zz), hx('#c8925a'))
+        before = d._image.copy()
+        ladder(-14, 0)
+        m = Image.new('L', before.size, 0)
+        ImageDraw.Draw(m).polygon([R(P(i+.2, j+.2)), R(P(i+1.2, j+.2)), R(P(i+1.2, j+1.15)), R(P(i+.2, j+1.15))], fill=255)
+        d._image.paste(Image.composite(d._image.copy(), before, m))
+        ladder(0, 9)
+        stone_blocks(i+1.35, j+1.3, 4)
+        stone_blocks(i+1.45, j+1.4, 2, 4)
+        wall_box(i+.2, j+1.35, .6, .45, 0, 7, 'wood')
+        gable_i(i+.15, j+1.3, .7, .55, 7, 4, col=hx('#a0522d'), wall=WD)
+        # crane: A-frame with its legs on the grid (spread along j), jib over the pit
+        fa, fb = P(i+1.3, j+.3), P(i+1.7, j+.3); top = P(i+1.5, j+.3, 32)
+        ln(fa, top, hx('#6b4528')); ln(fb, top, hx('#6b4528'))
+        ln((fa[0]+1, fa[1]), (top[0]+1, top[1]), hx('#9a6a3e'))
+        ln(lerp(fa, top, .45), lerp(fb, top, .45), hx('#6b4528'))
+        jib = P(i+.7, j+.62, 32)
+        ln(top, jib, hx('#5a3a22')); ln((top[0], top[1]+1), (jib[0], jib[1]+1), hx('#8b5a3a'))
+        c = R(jib); d.ellipse([c[0]-2, c[1]-2, c[0]+2, c[1]+2], outline=hx('#3a2418'))
+        hook = P(i+.7, j+.62, -4)
+        ln(jib, hook, hx('#3a2418'))
+        bx, by = R(hook); d.rectangle([bx-2, by, bx+2, by+3], fill=hx('#e4ddd0'), outline=hx('#8a8478'))
+        # big treadwheel beside the crane, on two posts, rope up to the crane top
+        WI, WJ, WZ, WR = i+1.55, j+.66, 15, .46
+        for o in (-.27, .07):
+            ln(P(WI-.08, WJ+o), P(WI, WJ+o, WZ), hx('#5a3a22')); ln(P(WI+.08, WJ+o), P(WI, WJ+o, WZ), hx('#5a3a22'))
+        wheel_ij(WI, WJ, WZ, WR)
+        ln(P(WI, WJ, WZ), top, hx('#3a2418'))
+    return draw
+
 def render(maker, w=1, seed=1, flat=False):
     """Draw one sprite. Returns (PIL image at SCALE, anchor x, anchor y): the anchor is
     where the top corner of the footprint, P(0, 0), sits in the image."""
@@ -2146,7 +2242,7 @@ add('plot', plot)
 add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
-add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse3, 3)
+add('quarry', quarry4, 2); add('mine', mine, 2); add('warehouse', warehouse3, 3)
 add('senate', senate2, 3)
 # Phase 2 round 3
 add('wharf', wharf, 2); add('smithery', smithery, 2); add('villa', villa1)
@@ -2160,7 +2256,7 @@ add('port', port, 3); add('port_ship', port_ship(), 3); add('harbour', harbour_s
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
-        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3),
+        'quarry': (quarry4, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3),
         'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3), 'port': (port, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
