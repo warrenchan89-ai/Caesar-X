@@ -465,7 +465,7 @@ test('inside the aura: more tax, more output, faster carts and instant house lev
   assert.strictEqual(h1.level, 1, 'outside house moved one step');
 });
 
-test('the aura stops at its radius and needs the Senate on a road', () => {
+test('the aura stops at its radius; the Senate needs no road (Warren 2026-12-10)', () => {
   const sim = freshSim();
   const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
   sim.players[0].money = 5000;
@@ -480,7 +480,7 @@ test('the aura stops at its radius and needs the Senate on a road', () => {
   stoneIn(off, 0, 40, 100);
   off.place(0, 'house', 12, y - 9);
   assert.ok(off.place(0, 'senate', 10, y - 7).ok);
-  assert.ok(!off.buildingAt(12, y - 9).aura, 'Senate not on a road: no aura');
+  assert.ok(off.buildingAt(12, y - 9).aura, 'Senate off the road still has its aura');
 });
 
 function fireTown(sim, withWell) {
@@ -1300,5 +1300,96 @@ test('raiders cannot get through a gatehouse; settlers and carts still use the r
   ring(sim, 0, 5, y - 5, 15, y + 5);
   assert.ok(!sim.raiderOpen(5, y) && sim.isRoad(5, y) && sim.passable(5, y));
   assert.ok(!sim.outside[sim.idx(10, y)]);
+});
+
+test('a Senate inside a closed wall ring has twice the aura', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY, R = CONFIG.buildings.senate.auraRadius;
+  sim.players[0].money = 99999;
+  stockpile(sim, 0, 150, y + 30, { stone: 5000 });
+  const s = sim.addBuilding('senate', 0, 40, y - 6);
+  const far = sim.addBuilding('house', 0, 41 + R + 5, y - 5);
+  sim.refreshAccess();
+  assert.strictEqual(sim.auraRadius(s), R);
+  assert.ok(!far.aura);
+  ring(sim, 0, 34, y - 12, 48, y + 4);
+  assert.ok(s.walled);
+  assert.strictEqual(sim.auraRadius(s), 2 * R);
+  assert.ok(far.aura, 'reached by the doubled aura (even outside the walls)');
+});
+
+test('building a road onto your wall makes a gatehouse; only the road is paid', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 1000;
+  stockpile(sim, 0, 150, y + 30, { stone: 100 });
+  assert.ok(sim.place(0, 'wall', 20, y - 3).ok);
+  const money = sim.players[0].money;
+  const r = sim.place(0, 'road', 20, y - 3);
+  assert.ok(r.ok && r.gate);
+  assert.ok(sim.isRoad(20, y - 3) && sim.isGate(sim.buildingAt(20, y - 3)));
+  assert.strictEqual(sim.players[0].money, money - CONFIG.buildings.road.cost);
+  assert.ok(!sim.raiderOpen(20, y - 3));
+  assert.strictEqual(sim.place(1, 'road', 21, y - 3).ok, true, 'plain road still fine');
+  sim.place(0, 'wall', 22, y - 3);
+  assert.strictEqual(sim.place(1, 'road', 22, y - 3).ok, false, "not the other player's wall");
+});
+
+test('forts and the Senate never catch fire; the Senate needs no road', () => {
+  const sim = freshSim({ realFire: true });
+  const y = sim.mainRoadY;
+  const s = sim.addBuilding('senate', 0, 20, y - 10);
+  const f = sim.addBuilding('fort_cav', 0, 30, y - 12);
+  sim.refreshAccess();
+  for (let m = 0; m < 200; m++) { s.risk += 50; f.risk += 50; sim.tickFire(); }
+  assert.ok(!s.burning && !f.burning && sim.buildings.has(s.id) && sim.buildings.has(f.id));
+});
+
+test('raiders also wreck wharfs and the Senate (which takes 3x as long)', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const s = sim.addBuilding('senate', 0, 10, y + 5);
+  sim.refreshAccess();
+  sim.raidsActive = true;
+  const r = sim.spawnRaid('west');
+  let steps = 0, firstHit = null;
+  for (; steps < 3000 && sim.buildings.get(s.id) && sim.buildings.get(s.id).type === 'senate'; steps++) {
+    sim.stepWalkers();
+    if (firstHit == null && s.hp != null) firstHit = steps;
+  }
+  assert.ok(!sim.buildings.has(s.id), 'Senate wrecked');
+  assert.strictEqual(s.maxHp, CONFIG.raids.wreckHP * 3);
+  const need = Math.ceil(s.maxHp / (r.men * CONFIG.raids.wreckRate));
+  assert.ok(steps - firstHit >= need - 1, 'took ' + (steps - firstHit) + ' steps');
+  const sim2 = freshSim();
+  for (let x = 0; x < sim2.w; x++) for (let yy = y + 6; yy < y + 9; yy++) sim2.terrain[sim2.idx(x, yy)] = Sim.TERRAIN.WATER;
+  const w = sim2.addBuilding('wharf', 0, 12, y + 5); sim2.refreshAccess();
+  sim2.raidsActive = true; sim2.spawnRaid('west');
+  for (let i = 0; i < 3000 && sim2.raids.length; i++) sim2.stepWalkers();
+  assert.strictEqual(sim2.buildingAt(12, y + 5).type, 'rubble', 'wharf wrecked');
+});
+
+test('raid warnings: about 10 months ahead (no direction without scouts), then a 3-month reminder', () => {
+  const sim = freshSim();
+  sim.raidsActive = true; sim.nextRaid = sim.month + 25; sim.raidSide = 'east';
+  const seen = [];
+  for (let m = 0; m < 26; m++) { sim.month++; sim.events = []; sim.tickWar(); for (const e of sim.events) seen.push([sim.nextRaid - sim.month, e.kind, e.text]); if (sim.raidCount) break; }
+  const soon = seen.filter(e => e[1] === 'raidsoon');
+  assert.strictEqual(soon.length, 2, JSON.stringify(seen));
+  assert.strictEqual(soon[0][0], CONFIG.raids.scoutMonths);
+  assert.ok(/RAID IN 3 MONTHS/.test(soon[1][2]));
+  assert.ok(CONFIG.raids.warnMonths >= 20 && CONFIG.raids.everyMonths >= 24);
+});
+
+test('recruits walk as their unit; the legion lines up on the drill square in front of its fort', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  stockpile(sim, 0, 40, y + 1, { weapons: 20 });
+  const bk = sim.addBuilding('barracks', 0, 10, y + 1);
+  const f = sim.addBuilding('fort_cav', 0, 20, y + 8);
+  sim.refreshAccess(); bk.staff = 1;
+  sim.trainSoldiers();
+  assert.ok([...sim.walkers.values()].some(w => w.kind === 'recruit' && w.unit === 'cavalry'));
+  assert.deepStrictEqual(sim.fortTile(f), [21, y + 12], 'middle of the drill square');
 });
 console.log(passed + ' tests passed');

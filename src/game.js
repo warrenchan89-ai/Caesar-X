@@ -67,7 +67,7 @@
     {
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
-      jumpOther: ['KeyZ'], jumpSenate: ['KeyX'],   // tax is fixed: these keys jump the cursor
+      jumpOther: ['KeyZ'], jumpSenate: ['KeyX'],   // Z: to the other player · X: to the newest alert (again = older ones)
       rally: ['KeyR'],                             // plant / take down your legions' rally flag
       tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
       group: ['Digit9'], senate: ['Digit0'],
@@ -267,7 +267,7 @@
         if (c.prev.includes(code)) cur.tool = (cur.tool + TOOLS.length - 1) % TOOLS.length;
         if (c.next.includes(code)) cur.tool = (cur.tool + 1) % TOOLS.length;
         if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
-        if (c.jumpSenate.includes(code)) this.jumpTo(i, 'senate');
+        if (c.jumpSenate.includes(code)) this.jumpTo(i, 'alert');
         if (c.rally.includes(code)) {
           const r = this.sim.setRally(i, cur.x, cur.y);
           const has = this.sim.forts().some(f => f.owner === i);
@@ -345,6 +345,16 @@
       const cur = this.cursors[i];
       let x, y, label;
       if (where === 'other') { const o = this.cursors[1 - i]; x = o.x; y = o.y; label = 'To ' + CFG.players[1 - i].name; }
+      else if (where === 'alert') {
+        // Newest alert first; pressing again within 5 seconds steps to older ones.
+        const list = (this.alerts || []).filter(a => a.player < 0 || a.player === i || a.shared);
+        if (!list.length) { this.float(i, 'No alerts', '#ddd'); return; }
+        const now = this.time.now;
+        cur.alertK = now - (cur.alertAt || -1e9) < 5000 ? (cur.alertK + 1) % list.length : 0;
+        cur.alertAt = now;
+        const a = list[cur.alertK];
+        x = a.x; y = a.y; label = a.label + ' (' + (cur.alertK + 1) + '/' + list.length + ')';
+      }
       else {
         const s = this.sim.senateOf(i);
         if (s) { x = s.x + 1; y = s.y + 1; label = 'To your Senate'; }
@@ -451,20 +461,32 @@
     }
 
     // People leaving (grey dots) and fire alerts.
+    // Remember where alerts happened, newest first (X / ] jump there).
+    noteAlert(ev, label) {
+      if (!ev || (!ev.x && !ev.y)) return;
+      this.alerts = (this.alerts || []).filter(a => Math.abs(a.x - ev.x) + Math.abs(a.y - ev.y) > 2 || a.label !== label);
+      this.alerts.unshift({ x: ev.x, y: ev.y, label, player: ev.player == null ? -1 : ev.player, shared: ['RAID', 'Scouts', 'Bandits'].includes(label) });
+      this.alerts.length = Math.min(this.alerts.length, 5);
+    }
+
     playEvents() {
+      const ALERT = { fire: 'Fire', blockade: 'Bandits', raid: 'RAID', scout: 'Scouts', foodlow: 'Food low', legionlost: 'Legion lost', heatwave: 'Heat wave', cartlost: 'Cart lost' };
       for (const ev of this.sim.events.splice(0)) {
         const c = isoC(ev.x, ev.y);
+        if (ALERT[ev.kind] && !(ev.kind === 'fire' && /destroyed|wrecked/i.test(ev.text || '') && !/Raiders/.test(ev.text || ''))) this.noteAlert(ev, ev.kind === 'fire' && /Raiders/.test(ev.text || '') ? 'Raid damage' : ALERT[ev.kind]);
+        if (ev.kind === 'raidsoon' && ev.located) this.noteAlert(ev, 'Scouts');
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
         if (ev.kind === 'foodlow') { this.floatAt(c.x, c.y - 70, ev.text, '#ffd23f', 16); this.toast(CFG.players[ev.player].name + ': ' + ev.text); continue; }
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
         if (ev.kind === 'sold') { this.floatAt(c.x, c.y - 80, '+' + ev.count, COLORS.gold, 18); continue; }
         if (ev.kind === 'bought') { this.floatAt(c.x, c.y - 80, ev.text, '#e4ddd0', 14); continue; }
-        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text, 5000, '#7a1410dd'); continue; }
-        if (ev.kind === 'banditsactive') { this.toast(ev.text, 6000, '#7a1410dd'); continue; }
+        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text + '  (X / ])', 10000, '#2a2430ee', 'banditicon'); continue; }
+        if (ev.kind === 'banditsactive') { this.toast(ev.text, 10000, '#2a2430ee', 'banditicon'); continue; }
         if (ev.kind === 'heatwave') { this.floatAt(c.x, c.y - 70, 'HEAT WAVE!', '#ff9a3c', 22); this.toast(ev.text, 6000, '#a8431add'); continue; }
-        if (ev.kind === 'raidwarn') { this.toast(ev.text, 7000, '#7a1410dd'); continue; }
-        if (ev.kind === 'scout') { this.floatAt(c.x, c.y - 40, 'RAID COMING HERE', '#ff6a5a', 22); this.toast(ev.text, 7000, '#7a1410dd'); continue; }
-        if (ev.kind === 'raid') { this.floatAt(c.x, c.y - 40, 'RAIDERS!', '#ff6a5a', 24); this.toast(ev.text, 6000, '#7a1410dd'); continue; }
+        if (ev.kind === 'raidwarn') { this.toast(ev.text, 10000, '#7a1410ee', 'raidicon'); continue; }
+        if (ev.kind === 'raidsoon') { this.toast(ev.text + (ev.located ? '  (X / ])' : ''), 10000, '#7a1410ee', 'raidicon'); continue; }
+        if (ev.kind === 'scout') { this.floatAt(c.x, c.y - 40, 'RAID COMING HERE', '#ff6a5a', 22); this.toast(ev.text + '  (X / ])', 10000, '#7a1410ee', 'raidicon'); continue; }
+        if (ev.kind === 'raid') { this.floatAt(c.x, c.y - 40, 'RAIDERS!', '#ff6a5a', 24); this.toast(ev.text + '  (X / ])', 10000, '#7a1410ee', 'raidicon'); continue; }
         if (ev.kind === 'raidbeaten') { this.floatAt(c.x, c.y - 60, 'VICTORY!', COLORS.gold, 24); this.toast(ev.text, 4500, '#6a4a10dd'); continue; }
         if (ev.kind === 'raidleft') { this.toast(ev.text, 3000); continue; }
         if (ev.kind === 'legionout') { this.floatAt(c.x, c.y - 70, ev.text, '#ffd23f', 16); continue; }
@@ -634,7 +656,9 @@
         if (!img) { img = this.w(this.add.image(0, 0, 'plot')); this.sprites.set(b.id, img); }
         const key = this.artFor(b);
         if (img.texture.key !== key || img.x === 0) this.place(img, key, b.x, b.y);
-        img.setDepth(depthAt(b.x + b.w - 1, b.y + b.h - 1) + 5);
+        // Forts: depth from the fort block at the back, so the legion on the drill square in front shows.
+        const fort = b.type === 'fort_jav' || b.type === 'fort_cav';
+        img.setDepth(fort ? depthAt(b.x + b.w - 1, b.y + 2) + 5 : depthAt(b.x + b.w - 1, b.y + b.h - 1) + 5);
         if (b.type === 'warehouse') this.drawBays(b, img.depth);
       }
       for (const [id, img] of this.sprites) if (!seen.has(id)) { img.destroy(); this.sprites.delete(id); }
@@ -978,8 +1002,28 @@
     drawAura(g, r, col, fill, line) {
       const pts = this.auraPts(r, iso);
       g.fillStyle(col, fill); g.fillPoints(pts, true);
-      g.lineStyle(4, col, line); g.strokePoints(pts, true);
-      g.lineStyle(1.5, 0xf2c14e, line); g.strokePoints(pts, true);
+      g.lineStyle(8, 0x1d1a17, line * 0.55); g.strokePoints(pts, true);   // dark edge so it stands out on grass
+      g.lineStyle(5, col, Math.min(1, line + 0.2)); g.strokePoints(pts, true);
+      g.lineStyle(2, 0xf2c14e, Math.min(1, line + 0.2)); g.strokePoints(pts, true);
+    }
+
+    // A square area (well water): tinted fill, faint tile grid, then a dark-edged bright outline.
+    drawArea(g, top, x, y, w, h, col, fill) {
+      g.fillStyle(col, fill); g.fillPoints(this.diamondPts(x, y, w, h), true);
+      g.lineStyle(1, col, 0.35);
+      for (let k = 1; k < w; k++) g.lineBetween(iso(x + k, y).x, iso(x + k, y).y, iso(x + k, y + h).x, iso(x + k, y + h).y);
+      for (let k = 1; k < h; k++) g.lineBetween(iso(x, y + k).x, iso(x, y + k).y, iso(x + w, y + k).x, iso(x + w, y + k).y);
+      top.lineStyle(6, 0x1d1a17, 0.55); top.strokePoints(this.diamondPts(x, y, w, h), true);
+      top.lineStyle(3, col, 1); top.strokePoints(this.diamondPts(x, y, w, h), true);
+    }
+
+    drawWellAreas(rg, top) {
+      const d = CFG.buildings.well;
+      for (const w of this.sim.buildings.values()) {
+        if (w.type !== 'well' || w.burning) continue;
+        const wr = w.radius || d.radius;
+        this.drawArea(rg, top, w.x - wr, w.y - wr, w.w + 2 * wr, w.h + 2 * wr, 0x4fb3ff, 0.14);
+      }
     }
 
     diamondPts(x, y, w = 1, h = 1, inset = 0) {
@@ -991,10 +1035,11 @@
       const g = this.ownerG, m = this.markG;
       g.clear(); m.clear();
       for (const b of this.sim.buildings.values()) {
-        if (b.type === 'senate' && b.road && !b.burning) this.drawAura(g, b, this.sim.linked ? 0xffd23f : PCOL[b.owner], 0.07, 0.55);   // gold = linked
+        if (b.type === 'senate' && !b.burning) this.drawAura(g, Object.assign({}, b, { r: this.sim.auraRadius(b) }), this.sim.linked ? 0xffd23f : PCOL[b.owner], 0.07, 0.55);   // gold = linked
       }
       for (const b of this.sim.buildings.values()) {
         if (b.type === 'road' || b.owner < 0) continue;
+        if (b.type === 'wall') continue;   // walls: no frame or badges (too noisy along a ring)
         g.lineStyle(3, PCOL[b.owner], 0.75);
         g.strokePoints(this.diamondPts(b.x, b.y, b.w, b.h, 0.04), true);
         const c = isoC(b.x, b.y, b.w, b.h);
@@ -1012,7 +1057,7 @@
           m.lineStyle(2, 0xe8b923, 1); m.strokeCircle(bx, by, 7);
           m.fillStyle(0xe8b923); m.fillTriangle(bx - 2, by - 4, bx - 2, by + 4, bx + 4, by);
         }
-        if (!b.road && !['well', 'rubble', 'wall', 'fort_jav', 'fort_cav'].includes(b.type)) {
+        if (!b.road && !['well', 'rubble', 'wall', 'fort_jav', 'fort_cav', 'senate'].includes(b.type)) {
           m.fillStyle(0xe02020); m.fillCircle(c.x, top - 14, 9);
           m.fillStyle(0xffffff); m.fillRect(c.x - 1.5, top - 20, 3, 8); m.fillRect(c.x - 1.5, top - 10, 3, 3);
         }
@@ -1073,7 +1118,7 @@
       const now = this.time.now, k = Math.min(1, (this.game.loop.delta || 16) / 1000 * 3 * Math.max(1, this.speed));
       const seen = new Set();
       // One band of figures for a group (a raid or a legion) at tile (x, y).
-      const band = (id, n, x, y, kind, fighting, faceLeft, size) => {
+      const band = (id, n, x, y, kind, fighting, faceLeft, size, form) => {
         seen.add(id);
         let w = this.warImgs.get(id);
         if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
@@ -1082,9 +1127,11 @@
         if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
         while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
         while (w.imgs.length > n) w.imgs.pop().destroy();
-        const cols = Math.ceil(Math.sqrt(n));
+        // Legions keep a 4-wide formation (like on their drill square); raiders a loose mob.
+        const cols = form ? 4 : Math.ceil(Math.sqrt(n)), rows = form ? 4 : cols;
+        const sx = form ? form.sx : 0.55, sy = form ? form.sy : 0.55;
         w.imgs.forEach((img, m) => {
-          const ox = (m % cols - (cols - 1) / 2) * 0.55, oy = (Math.floor(m / cols) - (cols - 1) / 2) * 0.55 + (m % 2) * 0.15;
+          const ox = (m % cols - (cols - 1) / 2) * sx, oy = (Math.floor(m / cols) - (rows - 1) / 2) * sy + (form ? 0 : (m % 2) * 0.15);
           const fx = w.x + ox, fy = w.y + oy;
           const anim = (moving || fighting) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
@@ -1110,13 +1157,22 @@
       }
       for (const f of sim.forts()) {
         const L = f.legion;
-        if (!L) continue;
+        const cav = CFG.buildings[f.type].unit === 'cavalry';
+        const form = cav ? { sx: 0.72, sy: 0.6 } : { sx: 0.55, sy: 0.5 };
+        if (!L) {
+          // At home: lined up in ranks on the drill square, one figure per 3 soldiers, so you can count them.
+          const n = Sim.figures(f.soldiers);
+          if (!n) continue;
+          const [hx, hy] = sim.fortTile(f);
+          band('f' + f.id, n, hx, hy, cav ? 'rider' : 'legion', false, false, Sim.figures(CFG.army.legion), form);
+          continue;
+        }
         const kind = L.unit === 'cavalry' ? 'rider' : 'legion';
         const raid = sim.raids.find(r => r.id === L.raid);
         const fighting = !!(L.fighting && sim.stepCount - L.fighting < 4);
         const w = this.warImgs.get('f' + f.id);
         const left = raid ? raid.x < L.x : w ? L.x < w.x - 0.01 : false;
-        const c = band('f' + f.id, Sim.figures(f.soldiers), L.x, L.y, kind, fighting, left, Sim.figures(CFG.army.legion));
+        const c = band('f' + f.id, Sim.figures(f.soldiers), L.x, L.y, kind, fighting, left, Sim.figures(CFG.army.legion), form);
         g.fillStyle(PCOL[f.owner], 1); g.fillCircle(c.x - 32, c.top + 3, 5);
       }
       for (const [id, w] of this.warImgs) if (!seen.has(id)) { w.imgs.forEach(i => i.destroy()); this.warImgs.delete(id); }
@@ -1125,7 +1181,7 @@
         if (!b.raided || sim.stepCount - b.raided > 6 || b.hp == null) continue;
         const c = isoC(b.x, b.y, b.w, b.h), top = c.y - 50 - 14 * b.h;
         g.fillStyle(0x000000, 0.7); g.fillRect(c.x - 31, top, 62, 9);
-        g.fillStyle(0xe0503a, 1); g.fillRect(c.x - 30, top + 1, 60 * Math.max(0, b.hp) / CFG.raids.wreckHP, 7);
+        g.fillStyle(0xe0503a, 1); g.fillRect(c.x - 30, top + 1, 60 * Math.max(0, b.hp) / (b.maxHp || CFG.raids.wreckHP), 7);
         for (let m = 0; m < 5; m++) {
           const a = now / 90 + m * 1.3, rr = (now / 6 + m * 37) % 30;
           g.fillStyle(m % 2 ? 0x8b5a3a : 0xffd23f, 1); g.fillRect(c.x + Math.cos(a) * rr, c.y - 10 + Math.sin(a) * rr * 0.5 - rr * 0.6, 3, 3);
@@ -1162,7 +1218,8 @@
         seen.add(wk.id);
         const kind = wk.kind === 'migrant' ? (wk.offroad ? 'baggage' : 'settler') : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
           : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect')
-          : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'dance' : 'prefect') : wk.kind;
+          : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'dance' : 'prefect')
+          : wk.kind === 'recruit' ? (wk.unit === 'cavalry' ? 'rider' : 'legion') : wk.kind;   // recruits already wear their unit's kit
         const still = kind === 'fighter' || kind === 'dance';   // fighting and dancing: no walking, no front/back pictures
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
@@ -1174,7 +1231,7 @@
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        const key = kind + (!still && kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
+        const key = kind + (!still && wk.kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         // Slow walkers (people on foot) spread one tile over several steps.
@@ -1195,7 +1252,7 @@
         this.place(img, key, x, y);
         img.y -= hop;
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX(kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
+        img.setFlipX(wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -1234,19 +1291,11 @@
           const c0 = fl ? { x: fl.x + 0.5, y: fl.y + 0.5 } : { x: f.x + f.w / 2, y: f.y + f.h / 2 };
           this.drawAura(rg, { x: c0.x - 0.5, y: c0.y - 0.5, w: 1, h: 1, r: R }, col, 0.08, 0.7);
         }
+        // Well tool and House tool: every existing well's water area (light blue) so the gaps show.
+        if (f.type === 'well' || f.type === 'house') this.drawWellAreas(rg, g);
         if (f.type === 'well') {
-          // Every existing well's water area (light blue) so the gaps show, then the new one.
-          for (const w of this.sim.buildings.values()) {
-            if (w.type !== 'well' || w.burning) continue;
-            const wr = w.radius || d.radius;
-            rg.fillStyle(0x4fb3ff, 0.13);
-            rg.fillPoints(this.diamondPts(w.x - wr, w.y - wr, w.w + 2 * wr, w.h + 2 * wr), true);
-            rg.lineStyle(1.5, 0x4fb3ff, 0.55);
-            rg.strokePoints(this.diamondPts(w.x - wr, w.y - wr, w.w + 2 * wr, w.h + 2 * wr), true);
-          }
           const r = reach && reach.radius || d.radius;
-          rg.fillStyle(col, 0.22);
-          rg.fillPoints(this.diamondPts(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r), true);
+          this.drawArea(rg, g, f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r, col, 0.22);
         }
         if (reach && reach.linkRoads) {
           rg.fillStyle(0xffffff, 0.18);
@@ -1390,7 +1439,7 @@
         const pts = [this.miniPt(b.x, b.y), this.miniPt(b.x + b.w, b.y), this.miniPt(b.x + b.w, b.y + b.h), this.miniPt(b.x, b.y + b.h)];
         g.strokePoints(pts, true);   // a thin edge so even one house shows up
         g.fillPoints(pts, true);
-        if (b.type === 'senate') { g.lineStyle(1.5, col, 0.9); g.strokePoints(this.auraPts(b, (x, y) => this.miniPt(x, y)), true); }
+        if (b.type === 'senate') { g.lineStyle(1.5, col, 0.9); g.strokePoints(this.auraPts(Object.assign({}, b, { r: this.sim.auraRadius(b) }), (x, y) => this.miniPt(x, y)), true); }
       }
     }
 
@@ -1484,6 +1533,8 @@
           tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(2, 2, 2, 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
           fire: this.makeFireBadge(i),
+          bandit: this.makeAlertBadge(i, 'banditicon', 'BANDITS!', 1, '#2a2430cc'),
+          raid: this.makeAlertBadge(i, 'raidicon', 'RAID!', 2, '#7a1410cc'),
         };
       });
 
@@ -1501,8 +1552,8 @@
       this.makeMinimap();
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
-        'P1: WASD · Q/E 0-9 tool · Space build (hold: drag) · Z to P2 · X Senate · R flag     ' +
-        'P2: arrows · ,/. Num0-9 · Enter build · [ to P1 · ] Senate · / flag     ' +
+        'P1: WASD · Q/E 0-9 tool · Space build (hold: drag) · Z to P2 · X alerts · R flag     ' +
+        'P2: arrows · ,/. Num0-9 · Enter build · [ to P1 · ] alerts · / flag     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -1535,7 +1586,73 @@
       return this.u(this.add.container(x, y, [arrow, icon, label]).setDepth(9).setVisible(false));
     }
 
+    // Logos for bandit and raid alerts, drawn once.
+    makeAlertIcons() {
+      if (!this.textures.exists('banditicon')) {
+        const g = this.make.graphics({}, false);
+        g.fillStyle(0x0e0d11); g.fillCircle(20, 20, 20);
+        g.fillStyle(0x3a3440); g.fillCircle(20, 20, 17);
+        g.fillStyle(0x0e0d11); g.fillTriangle(20, 4, 7, 34, 33, 34);         // pointed hood
+        g.fillStyle(0x17151b); g.fillCircle(20, 22, 9);
+        g.fillStyle(0xe9b98f); g.fillRect(13, 19, 14, 4);                    // eye slit
+        g.fillStyle(0xffffff); g.fillRect(15, 20, 3, 2); g.fillRect(22, 20, 3, 2);
+        g.fillStyle(0xcfd6da); g.fillTriangle(30, 8, 33, 11, 24, 18);        // dagger
+        g.generateTexture('banditicon', 40, 40); g.destroy();
+      }
+      if (!this.textures.exists('raidicon')) {
+        const g = this.make.graphics({}, false);
+        g.fillStyle(0x7a1410); g.fillCircle(20, 20, 20);
+        g.lineStyle(3, 0x8a6a3a, 1); g.lineBetween(6, 6, 34, 34); g.lineBetween(34, 6, 6, 34);   // crossed pikes
+        g.fillStyle(0xdfe6ea); g.fillTriangle(4, 4, 11, 6, 6, 11); g.fillTriangle(36, 4, 29, 6, 34, 11);
+        g.fillStyle(0xd23a1c); g.fillCircle(20, 21, 10);                      // round shield
+        g.lineStyle(2, 0xffd23f, 1); g.strokeCircle(20, 21, 10);
+        g.fillStyle(0xffd23f); g.fillCircle(20, 21, 3);
+        g.generateTexture('raidicon', 40, 40); g.destroy();
+      }
+    }
+
+    makeAlertBadge(i, tex, text, slot, bg) {
+      this.makeAlertIcons();
+      const x = i === 0 ? 34 : WIDTH - 34, y = TOP + 34 + slot * 50;
+      const icon = this.add.image(0, 0, tex);
+      const label = this.add.text(i === 0 ? 26 : -26, 0, text, {
+        fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold', backgroundColor: bg,
+      }).setOrigin(i === 0 ? 0 : 1, 0.5).setPadding(6, 2, 6, 2);
+      const arrow = this.add.triangle(0, 0, 0, -6, 14, 0, 0, 6, 0xffd23f).setOrigin(0, 0.5);
+      return this.u(this.add.container(x, y, [arrow, icon, label]).setDepth(9).setVisible(false));
+    }
+
+    // Point a badge's arrow from the player's cursor to the nearest of the spots (map tiles).
+    aimBadge(badge, i, spots, text, key) {
+      const show = spots.length > 0 && this.mode === 'play';
+      badge.setVisible(show);
+      this.badgeSeen = this.badgeSeen || {};
+      const k = key + i;
+      if (!show) { this.badgeSeen[k] = 0; return; }
+      const cur = this.cursors[i], c = isoC(cur.x, cur.y);
+      let near = null, nd = Infinity;
+      for (const sp of spots) { const p = isoC(sp.x, sp.y, sp.w || 1, sp.h || 1), d = Math.hypot(p.x - c.x, p.y - c.y); if (d < nd) { nd = d; near = p; } }
+      const [arrow, icon, label] = badge.list;
+      label.setText(text);
+      arrow.setRotation(Math.atan2(near.y - c.y, near.x - c.x));
+      arrow.setPosition(Math.cos(arrow.rotation) * 22, Math.sin(arrow.rotation) * 22);
+      arrow.setVisible(nd > 60);
+      if (spots.length > (this.badgeSeen[k] || 0)) this.tweens.add({ targets: icon, scale: { from: 1.8, to: 1 }, duration: 400, ease: 'Back.easeOut' });
+      this.badgeSeen[k] = spots.length;
+      badge.setAlpha(0.75 + 0.25 * Math.sin(this.time.now / 160));
+    }
+
     updateFireBadges() {
+      const sim0 = this.sim;
+      this.panels.forEach((P, i) => {
+        if (!P.bandit) return;
+        const bl = sim0.blockade;
+        this.aimBadge(P.bandit, i, bl ? [bl] : [], 'BANDITS!', 'b');
+        const raids = (sim0.raids || []).map(r => ({ x: r.x, y: r.y }));
+        const sc = sim0.scout;
+        const spots = raids.length ? raids : sc ? [sc] : [];
+        this.aimBadge(P.raid, i, spots, raids.length ? 'RAID!' + (raids.length > 1 ? ' x' + raids.length : '') : 'RAID IN ' + Math.max(0, sc ? sc.month - sim0.month : 0), 'r');
+      });
       const sim = this.sim;
       this.panels.forEach((P, i) => {
         const fires = [...sim.buildings.values()].filter(b => b.burning && b.owner === i);
@@ -1700,7 +1817,7 @@
           warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
           smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
-          senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
+          senate: 'Senate: one each, never moves. Gold circle = bonus area (x2 inside a closed wall ring). No road needed, never burns - but raiders attack it',
           port: 'Port: one on the whole map, only on the harbour site (anchor sign). Both cities sell spare goods there; it orders stone when a build is short',
         };
         return soil + hints[tool];
@@ -1758,7 +1875,7 @@
         const t = CFG.portTrade;
         extra = '  ·  ships buy ' + Object.keys(t.sell).map(g => g + ' ' + t.sell[g]).join(', ') + '  ·  sell stone ' + t.buy.stone + ', iron ' + t.buy.iron + '  ·  both cities may use it';
       }
-      if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' + (b.walled ? '  ·  WALLED IN' : '') : '';
+      if (b.type === 'senate') extra = '  ·  aura ' + this.sim.auraRadius(b) + ' tiles: +tax, +mood, instant house levels, +50% farms/quarries/mines' + (b.walled ? '  ·  WALLED: aura x2' : '  ·  close a wall ring round it: aura x2');
       if (b.type === 'barracks') extra = b.noFort ? '  ·  NO FORT WITH ROOM (key 6: javelin / cavalry fort)' : b.noWeapons ? '  ·  NO WEAPONS IN YOUR WAREHOUSES (smithery)' : '  ·  training soldiers';
       if (['farm', 'warehouse', 'prefecture'].includes(b.type) && this.sim.raidsActive) extra += b.walled ? '  ·  walled: safe from raids' : '';
       if (b.raided && this.sim.stepCount - b.raided < 8) extra += '  ·  UNDER ATTACK!';
@@ -1867,8 +1984,8 @@
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
-        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z jump to the other player · X jump to your Senate · R rally flag\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + jump to your Senate · / rally flag\n' +
+        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z jump to the other player · X jump to the newest alert (again: older) · R rally flag\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + newest alert · / rally flag\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
@@ -1964,10 +2081,18 @@
     }
 
     // A message across the top of the play area (both players see it). Warnings stay longer, in red.
-    toast(msg, hold = 1200, bg = '#000000aa') {
+    toast(msg, hold = 1200, bg = '#000000aa', icon = null) {
       this.toastText.setText(msg).setVisible(true).setAlpha(1).setBackgroundColor(bg);
       this.tweens.killTweensOf(this.toastText);
       this.tweens.add({ targets: this.toastText, alpha: 0, delay: hold, duration: 500, onComplete: () => this.toastText.setVisible(false) });
+      // An alert logo at the banner's left end.
+      if (!this.toastIcon) this.toastIcon = this.u(this.add.image(0, 0, 'fireicon').setDepth(11).setVisible(false));
+      this.tweens.killTweensOf(this.toastIcon);
+      if (icon && this.textures.exists(icon)) {
+        this.toastIcon.setTexture(icon).setPosition(this.toastText.x - this.toastText.width / 2 - 22, this.toastText.y + this.toastText.height / 2).setVisible(true).setAlpha(1).setScale(1.6);
+        this.tweens.add({ targets: this.toastIcon, scale: 1, duration: 400, ease: 'Back.easeOut' });
+        this.tweens.add({ targets: this.toastIcon, alpha: 0, delay: hold, duration: 500, onComplete: () => this.toastIcon.setVisible(false) });
+      } else this.toastIcon.setVisible(false);
     }
 
     restart() { this.newGame(); this.startPlay(); }

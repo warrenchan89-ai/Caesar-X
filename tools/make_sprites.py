@@ -1683,6 +1683,424 @@ def ruined(i, j):
     """Smoke-free wreck left by raiders is the normal rubble; this is a smashed fence for flavour (unused)."""
     return lambda: None
 
+# ---- new art from the art thread (fort2.py, approved by Warren 2026-12-10)
+
+EMB = hx('#e8b923'); RED = hx('#b8322a'); DRK = hx('#6a1a14')
+
+def emblem(x, y, cav):
+    # small gold device on a red field: cavalry = horseshoe, javelins = two crossed javelins
+    if cav:
+        d.arc([x-3, y-3, x+3, y+4], 200, 340, fill=EMB, width=2)
+        d.line([(x-3, y), (x-3, y+3)], fill=EMB); d.line([(x+3, y), (x+3, y+3)], fill=EMB)
+    else:
+        d.line([(x-3, y+3), (x+3, y-3)], fill=EMB); d.line([(x+3, y+3), (x-3, y-3)], fill=EMB)
+        d.point((x+3, y-3), fill=hx('#f4f1ea')); d.point((x-3, y-3), fill=hx('#f4f1ea'))
+
+def banner_pole(i, j, cav, h=44):
+    p = P(i, j); ln(p, (p[0], p[1]-h), hx('#4a3020')); ln((p[0]+1, p[1]), (p[0]+1, p[1]-h), hx('#8a6a3a'))
+    x, y = R((p[0], p[1]-h))
+    # gold eagle on top
+    d.polygon([(x-5, y-2), (x, y+1), (x+5, y-2), (x+2, y-5), (x-2, y-5)], fill=EMB, outline=hx('#8a6a10'))
+    d.line([(x-6, y+4), (x+6, y+4)], fill=hx('#4a3020'))
+    d.rectangle([x-6, y+4, x+6, y+17], fill=RED, outline=EMB)
+    emblem(x, y+10, cav)
+    for k in range(-5, 6, 2): d.point((x+k, y+18), fill=EMB)
+
+
+def jav2(i, j, f=0):
+    """Javelin thrower, bigger: crested bronze helmet, red tunic and cape, dark greaves, javelin held upright."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+6, y+2], fill=255)
+    def draw():
+        leg = hx('#2b1f18')
+        st = f % 2
+        d.line([(x-1, y-5), (x-2 + st, y)], fill=leg); d.line([(x+1, y-5), (x+2 - st, y)], fill=leg)
+        d.point((x-2 + st, y), fill=hx('#5a3a22')); d.point((x+2 - st, y), fill=hx('#5a3a22'))
+        d.polygon([(x-4, y-12), (x-2, y-12), (x-2, y-4), (x-5, y-4)], fill=hx('#8f2620'))          # cape
+        d.rectangle([x-2, y-11, x+2, y-5], fill=hx('#c8392c')); d.line([(x+2, y-11), (x+2, y-5)], fill=hx('#9a2a20'))
+        d.line([(x-2, y-7), (x+2, y-7)], fill=hx('#7a5230')); d.point((x, y-7), fill=hx('#e8b923'))
+        d.rectangle([x-1, y-14, x+1, y-12], fill=hx('#e9b98f')); d.point((x+1, y-13), fill=hx('#c48a64'))
+        d.line([(x-2, y-15), (x+2, y-15)], fill=hx('#c9a24a')); d.line([(x-1, y-16), (x+1, y-16)], fill=hx('#e0bc5a'))
+        d.line([(x-3, y-17), (x+3, y-17)], fill=hx('#d8382a')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#d8382a'))
+        d.point((x+3, y-9), fill=hx('#e9b98f'))
+        d.line([(x+4, y-2), (x+6, y-24)], fill=hx('#8a6a3a')); d.line([(x+6, y-24), (x+6, y-27)], fill=hx('#dfe6ea'))
+    return draw
+
+def stone_fort(i, j, cav):
+    """3x3 stone legion fort: crenellated walls, four towers, red-tiled barracks inside, gate + emblem panel."""
+    Z, TZ = 13, 19
+    shadow_box(i+.05, j+.05, 2.9, 2.9, Z)
+    for a, b in ((i, j), (i+2.55, j), (i, j+2.55), (i+2.55, j+2.55)): shadow_box(a, b, .45, .45, TZ)
+    def tower(a, b):
+        wall_box(a, b, .45, .45, 0, TZ, 'stone', top='#ece4cf', band=False)
+        merlons(a, b+.33, .45, .12, TZ, True); merlons(a+.33, b, .12, .45, TZ, False)
+    def draw():
+        poly([P(i, j), P(i+3, j), P(i+3, j+3), P(i, j+3)], hx('#c9b98c'), hx('#8a7a50'))
+        # back + left walls
+        tower(i, j); tower(i+2.55, j)
+        wall_box(i+.45, j+.08, 2.1, .3, 0, Z, 'stone', top='#e6dec8', band=False); merlons(i+.45, j+.28, 2.1, .1, Z, True)
+        wall_box(i+.08, j+.45, .3, 2.1, 0, Z, 'stone', top='#e6dec8', band=False); merlons(i+.28, j+.45, .1, 2.1, Z, False)
+        # buildings inside: long barracks at the back, headquarters (or stable) at the front left
+        wall_box(i+.55, j+.45, 1.9, .75, 0, 12, 'plaster')
+        gable_i(i+.5, j+.4, 2.0, .85, 12, 7, col=hx('#c0503a'))
+        if cav:
+            wall_box(i+.5, j+1.45, 1.1, .9, 0, 10, 'wood')
+            gable_i(i+.45, j+1.4, 1.2, 1.0, 10, 6, col=hx('#c0503a'), wall=WD)
+            h = R(P(i+2.0, j+2.0)); d.ellipse([h[0]-5, h[1]-5, h[0]+5, h[1]+1], fill=hx('#e0c050'), outline=hx('#a08020'))
+        else:
+            wall_box(i+.55, j+1.45, .95, .95, 0, 11, 'plaster')
+            pyramid(i+.5, j+1.4, 1.05, 11, 7, col=hx('#c0503a'))
+            a = P(i+1.9, j+1.6); b = P(i+2.3, j+2.3)
+            ln((a[0], a[1]-7), (b[0], b[1]-7), hx('#5a3a22'))
+            for k in range(5): q = lerp(a, b, k/4); ln((q[0], q[1]+1), (q[0]+2, q[1]-13), hx('#cfd6da'))
+        # right + front walls, front towers
+        wall_box(i+2.62, j+.45, .3, 2.1, 0, Z, 'stone', top='#e6dec8', band=False); merlons(i+2.82, j+.45, .1, 2.1, Z, False)
+        wall_box(i+.45, j+2.62, 2.1, .3, 0, Z, 'stone', top='#e6dec8', band=False)
+        on_L(i+1.3, i+1.7, j+2.92, 0, 9, hx('#2e241e'))           # gate
+        on_L(i+1.27, i+1.73, j+2.92, 9, 10, hx('#8a8272'))
+        merlons(i+.45, j+2.82, 2.1, .1, Z, True)
+        # red emblem panel on the front wall, left of the gate
+        c = P(i+.85, j+2.92, 7); x, y = R(c)
+        d.rectangle([x-4, y-5, x+4, y+5], fill=RED, outline=EMB); emblem(x, y, cav)
+        tower(i, j+2.55); tower(i+2.55, j+2.55)
+    return draw
+
+def drill_square(i0, j0, w, dd):
+    def draw():
+        poly([P(i0, j0), P(i0+w, j0), P(i0+w, j0+dd), P(i0, j0+dd)], hx('#b89a6a'), hx('#e6dcc2'))
+        for _ in range(int(w*dd*25)):
+            px(P(i0+random.random()*w, j0+random.random()*dd), random.choice((hx('#a3855a'), hx('#c9ad7c'), hx('#8f7a52'))))
+        # dotted chalk border like a parade ground
+        for k in range(int(w/.12)):
+            px(P(i0+k*.12, j0+.04), hx('#efe6d0')); px(P(i0+k*.12, j0+dd-.04), hx('#efe6d0'))
+        for k in range(int(dd/.12)):
+            px(P(i0+.04, j0+k*.12), hx('#efe6d0')); px(P(i0+w-.04, j0+k*.12), hx('#efe6d0'))
+    return draw
+
+
+# ---- new art from the art thread (senate2.py, approved by Warren 2026-12-10)
+
+MARB = {'L': hx('#f4f1e8'), 'R': hx('#d9d4c6')}
+CELLA = {'L': hx('#cfc8b6'), 'R': hx('#b3ab98')}
+def mbox(i0, j0, w, dd, z0, z1, top='#f1ede3', cols=MARB):
+    L, Rt = faces(i0, j0, w, dd, z0, z1)
+    poly(L, cols['L'], sh(cols['L'], .62)); poly(Rt, cols['R'], sh(cols['R'], .62))
+    poly([P(i0, j0, z1), P(i0+w, j0, z1), P(i0+w, j0+dd, z1), P(i0, j0+dd, z1)], hx(top), sh(hx(top), .62))
+
+def column(a, b, z0, z1):
+    p0, p1 = R(P(a, b, z0)), R(P(a, b, z1))
+    x = p0[0]
+    d.rectangle([x-2, p1[1]+2, x+1, p0[1]-1], fill=hx('#fbf9f3'))
+    d.line([(x+1, p1[1]+2), (x+1, p0[1]-1)], fill=hx('#c9c3b4'))
+    d.line([(x-2, p1[1]+2), (x-2, p0[1]-1)], fill=hx('#e4dfd2'))
+    d.line([(x-1, p1[1]+3), (x-1, p0[1]-2)], fill=hx('#efebe2'))
+    d.rectangle([x-3, p0[1]-1, x+2, p0[1]], fill=hx('#e2ddd0'), outline=None)        # base
+    d.rectangle([x-3, p1[1], x+2, p1[1]+1], fill=hx('#f4f1e8'))                        # capital
+    d.point((x-3, p1[1]+1), fill=hx('#9a9484')); d.point((x+2, p1[1]+1), fill=hx('#9a9484'))
+
+def senate_banner(a, b, col, dark):
+    base = P(a, b); mbox(a-.06, b-.06, .12, .12, 0, 4)
+    p = P(a, b, 4); ln(p, (p[0], p[1]-30), hx('#4a3020'))
+    x, y = R((p[0], p[1]-30)); d.point((x, y-1), fill=hx('#e8b923'))
+    d.line([(x-4, y+1), (x+4, y+1)], fill=hx('#4a3020'))
+    d.rectangle([x-4, y+2, x+4, y+11], fill=hx(col), outline=hx(dark))
+    d.line([(x-2, y+6), (x+2, y+6)], fill=hx('#f4e08a'))
+
+def senate2(i, j):
+    """3x3 Senate: marble temple on a two-tier podium, columns all round, front pediment with a red frieze,
+    wide front steps, red/blue/yellow banners, mosaic plaza and a cypress garden corner."""
+    shadow_box(i+.2, j+.2, 2.6, 2.3, 44)
+    cyp = cypress(i+2.75, j+2.72, 30)
+    def draw():
+        # marble plaza with joints and a mosaic rosette
+        poly([P(i+.02, j+.02), P(i+2.98, j+.02), P(i+2.98, j+2.98), P(i+.02, j+2.98)], hx('#e6e1d4'), hx('#a8a08c'))
+        for k in range(1, 10):
+            ln(P(i+.02+k*.3, j+.02), P(i+.02+k*.3, j+2.98), hx('#d6d0c0')); ln(P(i+.02, j+.02+k*.3), P(i+2.98, j+.02+k*.3), hx('#d6d0c0'))
+        def rosette(a, b):
+            poly([P(a, b-.1), P(a+.22, b), P(a, b+.1), P(a-.22, b)], hx('#b8322a'))
+            poly([P(a, b-.05), P(a+.12, b), P(a, b+.05), P(a-.12, b)], hx('#3b6fb0'))
+            px(P(a, b), hx('#e8b923'))
+        for a in (i+.55, i+1.2, i+1.8, i+2.45): rosette(a, j+2.86)
+        # garden corner: hedge square + cypress
+        poly([P(i+2.6, j+2.57), P(i+2.9, j+2.57), P(i+2.9, j+2.87), P(i+2.6, j+2.87)], hx('#4f7a34'), hx('#2f4f20'))
+        # podium: two tiers
+        mbox(i+.15, j+.15, 2.7, 2.15, 0, 4, top='#ece7db')
+        mbox(i+.3, j+.25, 2.4, 1.95, 4, 9, top='#f1ede3')
+        # cella (shaded so the columns stand out)
+        mbox(i+.62, j+.5, 1.76, 1.3, 9, 31, cols=CELLA)
+        on_L(i+1.3, i+1.7, j+1.8, 9, 21, hx('#3a2a20'))
+        on_L(i+1.27, i+1.73, j+1.8, 21, 22, hx('#e8b923'))
+        # columns: right side (back to front), then the front row
+        for k in range(5):
+            column(i+2.58, j+.42+k*.4, 9, 31)
+        for k in range(7):
+            column(i+.42+k*.36, j+2.1, 9, 31)
+        # entablature with a gold-trimmed frieze, then the roof with the pediment at the front
+        mbox(i+.32, j+.32, 2.38, 1.9, 31, 35)
+        L, Rt = faces(i+.32, j+.32, 2.38, 1.9, 32, 34)
+        poly(L, hx('#b8322a')); poly(Rt, hx('#8f2620'))
+        ln(L[3], L[2], hx('#e8b923')); ln(Rt[3], Rt[2], hx('#c9a020'))
+        gable_j(i+.27, j+.27, 2.48, 2.0, 35, 10, col=hx('#c0503a'), wall=MARB)
+        # tile courses running eave to ridge, like the reference's terracotta roof
+        i0r, j0r, wr, dr, zr, rr = i+.27, j+.27, 2.48, 2.0, 35, 10
+        imr = i0r + wr/2
+        for k in range(1, 26):
+            jj = j0r + dr*k/26
+            for ie, base in ((i0r, hx('#c0503a')), (i0r+wr, sh(hx('#c0503a'), .8))):
+                ln(P(ie, jj, zr), P(imr, jj, zr+rr), sh(base, .8 if k % 2 else .7))
+        for k in range(1, 4):
+            t = k/4
+            for ie, base in ((i0r, hx('#c0503a')), (i0r+wr, sh(hx('#c0503a'), .8))):
+                ie2 = ie + (imr-ie)*t
+                ln(P(ie2, j0r, zr+rr*t), P(ie2, j0r+dr, zr+rr*t), sh(base, 1.12))
+        # tympanum: red field with gold figures inside the white cornice
+        a, b, c = P(i+.45, j+2.27, 36), P(i+2.57, j+2.27, 36), P(i+1.51, j+2.27, 44)
+        poly([a, b, c], hx('#b8322a'), hx('#f4f1e8'))
+        for t in (.3, .42, .5, .58, .7):
+            q = lerp(a, b, t); h = 3 if t in (.42, .58) else (5 if t == .5 else 2)
+            ln((q[0], q[1]-1), (q[0], q[1]-1-h), hx('#e8b923'))
+        # gold acroterion eagle on the front gable peak
+        e = R(P(i+1.51, j+2.27, 46))
+        d.polygon([(e[0]-5, e[1]-1), (e[0], e[1]+2), (e[0]+5, e[1]-1), (e[0]+2, e[1]-4), (e[0]-2, e[1]-4)], fill=hx('#e8b923'), outline=hx('#8a6a10'))
+        # wide front steps down from the podium
+        for st in range(4):
+            jj = j+2.2+st*.13
+            mbox(i+.85, jj, 1.3, .13, 0, 9-st*2.2, top='#f6f3ea')
+        # banners in front: red and blue left of the steps, yellow right
+        senate_banner(i+.4, j+2.62, '#c8302a', '#6a1a14'); senate_banner(i+.68, j+2.66, '#2f5fb0', '#16305a')
+        senate_banner(i+2.32, j+2.62, '#e0b820', '#7a5a10')
+        cyp()
+    return draw
+
+# ---- new art from the art thread (wall2.py, approved by Warren 2026-12-10)
+
+WL = {'L': hx('#d9cba6'), 'R': hx('#b5a682')}
+def ashlar(q, base, ch=4, bw=.16):
+    """Big dressed blocks in courses: horizontal joints every ch px, staggered vertical joints."""
+    a, b, c, e = q
+    poly(q, base)
+    H = abs(e[1]-a[1]); n = max(1, int(H // ch))
+    L = max(abs(b[0]-a[0]), 1)
+    for k in range(n+1):
+        t0, t1 = k/n, min(1, (k+1)/n)
+        p0, p1 = lerp(a, e, t0), lerp(b, c, t0)
+        if 0 < k: ln(p0, p1, sh(base, .72))
+        # vertical joints, staggered each course
+        m = max(1, int(L // 7)); off = .5/m if k % 2 else 0
+        for s in range(m):
+            u = s/m + off
+            if 0 < u < 1:
+                q0 = lerp(lerp(a, e, t0), lerp(b, c, t0), u); q1 = lerp(lerp(a, e, t1), lerp(b, c, t1), u)
+                ln(q0, q1, sh(base, .75))
+        # a few lighter/darker blocks for variety
+        for s in range(m):
+            if random.random() < .3:
+                u = (s+.5)/m + off
+                if 0 < u < 1: px(lerp(lerp(a, e, (t0+t1)/2), lerp(b, c, (t0+t1)/2), u), sh(base, random.choice((.88, 1.08))))
+    ln(a, b, sh(base, .5)); ln(e, c, sh(base, .62))
+
+def wall_seg(i0, j0, w, dd, Z, along_i):
+    L, Rt = faces(i0, j0, w, dd, 0, Z)
+    ashlar(L, WL['L']); ashlar(Rt, WL['R'])
+    top = [P(i0, j0, Z), P(i0+w, j0, Z), P(i0+w, j0+dd, Z), P(i0, j0+dd, Z)]
+    poly(top, hx('#e9d9b0'))
+    ln(top[3], top[2], hx('#8a7a5a')); ln(top[1], top[2], hx('#8a7a5a'))
+    # darker plinth course at the foot
+    for q in (L, Rt):
+        for zz in (1, 2): ln(lerp(q[0], q[3], zz/Z), lerp(q[1], q[2], zz/Z), sh(WL['L'], .7))
+    # walkway paving slabs
+    if along_i:
+        n = max(1, int(w/.18))
+        for k in range(1, n): ln(P(i0+k*w/n, j0, Z), P(i0+k*w/n, j0+dd, Z), hx('#d4c294'))
+        ln(P(i0, j0+dd/2, Z), P(i0+w, j0+dd/2, Z), hx('#d4c294'))
+    else:
+        n = max(1, int(dd/.18))
+        for k in range(1, n): ln(P(i0, j0+k*dd/n, Z), P(i0+w, j0+k*dd/n, Z), hx('#d4c294'))
+        ln(P(i0+w/2, j0, Z), P(i0+w/2, j0+dd, Z), hx('#d4c294'))
+
+def merl(i0, j0, w, dd, Z, along_i, edge):
+    """Merlons along one long edge of the walkway: edge 'front' (+j / +i side) or 'back'."""
+    t = .09
+    if along_i:
+        n = max(2, int(round(w/.17)))
+        jj = j0+dd-t if edge == 'front' else j0
+        for k in range(0, n, 2): wall_box(i0+k*w/n, jj, w/n, t, Z, Z+4, 'stone', top='#efe3c2', band=False)
+    else:
+        n = max(2, int(round(dd/.17)))
+        ii = i0+w-t if edge == 'front' else i0
+        for k in range(0, n, 2): wall_box(ii, j0+k*dd/n, t, dd/n, Z, Z+4, 'stone', top='#efe3c2', band=False)
+
+def wall2(i, j, conn):
+    back, right, front, left = conn
+    T0, T1 = .25, .75; Z = 16
+    xrun = (i + (0 if left else T0), j+T0, (1 if right else T1) - (0 if left else T0), T1-T0) if (left or right or not (back or front)) else None
+    parts = []
+    if back or front:
+        y0 = j if back else j+T0; y1 = j+1 if front else j+T1
+        if xrun: 
+            if back: parts.append((i+T0, j, T1-T0, T0, False))
+            parts.append((xrun[0], xrun[1], xrun[2], xrun[3], True))
+            if front: parts.append((i+T0, j+T1, T1-T0, 1-T1, False))
+        else: parts.append((i+T0, y0, T1-T0, y1-y0, False))
+    else: parts.append(xrun + (True,))
+    for (a, b, w_, dd, _) in parts: shadow_box(a, b, w_, dd, Z)
+    def draw():
+        for (a, b, w_, dd, al) in parts:
+            merl(a, b, w_, dd, Z, al, 'back')
+            wall_seg(a, b, w_, dd, Z, al)
+    return draw
+
+
+# ---- new art from the art thread (barracks2.py, approved by Warren 2026-12-10)
+
+CR = {'L': hx('#efe2c0'), 'R': hx('#d2c29c')}
+def cbox(i0, j0, w, dd, z0, z1):
+    """Cream plaster walls over a red brick base course."""
+    L, Rt = faces(i0, j0, w, dd, z0, z1)
+    for side, q in (('L', L), ('R', Rt)):
+        a, b, c, e = q
+        poly(q, CR[side]); noise_face(a, b, c, e, sh(CR[side], .93), .06)
+        poly([a, b, (b[0], b[1]-4), (a[0], a[1]-4)], BR[side])
+        ln((a[0], a[1]-2), (b[0], b[1]-2), sh(BR[side], .72))
+        ln((a[0], a[1]-4), (b[0], b[1]-4), sh(BR[side], .6))
+        poly(q, None, sh(CR[side], .55))
+    return L, Rt
+
+def win_L(i0, j1, z, w=.09, h=5):
+    q = [P(i0, j1, z), P(i0+w, j1, z), P(i0+w, j1, z+h), P(i0, j1, z+h)]
+    poly(q, hx('#2b2220')); px(P(i0+w/2, j1, z+h+1), hx('#8a7a5a'))
+def win_R(i1, j0, z, w=.09, h=5):
+    q = [P(i1, j0+w, z), P(i1, j0, z), P(i1, j0, z+h), P(i1, j0+w, z+h)]
+    poly(q, hx('#2b2220')); px(P(i1, j0+w/2, z+h+1), hx('#8a7a5a'))
+
+def arch_L(i0, i1, j1, z0, z1, col='#2e2420'):
+    poly([P(i0, j1, z0), P(i1, j1, z0), P(i1, j1, z1-2), P(i0, j1, z1-2)], hx(col))
+    m = P((i0+i1)/2, j1, z1)
+    poly([P(i0, j1, z1-2), P(i1, j1, z1-2), m], hx(col))
+    ln(P(i0-.02, j1, z1-2), m, hx('#8a8272')); ln(m, P(i1+.02, j1, z1-2), hx('#8a8272'))
+
+def barrel(i, j):
+    x, y = R(P(i, j))
+    d.rectangle([x-2, y-6, x+2, y], fill=hx('#8b5a3a'), outline=hx('#4a2e1c'))
+    d.line([(x-2, y-4), (x+2, y-4)], fill=hx('#3a2418')); d.line([(x-2, y-2), (x+2, y-2)], fill=hx('#3a2418'))
+    d.line([(x-1, y-6), (x+1, y-6)], fill=hx('#a87a4a'))
+
+def shield(p):
+    x, y = R(p); d.ellipse([x-2, y-3, x+2, y+3], fill=hx('#b8322a'), outline=hx('#e8b923')); d.point((x, y), fill=hx('#e8b923'))
+
+def barracks2(i, j):
+    """3x3 barracks: long two-storey hall with an arcade facing a drill yard, a half-timbered wing
+    with a big arched gate, low crenellated yard walls with a corner tower, barrels, shields, blocks."""
+    shadow_box(i+.15, j+.15, 2.7, .85, 29)
+    shadow_box(i+.15, j+1.0, .95, 1.8, 21)
+    shadow_box(i+2.45, j+2.45, .42, .42, 16)
+    def draw():
+        # straw-strewn ground
+        poly([P(i+.02, j+.02), P(i+2.98, j+.02), P(i+2.98, j+2.98), P(i+.02, j+2.98)], hx('#cdb27a'), hx('#9a8050'))
+        for _ in range(140):
+            p = P(i+.05+random.random()*2.9, j+.05+random.random()*2.9)
+            px(p, random.choice((hx('#e0c88a'), hx('#b3955c'), hx('#d9bf7a'))))
+        # yard: packed earth
+        poly([P(i+1.15, j+1.05), P(i+2.85, j+1.05), P(i+2.85, j+2.85), P(i+1.15, j+2.85)], hx('#b89a6a'))
+        for _ in range(60): px(P(i+1.2+random.random()*1.6, j+1.1+random.random()*1.7), hx('#a3855a'))
+        # main hall along the back
+        L, Rt = cbox(i+.15, j+.15, 2.7, .85, 0, 20)
+        for k in range(4): win_L(i+.3+k*.2, j+1.0, 12)
+        win_R(i+2.85, j+.35, 12); win_R(i+2.85, j+.65, 12)
+        # arcade facing the yard: dark arches between square piers, both storeys
+        for k in range(4):
+            a0 = i+1.25+k*.4
+            arch_L(a0, a0+.28, j+1.0, 4, 11)
+            arch_L(a0+.04, a0+.24, j+1.0, 12, 18, '#3a2c24')
+        gable_i(i+.1, j+.1, 2.8, .95, 20, 9, col=hx('#c0503a'), wall=CR)
+        # banner over the arcade
+        bp = P(i+1.85, j+1.0, 16); x, y = R(bp); d.rectangle([x-3, y, x+3, y+7], fill=hx('#b8322a'), outline=hx('#e8b923')); d.point((x, y+3), fill=hx('#e8b923'))
+        # drill yard props: straw dummy, weapon rack, barrels
+        p = R(P(i+1.7, j+1.7)); d.line([p, (p[0], p[1]-12)], fill=hx('#5a3a22'))
+        d.line([(p[0]-3, p[1]-9), (p[0]+3, p[1]-9)], fill=hx('#5a3a22'))
+        d.ellipse([p[0]-3, p[1]-12, p[0]+3, p[1]-5], fill=hx('#d8b45a'), outline=hx('#8a6a2a'))
+        d.ellipse([p[0]-1, p[1]-15, p[0]+2, p[1]-12], fill=hx('#d8b45a'), outline=hx('#8a6a2a'))
+        a = P(i+2.35, j+1.2); b = P(i+2.35, j+1.9)
+        ln((a[0], a[1]-8), (b[0], b[1]-8), hx('#5a3a22'))
+        for k in range(5): q = lerp(a, b, k/4); ln((q[0], q[1]+1), (q[0]+1, q[1]-14), hx('#cfd6da'))
+        shield(lerp(a, b, .3)); shield(lerp(a, b, .8))
+        barrel(i+1.35, j+1.25); barrel(i+1.5, j+1.2)
+        # half-timbered wing at the front left with a big arched gate at its end
+        L, Rt = cbox(i+.15, j+1.0, .95, 1.8, 0, 14)
+        a, b, c, e = Rt
+        for k in range(4):
+            u0, u1 = k/4, (k+1)/4
+            p0, p1 = lerp(a, b, u0), lerp(a, b, u1); q0, q1 = lerp(e, c, u0), lerp(e, c, u1)
+            ln(p0, q0, hx('#5a3a22')); ln((p0[0], p0[1]-4), q1, hx('#5a3a22'))
+        ln(e, c, hx('#5a3a22')); ln(lerp(a, e, .55), lerp(b, c, .55), hx('#5a3a22'))
+        arch_L(i+.42, i+.85, j+2.8, 0, 11)
+        on_L(i+.47, i+.8, j+2.8, 0, 8, hx('#4a3020'))
+        for k in range(3): ln(P(i+.52+k*.11, j+2.8, 0), P(i+.52+k*.11, j+2.8, 8), hx('#2b1f18'))
+        gable_j(i+.1, j+.95, 1.05, 1.9, 14, 7, col=hx('#c0503a'), wall=CR)
+        shield(P(i+1.1, j+2.4, 6))
+        # low crenellated yard walls on the right and front, corner tower
+        wall_box(i+2.7, j+1.05, .15, 1.45, 0, 8, 'stone', top='#e6dec8', band=False)
+        merlons(i+2.7, j+1.05, .15, 1.45, 8, False)
+        wall_box(i+1.15, j+2.7, 1.35, .15, 0, 8, 'stone', top='#e6dec8', band=False)
+        merlons(i+1.15, j+2.7, 1.35, .15, 8, True)
+        on_L(i+1.55, i+1.9, j+2.85, 0, 6, hx('#3a2a20'))
+        wall_box(i+2.45, j+2.45, .42, .42, 0, 14, 'stone', top='#ece4cf', band=False)
+        merlons(i+2.45, j+2.75, .42, .12, 14, True); merlons(i+2.75, j+2.45, .12, .42, 14, False)
+        # cut blocks and barrels outside
+        stone_blocks(i+1.25, j+2.95, 2)
+        barrel(i+2.95, j+1.6)
+    return draw
+
+def jav2_throw(i, j, f=0):
+    """Javelin thrower in the fight: arm back with the javelin (f 0-1), then thrown forward (f 2-3)."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+6, y+2], fill=255)
+    def draw():
+        leg = hx('#2b1f18')
+        d.line([(x-1, y-5), (x-3, y)], fill=leg); d.line([(x+1, y-5), (x+3, y)], fill=leg)
+        d.polygon([(x-4, y-12), (x-2, y-12), (x-2, y-4), (x-6, y-4)], fill=hx('#8f2620'))
+        d.rectangle([x-2, y-11, x+2, y-5], fill=hx('#c8392c')); d.line([(x+2, y-11), (x+2, y-5)], fill=hx('#9a2a20'))
+        d.line([(x-2, y-7), (x+2, y-7)], fill=hx('#7a5230'))
+        d.rectangle([x-1, y-14, x+1, y-12], fill=hx('#e9b98f'))
+        d.line([(x-2, y-15), (x+2, y-15)], fill=hx('#c9a24a')); d.line([(x-1, y-16), (x+1, y-16)], fill=hx('#e0bc5a'))
+        d.line([(x-3, y-17), (x+3, y-17)], fill=hx('#d8382a')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#d8382a'))
+        if f < 2:
+            d.point((x-3, y-13), fill=hx('#e9b98f'))
+            d.line([(x-7, y-10), (x+5, y-17)], fill=hx('#8a6a3a')); d.line([(x+5, y-17), (x+7, y-18)], fill=hx('#dfe6ea'))
+        else:
+            d.line([(x+2, y-10), (x+5, y-12)], fill=hx('#e9b98f'))
+            d.line([(x+8, y-15), (x+17, y-13)], fill=hx('#8a6a3a')); d.line([(x+17, y-13), (x+19, y-13)], fill=hx('#dfe6ea'))
+    return draw
+
+def fort3(i, j, cav):
+    """Fort (3x3) with its drill square in front (3x3): footprint 3 wide, 6 deep."""
+    sq = drill_square(i+.08, j+3.08, 2.84, 2.84)
+    ft = stone_fort(i, j, cav)
+    pole = lambda: banner_pole(i+2.75, j+3.25, cav)
+    def draw():
+        sq(); ft(); pole()
+    return draw
+
+def gatehouse2(i, j, along_x=True):
+    """Gatehouse in the new wall style: two ashlar towers either side of the road, an arch between."""
+    Z = 22
+    towers = [(i+.2, j-.05, .6, .3), (i+.2, j+.75, .6, .3)] if along_x else [(i-.05, j+.2, .3, .6), (i+.75, j+.2, .3, .6)]
+    for (a, b, w_, dd) in towers: shadow_box(a, b, w_, dd, Z)
+    def draw():
+        a, b, w_, dd = towers[0]
+        merl(a, b, w_, dd, Z, along_x, 'back'); wall_seg(a, b, w_, dd, Z, along_x)
+        if along_x:
+            wall_seg(i+.25, j+.2, .5, .6, Z-2, False)
+            on_L(i+.32, i+.68, j+.8, 0, 13, hx('#2e241e'))
+        else:
+            wall_seg(i+.2, j+.25, .6, .5, Z-2, True)
+        a, b, w_, dd = towers[1]
+        merl(a, b, w_, dd, Z, along_x, 'back'); wall_seg(a, b, w_, dd, Z, along_x)
+        fp = P(a + w_ * .5, b + dd, Z)
+        ln(fp, (fp[0], fp[1]-9), hx('#3a2418'))
+        bx, by = R((fp[0], fp[1]-9)); d.rectangle([bx+1, by, bx+5, by+6], fill=hx('#b8322a')); d.point((bx+3, by+3), fill=hx('#e8b923'))
+    return draw
+
 def render(maker, w=1, seed=1, flat=False):
     """Draw one sprite. Returns (PIL image at SCALE, anchor x, anchor y): the anchor is
     where the top corner of the footprint, P(0, 0), sits in the image."""
@@ -1729,7 +2147,7 @@ add('tent', tent); add('hovel', hovel); add('house', house)
 add('farm', farm, 3); add('market', market, 2); add('well', well)
 add('prefecture', prefecture1); add('tradepost', tp_cart, 2)
 add('quarry', quarry, 2); add('mine', mine, 2); add('warehouse', warehouse3, 3)
-add('senate', senate, 3)
+add('senate', senate2, 3)
 # Phase 2 round 3
 add('wharf', wharf, 2); add('smithery', smithery, 2); add('villa', villa1)
 add('fountain', fountain); add('fountain_lux', lambda i, j: fountain(i, j, True))
@@ -1742,28 +2160,28 @@ add('port', port, 3); add('port_ship', port_ship(), 3); add('harbour', harbour_s
 for n in (1, 2, 3): add('rubble%d' % n, lambda i, j, n=n: rubble(i, j, n), n, seed=60+n)
 FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (farm, 3), 'market': (market, 2),
         'well': (well, 1), 'prefecture': (prefecture1, 1), 'tradepost': (tp_cart, 2),
-        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3), 'senate': (senate, 3),
+        'quarry': (quarry, 2), 'mine': (mine, 2), 'warehouse': (warehouse3, 3),
         'wharf': (wharf, 2), 'smithery': (smithery, 2), 'farm_tools': (farm_tools, 3), 'port': (port, 3)}
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, seed=70+f)
 
 
-# walls, raids and the army
-for m in range(16): add('wall%d' % m, lambda i, j, m=m: wall_piece(i, j, bits(m)), seed=300+m)
-add('gate_x', lambda i, j: gatehouse(i, j, True)); add('gate_y', lambda i, j: gatehouse(i, j, False))
-add('barracks', barracks, 3, seed=5); add('fort_jav', lambda i, j: fort(i, j, False), 3, seed=6); add('fort_cav', lambda i, j: fort(i, j, True), 3, seed=7)
-for name, mk in (('barracks', barracks), ('fort_jav', lambda i, j: fort(i, j, False)), ('fort_cav', lambda i, j: fort(i, j, True))):
-    for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, 3), 3, seed=70+f)
+# walls, raids and the army (new art 2026-12-10)
+for m in range(16): add('wall%d' % m, lambda i, j, m=m: wall2(i, j, bits(m)), seed=300+m)
+add('gate_x', lambda i, j: gatehouse2(i, j, True)); add('gate_y', lambda i, j: gatehouse2(i, j, False))
+FORT_ART = {'barracks': (barracks2, 3), 'fort_jav': (lambda i, j: fort3(i, j, False), 3), 'fort_cav': (lambda i, j: fort3(i, j, True), 3)}
+for name, (mk, n) in FORT_ART.items():
+    add(name, mk, n, seed=5)
+add('barracks_fire0', with_fire(barracks2, 3), 3, seed=70); add('barracks_fire1', with_fire(barracks2, 3), 3, seed=71)
 add('rally', rally_flag, flat=True)
 for f in range(4):
     add('raider%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f))
     add('raiderhit%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f, True))
-    add('legion%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f))
-    add('legionthrow%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f, True))
+    add('legion%d' % f, lambda i, j, f=f: jav2(i+.5, j+.5, f))
+    add('legionthrow%d' % f, lambda i, j, f=f: jav2_throw(i+.5, j+.5, f))
     add('rider%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f))
     add('riderhit%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f, True))
-    add('recruit%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f))
 
 # walkers
 # walkers: 4 animation frames each (prefect0 .. prefect3 and so on)
