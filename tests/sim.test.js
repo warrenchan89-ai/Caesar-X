@@ -949,7 +949,7 @@ test('the port only goes on the harbour site, one on the map, and nothing else c
   assert.ok(!sim.canPlace(1, 'port', hb.x, hb.y).ok, 'only one');
 });
 
-test('spare goods are carted to the port and sold; stone is bought when short', () => {
+test('spare goods are carted to the port and sold; stone is ordered only when a build needs it', () => {
   const sim = freshSim();
   const y = sim.mainRoadY;
   sim.players[0].money = 2000;
@@ -963,8 +963,15 @@ test('spare goods are carted to the port and sold; stone is bought when short', 
   run(sim, 4);
   assert.ok(wh.goods.tools <= 20 + 1e-9, 'tools above the keep went to the port: ' + wh.goods.tools);
   assert.ok([...sim.events].some(e => e.kind === 'sold'), 'sold event');
-  assert.ok(wh.goods.stone > 0 || wh.inTransit > 0, 'stone bought and carted in');
+  assert.strictEqual(wh.goods.stone + wh.inTransit, 0, 'stone is not bought by itself');
   assert.ok(sim.players[0].money !== before);
+  // Trying to build the Senate without stone orders the missing stone from the port.
+  const r = sim.place(0, 'senate', 8, y + 1);
+  assert.ok(!r.ok && r.ordered === CONFIG.buildings.senate.stone, 'ordered: ' + r.reason);
+  assert.ok(/on its way/.test(sim.place(0, 'senate', 8, y + 1).reason), 'no double order');
+  run(sim, 2);
+  assert.ok(wh.goods.stone >= CONFIG.buildings.senate.stone, 'stone arrived');
+  assert.ok(sim.place(0, 'senate', 8, y + 1).ok, 'now it can be built');
 });
 
 test('bandits block a busy wilderness road, away from Hovels and outside Senate areas', () => {
@@ -1070,5 +1077,55 @@ test('a hungry market fetches food from a warehouse far beyond its link range', 
   run(sim, 6);
   assert.ok(far.goods.fish < 200, 'fish fetched: ' + far.goods.fish);
   assert.ok(mk.fish > 0 || mk.fishTransit > 0 || [...sim.buildings.values()].some(b => b.type === 'house' && b.hasFish), 'fish reached the market');
+});
+
+test('the river runs unbroken from the top edge to the bottom edge (several maps)', () => {
+  for (const seed of [7, 1, 2, 3, 11, 42]) {
+    const cfg = JSON.parse(JSON.stringify(CONFIG)); cfg.map.seed = seed;
+    const sim = new Sim(cfg);
+    const wet = i => sim.terrain[i] === Sim.TERRAIN.WATER || sim.bridge[i];
+    const seen = new Uint8Array(sim.w * sim.h), q = [];
+    for (let x = 0; x < sim.w; x++) if (wet(sim.idx(x, 0))) { seen[sim.idx(x, 0)] = 1; q.push(sim.idx(x, 0)); }
+    for (let k = 0; k < q.length; k++) {
+      const x = q[k] % sim.w, y = (q[k] / sim.w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= sim.w || ny >= sim.h) continue;
+        const ni = sim.idx(nx, ny);
+        if (!seen[ni] && wet(ni)) { seen[ni] = 1; q.push(ni); }
+      }
+    }
+    let bottom = false;
+    for (let x = 0; x < sim.w; x++) if (seen[sim.idx(x, sim.h - 1)]) bottom = true;
+    assert.ok(bottom, 'seed ' + seed + ': river blocked');
+    assert.ok(sim.harbour && sim.harbourShipPath, 'seed ' + seed + ': harbour with a way to sea');
+  }
+});
+
+test('players start side by side at the bridge; farmland near the iron', () => {
+  const sim = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  const [a, b] = sim.cursorStarts;
+  assert.ok(b.x - a.x < 25 && a.y === sim.mainRoadY, 'together: ' + a.x + ' / ' + b.x);
+  let near = 0;
+  for (const r of sim.resourceSpots.filter(r => r.kind === 'iron')) {
+    for (let y = Math.floor(r.y - 13); y <= r.y + 13; y++) for (let x = Math.floor(r.x - 13); x <= r.x + 13; x++) {
+      if (sim.inside(x, y) && sim.terrainAt(x, y) === FERTILE) { near++; }
+    }
+  }
+  assert.ok(near >= 20, 'fertile tiles near iron: ' + near);
+});
+
+test('a Hovel needs grain OR fish; a House needs both', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.place(0, 'house', 10, y - 1);
+  const h = sim.buildingAt(10, y - 1);
+  sim.refreshAccess();
+  h.pop = 2; h.water = true;
+  sim.refreshWater = () => {};
+  sim.place(0, 'well', 11, y - 2);
+  h.fishFood = 100; h.food = 0;
+  sim.tickMonth();
+  assert.strictEqual(h.level, 1, 'fish alone makes a Hovel');
 });
 console.log(passed + ' tests passed');

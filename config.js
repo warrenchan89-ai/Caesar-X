@@ -28,6 +28,8 @@ window.CONFIG = {
     fishShoals: 12,    // fish shoals in the river and lakes (fishing boats sail out to them)
     rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
     orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)
+    ironFarmPatches: 2, // small fertile patches near each iron region, so a mining town can feed itself
+    ironFarmDist: 9,   // ...about this many tiles from the middle of the iron
     resourceKeepOut: 14, // rock and ore stay at least this many tiles from each player's start
   },
 
@@ -44,6 +46,7 @@ window.CONFIG = {
 
   // ---------------- MONEY ----------------
   wellsShared: true,        // any well waters both cities' houses (from the start)
+  startGap: 5,              // both players' cursors start side by side, this many tiles either side of the bridge
   startMoney: 1000,         // denarii each player starts with
   defaultTax: 8,            // tax rate % at the start
   minTax: 0,
@@ -75,6 +78,7 @@ window.CONFIG = {
     buy: { stone: 4, iron: 5 },          // denarii you pay for each unit
     buyBelow: { stone: 20, iron: 10 },   // ...bought when your warehouses hold less than this (iron only if you have a smithery)
     buyLoad: 20,                         // units per purchase (at most one of each a month)
+    autoBuy: ['iron'],                   // bought by itself when short; stone is only ordered when you try to build without enough
     cartLoad: 30, cartsPerMonth: 3,      // carts of spare goods to the port
     shipEveryMonths: 3,                  // a merchant ship sails in this often (for looks)
   },
@@ -141,7 +145,7 @@ window.CONFIG = {
                   makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 5, warehouseRange: 5,
                   needsOre: true },                 // must stand on rusty iron ore ground
     warehouse:  { name: 'Warehouse',  cost: 50, w: 3, h: 3, workers: 4, fireRate: 2,
-                  capacity: 800,                    // most goods it holds (grain, fish, stone, iron, tools, weapons)
+                  capacity: 4000,                   // most goods it holds (grain, fish, stone, iron, tools, weapons)
                   shareLoad: 30, shareCarts: 6,     // warehouses cart goods to each other (no distance limit): this much per cart, this many carts a month
                   shareSpeed: 4,                    // warehouse-to-warehouse carts move this many road tiles per step (other carts 1, or 2 in the Senate aura)
                   foodMonths: 3,                    // a warehouse near a market aims to hold this many months of food for the houses that market feeds

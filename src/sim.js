@@ -66,6 +66,7 @@
       this.mainRoadY = Math.floor(this.h / 2);
       this.generateMap(config.map.seed);
       this.layMainRoad();
+      this.placeCursorStarts();
       this.placeShoals();
       this.placeHarbour();
       this.roadUse = new Float32Array(this.w * this.h);   // recent cart/trader traffic on each road tile
@@ -100,14 +101,14 @@
           }
         }
       };
-      // A river running top to bottom through the middle, with two fords.
+      // A river running top to bottom through the middle, unbroken from edge to edge
+      // (the main road's bridge is the way across).
       let rx = Math.floor(w / 2) + Math.floor(rnd() * 5) - 2;
-      const fords = [Math.floor(h * 0.2 + rnd() * 3), Math.floor(h * 0.8 + rnd() * 3)];
+      rnd(); rnd();   // (two numbers used to go to fords: kept so the rest of the map stays the same)
       for (let y = 0; y < h; y++) {
         const r = rnd();
         if (r < 0.3) rx -= 1; else if (r > 0.7) rx += 1;
         rx = Math.max(Math.floor(w * 0.44), Math.min(Math.floor(w * 0.54), rx));
-        if (fords.includes(y)) continue;
         // Width wanders between riverWidth and riverWidth + 1 tiles.
         const rw = (this.cfg.map.riverWidth || 2) + (rnd() < 0.5 ? 1 : 0);
         for (let dx = 0; dx < rw; dx++) if (this.inside(rx + dx, y)) this.terrain[this.idx(rx + dx, y)] = WATER;
@@ -189,12 +190,30 @@
           const a = rnd() * Math.PI * 2, r = 1 + rnd() * 6;
           blob(iron[0] + Math.cos(a) * r, iron[1] + Math.sin(a) * r, 1.8 + rnd() * 1.0, ORE, 0.85, blocked);
         }
+        // A little farmland near the iron, so a mining town can feed itself.
+        this.ironFood = this.ironFood || [];
+        for (let k = 0; k < (M.ironFarmPatches || 0); k++) {
+          const a = rnd() * Math.PI * 2, r = (M.ironFarmDist || 9) + rnd() * 2;
+          const fx = Math.max(4, Math.min(w - 5, iron[0] + Math.cos(a) * r)), fy = Math.max(4, Math.min(h - 5, iron[1] + Math.sin(a) * r));
+          this.ironFood.push({ x: fx, y: fy });
+          blob(fx, fy, 2.6 + rnd(), FERTILE, 0.95, (x, y) => offRoad(x, y));
+        }
       }
       // Patches of trees, kept away from the players' suggested start points.
       for (let f = 0; f < this.cfg.map.forests; f++) {
         blob(Math.floor(rnd() * w), Math.floor(rnd() * h), 2 + rnd() * 2.5, TREE, 0.75,
           (x, y) => starts.some(s => Math.abs(s.x - x) < 6 && Math.abs(s.y - y) < 6));
       }
+    }
+
+    // Both players start side by side, one each side of the main road's bridge.
+    placeCursorStarts() {
+      const y = this.mainRoadY;
+      let lo = -1, hi = -1;
+      for (let x = 0; x < this.w; x++) if (this.bridge[this.idx(x, y)]) { if (lo < 0) lo = x; hi = x; }
+      if (lo < 0) { lo = Math.floor(this.w / 2); hi = lo; }
+      const gap = this.cfg.startGap || 5;
+      this.cursorStarts = [{ x: lo - gap, y }, { x: hi + gap, y }];
     }
 
     // The main road runs across the whole map. Settlers arrive along it.
@@ -369,7 +388,16 @@
 
     place(player, type, x, y) {
       const check = this.canPlace(player, type, x, y);
-      if (!check.ok) return check;
+      if (!check.ok) {
+        // Short of stone only: order the rest from the port.
+        const d = this.def(type);
+        if (d && d.stone && /stone/.test(check.reason || '')) {
+          const n = this.orderFromPort(player, 'stone', d.stone - this.goodsFor(player, 'stone'));
+          if (n > 0) return { ok: false, reason: 'Ordered ' + n + ' stone at the port - place again when it arrives', ordered: n };
+          if (n < 0) return { ok: false, reason: 'Stone is on its way from the port (' + (-n) + ')' };
+        }
+        return check;
+      }
       const b = this.addBuilding(type, player, x, y);
       b.risk = this.rnd() * 20; // so fires don't all start at once
       this.players[player].money -= this.def(type).cost;
@@ -497,7 +525,22 @@
 
     // The one harbour site: a 3x3 spot with land at the back (y) and deep water at the
     // front (y+2), on the river or a lake, away from the main road, nearest the map's middle.
+    // The river has no natural cove, so dig one: a small bay off the river's west bank,
+    // south of the main road, with dry land behind it for the port.
+    carveHarbourBay() {
+      const y0 = Math.min(this.h - 8, this.mainRoadY + 16);
+      let rx = -1;
+      for (let x = Math.floor(this.w * 0.3); x < this.w; x++) if (this.terrainAt(x, y0 + 2) === WATER) { rx = x; break; }
+      if (rx < 6) return;
+      const x0 = rx - 4;
+      for (let x = x0 - 1; x <= x0 + 3; x++) for (let y = y0 - 1; y <= y0 + 1; y++) {
+        if (this.inside(x, y) && this.terrainAt(x, y) !== WATER) this.terrain[this.idx(x, y)] = GRASS;
+      }
+      for (let x = x0; x < rx; x++) for (const y of [y0 + 2, y0 + 3]) this.terrain[this.idx(x, y)] = WATER;
+    }
+
     placeHarbour() {
+      this.carveHarbourBay();
       const W = (x, y) => this.inside(x, y) && this.terrainAt(x, y) === WATER;
       const ok = (x, y) => this.inside(x, y) && [GRASS, FERTILE].includes(this.terrainAt(x, y));
       // Water that ships can reach from the edge of the map.
@@ -1535,7 +1578,7 @@
             this.rehouse(p.index, b, 1);
           }
           let target = 0;
-          if (b.water && b.fed) target = 1;
+          if (b.water && (b.fed || b.hasFish)) target = 1;   // Hovel: grain OR fish
           if (b.water && b.fed && b.hasFish) target = 2;
           if (target === 2 && b.aura) target = 3;
           // Inside the Senate's aura a house jumps straight to the level its needs allow.
@@ -1691,6 +1734,7 @@
       // Buying: one load of each good a month at most.
       const hasSmithery = mine.some(b => b.type === 'smithery');
       for (const good of Object.keys(t.buy)) {
+        if (t.autoBuy && !t.autoBuy.includes(good)) continue;   // stone is only ordered when a build needs it (orderFromPort)
         if (good === 'iron' && !hasSmithery) continue;
         const coming = [...this.walkers.values()].some(w => w.kind === 'cart' && w.good === good && w.owner === p.index && w.home === port.id);
         if (coming || p[good] >= t.buyBelow[good]) continue;
@@ -1705,6 +1749,29 @@
         p.portBuys = (p.portBuys || 0) + cost;
         this.events.push({ kind: 'bought', player: p.index, x: port.x, y: port.y, text: 'Bought ' + t.buyLoad + ' ' + good + ' at the port (-' + cost + ')' });
       }
+    }
+
+    // You tried to build something without enough stone: the port orders just what is
+    // missing (if there is a working port, a warehouse with room and the money).
+    // Returns the amount ordered, or 0.
+    orderFromPort(player, good, short) {
+      const port = this.workingPort(), t = this.cfg.portTrade, p = this.players[player];
+      if (!port || short <= 0 || !t.buy[good]) return 0;
+      const coming = [...this.walkers.values()].filter(w => w.kind === 'cart' && w.good === good && w.owner === player && w.home === port.id)
+        .reduce((n, w) => n + w.load, 0);
+      const need = Math.ceil(short - coming);
+      if (need <= 0) return -coming;   // already on its way
+      const cost = need * t.buy[good];
+      if (p.money < cost) return 0;
+      const stores = [...this.buildings.values()].filter(b => b.type === 'warehouse' && b.owner === player && b.road && !b.burning && this.storeRoom(b) >= need)
+        .sort((a, c) => Math.abs(a.x - port.x) + Math.abs(a.y - port.y) - Math.abs(c.x - port.x) - Math.abs(c.y - port.y));
+      if (!stores.length) return 0;
+      stores[0].inTransit += need;
+      if (!this.sendCart(player, port, stores[0], need, good, this.def('warehouse').shareSpeed || 2)) { stores[0].inTransit -= need; return 0; }
+      p.money -= cost;
+      p.portBuys = (p.portBuys || 0) + cost;
+      this.events.push({ kind: 'bought', player, x: port.x, y: port.y, text: 'Ordered ' + need + ' ' + good + ' at the port (-' + cost + ')' });
+      return need;
     }
 
     // A cart reached the port: the ship pays for the goods.
