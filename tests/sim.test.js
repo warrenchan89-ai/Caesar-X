@@ -1031,4 +1031,14 @@ test('fire risk is halved in a city until it has 500 people', () => {
   const small = grow(100), big = grow(600);
   assert.ok(Math.abs(small / big - 0.5) < 1e-9, small + ' vs ' + big);
 });
+
+test('both players are told: heat wave when a city reaches 500, bandits from month 18', () => {
+  const sim = freshSim();
+  sim.players[0].pop = 499; sim.tickFire();
+  assert.ok(!sim.events.some(e => e.kind === 'heatwave'));
+  sim.players[0].pop = 500; sim.tickFire(); sim.tickFire();
+  assert.strictEqual(sim.events.filter(e => e.kind === 'heatwave').length, 1, 'once');
+  sim.month = sim.cfg.bandits.firstMonth; sim.tickBandits();
+  assert.ok(sim.events.some(e => e.kind === 'banditsactive'));
+});
 console.log(passed + ' tests passed');

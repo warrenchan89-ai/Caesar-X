@@ -408,8 +408,10 @@
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
         if (ev.kind === 'sold') { this.floatAt(c.x, c.y - 80, '+' + ev.count, COLORS.gold, 18); continue; }
         if (ev.kind === 'bought') { this.floatAt(c.x, c.y - 80, ev.text, '#e4ddd0', 14); continue; }
-        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text); continue; }
-        if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text); continue; }
+        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text, 5000, '#7a1410dd'); continue; }
+        if (ev.kind === 'banditsactive') { this.toast(ev.text, 6000, '#7a1410dd'); continue; }
+        if (ev.kind === 'heatwave') { this.floatAt(c.x, c.y - 70, 'HEAT WAVE!', '#ff9a3c', 22); this.toast(ev.text, 6000, '#a8431add'); continue; }
+        if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text, 4000); continue; }
         if (ev.kind === 'linked' || ev.kind === 'unlinked') {
           for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
           continue;
@@ -1525,10 +1527,11 @@
       this.toast('Music ' + (on ? 'on' : 'off') + '  (M)');
     }
 
-    toast(msg) {
-      this.toastText.setText(msg).setVisible(true).setAlpha(1);
+    // A message across the top of the play area (both players see it). Warnings stay longer, in red.
+    toast(msg, hold = 1200, bg = '#000000aa') {
+      this.toastText.setText(msg).setVisible(true).setAlpha(1).setBackgroundColor(bg);
       this.tweens.killTweensOf(this.toastText);
-      this.tweens.add({ targets: this.toastText, alpha: 0, delay: 1200, duration: 500, onComplete: () => this.toastText.setVisible(false) });
+      this.tweens.add({ targets: this.toastText, alpha: 0, delay: hold, duration: 500, onComplete: () => this.toastText.setVisible(false) });
     }
 
     restart() { this.newGame(); this.startPlay(); }

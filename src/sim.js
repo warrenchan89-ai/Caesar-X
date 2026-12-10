@@ -1138,6 +1138,15 @@
 
     tickFire() {
       const cfg = this.cfg;
+      // Heat wave: once a city reaches earlyPop people its half fire risk ends (told once).
+      for (const p of this.players) {
+        if (cfg.fire.earlyPop && !p.heatWave && p.pop >= cfg.fire.earlyPop) {
+          p.heatWave = true;
+          const at = [...this.buildings.values()].find(b => b.type === 'house' && b.owner === p.index) || { x: 0, y: this.mainRoadY };
+          this.events.push({ kind: 'heatwave', player: p.index, x: at.x, y: at.y,
+            text: 'HEAT WAVE in ' + this.cfg.players[p.index].name + '\'s city! Fire risk doubles - keep prefects walking' });
+        }
+      }
       for (const b of [...this.buildings.values()]) {
         if (!this.buildings.has(b.id)) continue;
         const d = this.def(b.type);
@@ -1734,6 +1743,10 @@
         if (!fighting) bl.strength = Math.min(c.strength, bl.strength + (c.regen || 0));
         this.sendFighters();
         return;
+      }
+      if (this.month === c.firstMonth) {
+        this.events.push({ kind: 'banditsactive', player: 0, x: 0, y: this.mainRoadY,
+          text: 'BANDITS roam the wilds! Busy roads far from town may be blocked - build prefectures' });
       }
       if (this.month < this.nextBandit) return;
       const spot = this.banditSpot();
