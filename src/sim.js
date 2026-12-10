@@ -557,9 +557,21 @@
     }
 
     // Shortest way over open ground to any tile of a building (its own tiles are allowed).
+    // A house walled in by other buildings (its road up to houseRoadReach tiles away)
+    // is reached by driving to that road instead: the family walks the last bit.
     landPath(x, y, b) {
       const goal = new Set();
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) goal.add(this.idx(b.x + i, b.y + j));
+      const path = this.landPathTo(x, y, goal);
+      if (path || b.type !== 'house') return path;
+      const reach = this.cfg.houseRoadReach || 0, near = new Set();
+      for (let j = -reach; j < b.h + reach; j++) for (let i = -reach; i < b.w + reach; i++) {
+        if (this.inside(b.x + i, b.y + j) && this.isRoad(b.x + i, b.y + j)) near.add(this.idx(b.x + i, b.y + j));
+      }
+      return near.size ? this.landPathTo(x, y, near) : null;
+    }
+
+    landPathTo(x, y, goal) {
       const start = this.idx(x, y);
       const prev = new Map([[start, -1]]);
       const queue = [start];
