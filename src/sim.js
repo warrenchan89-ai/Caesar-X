@@ -234,6 +234,14 @@
         return { ok: false, reason: 'Must be within ' + d.warehouseRange + ' road tiles of your warehouse' };
       }
       if (type === 'senate' && this.senateOf(player)) return { ok: false, reason: 'Only one Senate each' };
+      if (type === 'tradepost' && [...this.buildings.values()].some(b => b.type === 'tradepost' && b.owner === player)) {
+        return { ok: false, reason: 'Only one trading post each' };
+      }
+      // The Senate goes where your people live: at least popShare of them inside its aura.
+      if (type === 'senate' && d.popShare && this.players[player].pop > 0) {
+        const share = this.auraPopShare(player, { x, y, w: d.w, h: d.h });
+        if (share < d.popShare) return { ok: false, reason: 'Only ' + Math.round(share * 100) + '% of your people live in its area (need ' + Math.round(d.popShare * 100) + '%)' };
+      }
       if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
       if (d.stone && this.goodsFor(player, 'stone') < d.stone) return { ok: false, reason: 'Need ' + d.stone + ' stone (in your warehouses)' };
       return { ok: true };
@@ -268,6 +276,17 @@
         if (n <= 0) break;
       }
       this.updateTotals();
+    }
+
+    // Share of a player's people living inside the aura a Senate would have at this spot.
+    auraPopShare(player, r) {
+      let inside = 0, all = 0;
+      for (const b of this.buildings.values()) {
+        if (b.type !== 'house' || b.owner !== player) continue;
+        all += b.pop;
+        if (this.inAuraOf(r, b)) inside += b.pop;
+      }
+      return all > 0 ? inside / all : 0;
     }
 
     // Is a rectangle inside a Senate's aura? (its middle within auraRadius of the Senate's middle)
@@ -319,7 +338,7 @@
         road: false, workers: 0, staff: 0, risk: 0, burning: 0,
         stock: 0, inTransit: 0, noMarket: false, walkerId: 0, cooldown: 0,
       };
-      if (type === 'warehouse') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
+      if (type === 'warehouse' || type === 'tradepost') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
       if (type === 'market') { b.fish = 0; b.fishTransit = 0; }
       if (type === 'house') { b.fishFood = 0; b.dry = 0; b.lacking = 0; }
       if (type === 'smithery') { b.iron = 0; b.work = 0; b.made = { tools: 0, weapons: 0 }; }
@@ -798,7 +817,7 @@
         const speed = wk.kind === 'migrant' ? this.cfg.migrantSpeed
           : wk.kind === 'caravan' ? (this.cfg.caravanSpeed || 2)
           : wk.kind === 'firefighter' ? this.cfg.fire.crewSpeed
-          : wk.kind === 'cart' ? (wk.fast ? 2 : 1)
+          : wk.kind === 'cart' ? (typeof wk.fast === 'number' ? wk.fast : wk.fast ? 2 : 1)
           : (this.cfg.peopleSpeed || 1);
         if (speed < 1) {
           // Slow walkers move one tile every few steps; px/py stay at the tile they
@@ -858,6 +877,8 @@
         if (!wk.path) this.arrive(wk, home, true);
         else if (wk.path.length === 0) this.arrive(wk, home);
         return;
+      } else if (wk.kind === 'caravan' && wk.leaving) {
+        goals = [[wk.exitX, this.mainRoadY]];
       } else if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
         const t = this.buildings.get(wk.target);
         if (t) goals = this.accessTiles(t);
@@ -901,7 +922,26 @@
           this.burnDown(t, 'A prefect put the fire out - it did not spread');
         }
       } else if (wk.kind === 'caravan') {
-        // Just for show: the money is paid monthly.
+        // A trader: sell food at this post, go on to the next one, then leave the map.
+        // (Trade money is paid monthly.)
+        if (wk.leaving) return;
+        const post = this.buildings.get(wk.target);
+        if (!failed && post && post.type === 'tradepost') this.traderSells(post);
+        const next = [];
+        while (wk.stops && wk.stops.length) {
+          const nb = this.buildings.get(wk.stops.shift());
+          if (nb) next.push([nb.id, this.accessTiles(nb)]);
+        }
+        next.push([-1, [[wk.exitX, this.mainRoadY]]]);
+        for (const [id, goals] of next) {
+          const path = this.roadPath(wk.x, wk.y, goals);
+          if (!path) continue;
+          wk.target = id; wk.path = path; wk.leaving = id === -1;
+          wk.stops = next.slice(next.findIndex(n => n[0] === id) + 1).filter(n => n[0] !== -1).map(n => n[0]);
+          this.walkers.set(wk.id, wk);
+          if (path.length === 0) this.arrive(wk, null);
+          return;
+        }
       } else if (wk.kind === 'cart') {
         const m = this.buildings.get(wk.target);
         const food = wk.good === 'fish' ? 'fish' : 'grain';
@@ -1071,6 +1111,7 @@
         //    the nearest market by road. A farm with tools grows more.
         const shared = this.linked ? [...this.buildings.values()].filter(b => b.owner >= 0) : mine;   // linked: both cities' markets/warehouses
         const markets = shared.filter(b => b.type === 'market' && b.road && !b.burning);
+        const stores = shared.filter(b => b.type === 'warehouse' && b.road && !b.burning);
         const marketGoals = markets.flatMap(m => this.accessTiles(m));
         const fd = this.def('farm');
         for (const f of jobsites) {
@@ -1089,14 +1130,35 @@
           const catchF = f.type === 'wharf' ? this.fishFactor(f) : 1;
           f.noShoal = f.type === 'wharf' && catchF === 0;
           f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff * this.auraBoost(f) * toolBoost * catchF);
-          f.noMarket = false;
+          f.noMarket = false; f.toStore = false;
           if (!f.road || f.burning) continue;
           let best = null;
           for (const [sx, sy] of this.accessTiles(f)) {
             const path = marketGoals.length ? this.roadPath(sx, sy, marketGoals) : null;
             if (path && path.length <= d.cartRange && (!best || path.length < best.path.length)) best = { sx, sy, path };
           }
-          if (!best) { f.noMarket = true; continue; }
+          if (!best) {
+            // No market close enough: carts take each load to the nearest warehouse with room (any distance).
+            f.noMarket = true;
+            while (f.stock >= d.cartLoad) {
+              const open = stores.filter(s => this.storeRoom(s) >= d.cartLoad);
+              const goals = open.flatMap(s => this.accessTiles(s));
+              let wb = null;
+              for (const [sx, sy] of this.accessTiles(f)) {
+                const path = goals.length ? this.roadPath(sx, sy, goals) : null;
+                if (path && (!wb || path.length < wb.path.length)) wb = { sx, sy, path };
+              }
+              if (!wb) break;
+              const end = wb.path.length ? wb.path[wb.path.length - 1] : [wb.sx, wb.sy];
+              const store = open.find(s => this.accessTiles(s).some(([x, y]) => x === end[0] && y === end[1]));
+              f.noMarket = false; f.toStore = true;
+              f.stock -= d.cartLoad;
+              store.inTransit += d.cartLoad;
+              const cart = this.spawnWalker('cart', p.index, f, wb.sx, wb.sy, { path: wb.path.slice(), target: store.id, load: d.cartLoad, good: d.food, fast: f.aura });
+              if (wb.path.length === 0) this.arrive(cart, f);
+            }
+            continue;
+          }
           // A cart leaves for every full load, so several can be on the road at once.
           const end = best.path.length ? best.path[best.path.length - 1] : [best.sx, best.sy];
           const target = markets.find(m => this.accessTiles(m).some(([x, y]) => x === end[0] && y === end[1]));
@@ -1110,7 +1172,6 @@
 
         // 2a. Quarries and mines dig stone and iron; a cart takes each load to
         //     the nearest warehouse (by road) that still has room.
-        const stores = shared.filter(b => b.type === 'warehouse' && b.road && !b.burning);
         const shipGoods = (q, d, good, amount) => {
           // Returns how much was sent.
           let sent = 0;
@@ -1170,7 +1231,8 @@
         // 2d. Warehouses share goods with each other (any distance, by road).
         //     Iron goes first to warehouses near a smithery, tools to those near
         //     farms; a nearly full warehouse sends goods on to an emptier one.
-        this.shareGoods(p.index, mine, shared);
+        const served = this.servedPop(mine);
+        this.shareGoods(p.index, mine, shared, served);
 
         // 2c. Markets work as granaries: a full market carts food on to a
         //     linked market that has less, so food can travel along a chain.
@@ -1198,15 +1260,22 @@
               target[tk] += load;
             }
           }
-          // A market running low fetches food from a warehouse in reach.
+          // A market running low fetches food: first from a trading post in reach
+          // (food bought from traders), then from a warehouse. It aims for two
+          // months of what its houses eat (at least marketReserve).
+          const per = food === 'fish' ? cfg.fishPerPersonPerMonth : cfg.foodPerPersonPerMonth;
           for (const mk of markets) {
-            if (mk.staff <= 0 || level(mk) >= cfg.marketReserve / 2) continue;
-            const src = this.nearestStore(mk, md.linkRange, s => s.goods[food] >= md.cartLoad);
-            if (!src) continue;
-            const load = Math.min(md.chainCartLoad, src.goods[food], cfg.marketReserve - level(mk));
-            if (!this.sendCart(p.index, src, mk, load, food)) continue;
-            src.goods[food] -= load;
-            mk[tk] += load;
+            if (mk.staff <= 0 || mk.owner !== p.index) continue;
+            const aim = Math.max(cfg.marketReserve, Math.ceil(2 * per * (served.get(mk.id) || 0)));
+            for (let n = 0; n < md.chainCartsPerMonth && level(mk) < aim / 2; n++) {
+              const has = s => s.goods[food] >= md.cartLoad;
+              const src = this.nearestStore(mk, md.linkRange, has, 'tradepost') || this.nearestStore(mk, md.linkRange, has);
+              if (!src) break;
+              const load = Math.min(md.chainCartLoad, Math.floor(src.goods[food]), aim - level(mk));
+              if (load < md.cartLoad || !this.sendCart(p.index, src, mk, load, food)) break;
+              src.goods[food] -= load;
+              mk[tk] += load;
+            }
           }
         }
 
@@ -1217,7 +1286,7 @@
         const reach = working.map(mk => ({ mk, dist: this.roadDistances(this.accessTiles(mk), serveRange) }));
         const queues = new Map(working.map(mk => [mk.id, []]));
         for (const b of houses) {
-          b.fed = false; b.hasFish = false; b.marketDist = null;
+          b.fed = false; b.hasFish = false; b.marketDist = null; b.marketId = 0;
           if (!b.road) continue;
           let best = null;
           for (const r of reach) {
@@ -1227,7 +1296,7 @@
             }
           }
           if (!best) continue;
-          b.marketDist = best.d;
+          b.marketDist = best.d; b.marketId = best.mk.id;
           queues.get(best.mk.id).push(b);
         }
         // Closest houses first: everyone gets this month's meal, then the
@@ -1281,12 +1350,14 @@
             const hungry = group.has(m.id) && hungryGroup.has(group.get(m.id));
             if (m[sk] > cfg.marketReserve && !hungry) {
               let spare = Math.floor(m[sk] - cfg.marketReserve);
-              if (m.road && !m.burning) {
+              // Spare food goes to a warehouse (several carts if needed); only what
+              // no warehouse can take is sold.
+              for (let n = 0; n < md.chainCartsPerMonth && spare > 0 && m.road && !m.burning; n++) {
                 const store = this.nearestStore(m, md.linkRange, st => this.storeRoom(st) >= Math.min(spare, md.cartLoad));
-                if (store) {
-                  const load = Math.min(spare, md.chainCartLoad, this.storeRoom(store));
-                  if (this.sendCart(p.index, m, store, load, food)) { store.inTransit += load; m[sk] -= load; spare -= load; }
-                }
+                if (!store) break;
+                const load = Math.min(spare, md.chainCartLoad, this.storeRoom(store));
+                if (!this.sendCart(p.index, m, store, load, food)) break;
+                store.inTransit += load; m[sk] -= load; spare -= load;
               }
               if (spare > 0 && m[sk] > cfg.marketReserve) {
                 m[sk] -= spare;
@@ -1296,6 +1367,20 @@
             p.food += m[sk];
           }
         }
+
+        // 4b. Warn when stored food (markets + warehouses + trading post) lasts under foodWarnMonths.
+        const use = pop * cfg.foodPerPersonPerMonth;
+        const holders = mine.filter(b => b.type === 'warehouse' || b.type === 'tradepost');
+        if (holders.some(b => b.type === 'warehouse') && pop >= 50) {
+          const stored = mine.filter(b => b.type === 'market').reduce((t, m) => t + m.stock + m.inTransit, 0) +
+            holders.reduce((t, b) => t + b.goods.grain, 0);
+          p.foodMonths = use > 0 ? stored / use : 99;
+          if (p.foodMonths < (cfg.foodWarnMonths || 1) && this.month - (p.foodWarnAt || -99) >= 6) {
+            p.foodWarnAt = this.month;
+            const at = holders.find(b => b.type === 'warehouse');
+            this.events.push({ kind: 'foodlow', player: p.index, x: at.x, y: at.y, text: 'Food running low: under ' + (cfg.foodWarnMonths || 1) + ' month stored' });
+          }
+        } else p.foodMonths = null;
 
         // 5. Taxes in, wages out.
         p.taxIncome = 0;
@@ -1400,6 +1485,7 @@
       const posts = this.players.map(p => this.workingTradePost(p.index));
       for (const p of this.players) p.trade = 0;
       this.tradeRoute = null;
+      this.sendTrader(posts.filter(Boolean));
       if (!posts[0] || !posts[1]) return;
       const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
       const dist = path ? path.length : this.w + this.h;
@@ -1408,10 +1494,33 @@
       const value = t.perPerson * (this.players[0].pop + this.players[1].pop) * factor;
       for (const p of this.players) p.trade = value;
       this.tradeRoute = { dist, factor };
-      // A caravan walks between the posts so you can see the trade.
-      if (path && ![...this.walkers.values()].some(w => w.kind === 'caravan')) {
-        const [sx, sy] = this.accessTiles(posts[0])[0];
-        this.spawnWalker('caravan', 0, null, sx, sy, { path: path.slice(), target: posts[1].id });
+    }
+
+    // Every traderEveryMonths a trader caravan comes in at one end of the main road,
+    // calls at each working trading post (nearest first) and leaves at the other end.
+    sendTrader(posts) {
+      const t = this.cfg.trade;
+      if (!posts.length || this.month % (t.traderEveryMonths || 4) !== 0) return;
+      if ([...this.walkers.values()].some(w => w.kind === 'caravan')) return;
+      const fromLeft = (this.traderTrips = (this.traderTrips || 0) + 1) % 2 === 1;
+      const startX = fromLeft ? 0 : this.w - 1, y = this.mainRoadY;
+      const stops = posts.slice().sort((a, b) => fromLeft ? a.x - b.x : b.x - a.x).map(b => b.id);
+      const first = this.buildings.get(stops[0]);
+      const path = this.roadPath(startX, y, this.accessTiles(first));
+      if (!path) return;
+      const wk = this.spawnWalker('caravan', 0, null, startX, y, { path, target: stops[0], stops: stops.slice(1), exitX: this.w - 1 - startX });
+      if (path.length === 0) this.arrive(wk, null);
+    }
+
+    // A trader sells food to a trading post (you pay traderFoodPrice each); markets fetch it like from a warehouse.
+    traderSells(post) {
+      const t = this.cfg.trade, p = this.players[post.owner];
+      for (const [good, amount] of [['grain', t.traderGrain || 0], ['fish', t.traderFish || 0]]) {
+        const room = (t.postFoodCap || 60) - post.goods.grain - post.goods.fish;
+        const n = Math.max(0, Math.min(amount, room, Math.floor(Math.max(0, p.money) / t.traderFoodPrice)));
+        if (n <= 0) continue;
+        post.goods[good] += n;
+        p.money -= n * t.traderFoodPrice;
       }
     }
 
@@ -1454,12 +1563,29 @@
       return true;
     }
 
-    shareGoods(owner, mine, shared) {
+    // People each market fed last month (houses remember their market).
+    servedPop(mine) {
+      const out = new Map();
+      for (const b of mine) if (b.type === 'house' && b.marketId) out.set(b.marketId, (out.get(b.marketId) || 0) + b.pop);
+      return out;
+    }
+
+    shareGoods(owner, mine, shared, served) {
       const wd = this.def('warehouse');
       const stores = (shared || mine).filter(b => b.type === 'warehouse' && b.road && !b.burning);
       if (stores.length < 2) return;
       // What each warehouse wants, and what is already on its way to it.
-      const want = new Map(stores.map(s => [s.id, { iron: 0, tools: 0, weapons: 0 }]));
+      const want = new Map(stores.map(s => [s.id, { iron: 0, tools: 0, weapons: 0, grain: 0, fish: 0 }]));
+      // A warehouse near a market wants foodMonths of food for the houses that market feeds.
+      const md = this.def('market'), cfg = this.cfg;
+      for (const mk of mine.filter(b => b.type === 'market' && b.road && !b.burning)) {
+        const people = (served && served.get(mk.id)) || 0;
+        if (!people) continue;
+        const near = this.nearestStore(mk, md.linkRange, () => true);
+        if (!near || !want.has(near.id)) continue;
+        want.get(near.id).grain += wd.foodMonths * people * cfg.foodPerPersonPerMonth;
+        want.get(near.id).fish += wd.foodMonths * people * cfg.fishPerPersonPerMonth;
+      }
       for (const sm of mine.filter(b => b.type === 'smithery' && b.road && !b.burning)) {
         const near = this.nearestStore(sm, this.def('smithery').cartRange, () => true);
         if (near) want.get(near.id).iron += wd.wantIron;
@@ -1484,15 +1610,17 @@
       const ship = (from, to, good, load) => {
         if (load <= 0 || !canSend(from) || this.storeRoom(to) < load) return false;
         from.goods[good] -= load; to.inTransit += load;
-        if (!this.sendCart(owner, from, to, load, good)) { from.goods[good] += load; to.inTransit -= load; return false; }
+        if (!this.sendCart(owner, from, to, load, good, wd.shareSpeed || 2)) { from.goods[good] += load; to.inTransit -= load; return false; }   // warehouse carts run fast
         sent.set(from.id, (sent.get(from.id) || 0) + 1);
         coming.set(to.id + ':' + good, (coming.get(to.id + ':' + good) || 0) + load);
         return true;
       };
       // 1) Wanted goods: from the warehouse with the most to spare.
-      for (const good of ['iron', 'tools', 'weapons']) {
+      for (const good of ['grain', 'fish', 'iron', 'tools', 'weapons']) {
         for (const s of stores) {
-          let need = want.get(s.id)[good] - s.goods[good] - (coming.get(s.id + ':' + good) || 0);
+          // Long roads: keep sending until the stock is there, with up to two stocks' worth on the road.
+          const w = want.get(s.id)[good], onRoad = coming.get(s.id + ':' + good) || 0;
+          let need = Math.floor(Math.min(w - s.goods[good], 2 * w - onRoad));
           while (need > 0) {
             const spare = t => t.goods[good] - want.get(t.id)[good];
             const src = stores.filter(t => t !== s && spare(t) >= 1 && canSend(t)).sort((a, c) => spare(c) - spare(a))[0];
@@ -1537,8 +1665,8 @@
     }
 
     // The nearest of this owner's warehouses within road range that passes a test.
-    nearestStore(b, range, test) {
-      const r = this.marketsInRange(b, b.owner, range, b.id, 'warehouse');
+    nearestStore(b, range, test, type = 'warehouse') {
+      const r = this.marketsInRange(b, b.owner, range, b.id, type);
       let best = null;
       for (const [id, dd] of r.markets) {
         const s = this.buildings.get(id);

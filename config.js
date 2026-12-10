@@ -39,7 +39,7 @@ window.CONFIG = {
   walkerStepSeconds: 0.25, // walkers move one road tile this often
 
   // ---------------- WIN AND LOSE ----------------
-  winPopulation: 1000,      // both cities added together
+  winPopulation: 1500,      // both cities added together
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
@@ -59,6 +59,10 @@ window.CONFIG = {
     perPerson: 0.03,
     distanceBonusPerTile: 0.01,    // separate cities: the factor grows this much per road tile between the two posts...
     maxDistanceFactor: 2.5,        // ...up to this (linked cities get no distance bonus)
+    traderEveryMonths: 4,          // a trader caravan comes in at one end of the main road this often, visits each trading post, then leaves at the other end
+    traderGrain: 20, traderFish: 10, // food a trader sells to each trading post it visits (markets nearby fetch it like from a warehouse)
+    traderFoodPrice: 1.5,          // denarii you pay for each unit of that food
+    postFoodCap: 60,               // most food a trading post holds
   },
 
   // ---------------- BUILDINGS ----------------
@@ -72,7 +76,7 @@ window.CONFIG = {
     house:      { name: 'House',      cost: 10, w: 1, h: 1, fireRate: 2 },
     road:       { name: 'Road',       cost: 2,  w: 1, h: 1 },
     farm:       { name: 'Farm',       cost: 40, w: 3, h: 3, workers: 15, food: 'grain', foodPerMonth: 15, fireRate: 2,
-                  needsFertile: true, cartLoad: 10, cartRange: 40,   // cartRange = max road tiles to a market
+                  needsFertile: true, cartLoad: 10, cartRange: 40,   // cartRange = max road tiles to a market; with no market that close, carts go to the nearest warehouse instead (any distance)
                   toolsBonus: 0.5,     // a farm with tools grows 50% more
                   toolsMonths: 12,     // a set of tools lasts this many months
                   toolsRange: 10 },    // tools come only from a warehouse within this many road tiles
@@ -84,8 +88,8 @@ window.CONFIG = {
                   cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
-    tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2,
-                  warehouseRange: 20 },             // must be within this many road tiles of one of your warehouses
+    tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2, onePerPlayer: true,
+                  warehouseRange: 20 },             // one each; must be within this many road tiles of one of your warehouses
     prefecture: { name: 'Prefecture', cost: 30, w: 1, h: 1, workers: 6,  fireRate: 1,
                   walker: 'prefect', walkerRange: 30 },
     well:       { name: 'Well',       cost: 5,  w: 1, h: 1, radius: 2,
@@ -102,8 +106,10 @@ window.CONFIG = {
                   makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 5, warehouseRange: 5,
                   needsOre: true },                 // must stand on rusty iron ore ground
     warehouse:  { name: 'Warehouse',  cost: 50, w: 3, h: 3, workers: 4, fireRate: 2,
-                  capacity: 400,                    // most goods it holds (grain, fish, stone, iron, tools, weapons)
-                  shareLoad: 10, shareCarts: 3,     // warehouses cart goods to each other (no distance limit): this much per cart, this many carts a month
+                  capacity: 800,                    // most goods it holds (grain, fish, stone, iron, tools, weapons)
+                  shareLoad: 30, shareCarts: 6,     // warehouses cart goods to each other (no distance limit): this much per cart, this many carts a month
+                  shareSpeed: 4,                    // warehouse-to-warehouse carts move this many road tiles per step (other carts 1, or 2 in the Senate aura)
+                  foodMonths: 3,                    // a warehouse near a market aims to hold this many months of food for the houses that market feeds
                   wantIron: 20, wantToolsPerFarm: 2, // a warehouse near a smithery wants this much iron; near farms, this many tools per farm
                   fullShare: 0.8 },                 // a warehouse fuller than this sends goods on to emptier ones
     smithery:   { name: 'Smithery',   cost: 80, w: 2, h: 2, workers: 10, fireRate: 3,
@@ -112,8 +118,9 @@ window.CONFIG = {
 
     // The Senate (one per player) fixes your city centre. Buildings inside its
     // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
-    senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, workers: 10, fireRate: 1,
+    senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, workers: 10, fireRate: 1, onePerPlayer: true,
                   auraRadius: 10,
+                  popShare: 0.5,      // can only be built where at least this share of your people live inside its aura
                   auraMood: 10,       // + mood, scaled by the share of your people living in the aura
                   auraTax: 0.2,       // houses in the aura pay 20% more tax
                   auraOutput: 0.5,    // farms, quarries and mines in the aura make 50% more
@@ -154,6 +161,7 @@ window.CONFIG = {
   // Split-screen camera (key C switches to the whole map).
   camera: {
     zoom: 0.8,          // how close each view is (1 = closest, smaller = see more)
+    farZoom: 0.55,      // key V switches both views to this (a bit further out) and back
     smoothing: 0.12,    // how gently the views glide (smaller = slower)
   },
 
@@ -169,7 +177,8 @@ window.CONFIG = {
   noWaterGraceMonths: 2,
   downgradeGraceMonths: 2,     // a house drops a level only after missing a need this many months in a row       // a house without water loses one person a month after this many months
   foodPerPersonPerMonth: 0.1,  // food eaten by each person each month
-  houseFoodMonths: 2,          // months of spare food a house keeps, so one bad month doesn't drop its level
+  houseFoodMonths: 2,
+  foodWarnMonths: 1,           // warn when a city's stored food (markets + warehouses) lasts less than this          // months of spare food a house keeps, so one bad month doesn't drop its level
   workerShare: 0.25,           // share of people who can work (0.25 = one in four)
 
   // ---------------- MOOD AND MIGRATION ----------------
