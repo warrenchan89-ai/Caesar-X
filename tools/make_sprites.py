@@ -232,7 +232,7 @@ def person(i, j, tunic, extra=None, f=0):
     x, y = R(P(i, j))
     sd.ellipse([x-1, y-1, x+4, y+1], fill=255)
     def draw():
-        leg, back = hx('#3a2418'), hx('#5a4030')
+        leg, back = (hx('#0b0a0d'), hx('#1c1a20')) if extra == 'thief' else (hx('#3a2418'), hx('#5a4030'))
         if f % 2 == 0:
             d.line([(x-1, y-2), (x-2, y)], fill=leg if f == 0 else back)
             d.line([(x+1, y-2), (x+2, y)], fill=back if f == 0 else leg)
@@ -265,6 +265,17 @@ def person(i, j, tunic, extra=None, f=0):
             d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
             d.line([(x-2, u-6), (x-3, u-10)], fill=hx('#e9b98f')); d.line([(x+2, u-6), (x+3, u-10)], fill=hx('#e9b98f'))
             d.line([(x+3, u-10), (x+4, u-14)], fill=hx('#dfe6ea'))
+        if extra == 'thief':   # bandit: black hooded cloak, masked face, dagger
+            d.rectangle([x-2, u-6, x+2, u-3], fill=hx('#17151b')); d.point((x+2, u-6), fill=hx('#2a2730'))
+            d.line([(x-3, u-6), (x-4, u-1 + (f % 2))], fill=hx('#0e0d11')); d.line([(x-2, u-2), (x-3, u)], fill=hx('#0e0d11'))   # cloak tail
+            d.rectangle([x-2, u-10, x+2, u-7], fill=hx('#0e0d11')); d.point((x, u-11), fill=hx('#0e0d11'))   # pointed hood
+            d.line([(x-1, u-8), (x+1, u-8)], fill=hx('#e9b98f')); d.point((x+1, u-8), fill=hx('#f2f2f2'))   # eye slit
+            d.line([(x+2, u-5), (x+5, u-8 + (f % 2) * 2)], fill=hx('#cfd6da')); d.point((x+2, u-5), fill=hx('#3a2a20'))
+        if extra == 'dance':   # prefect victory dance: helmet, arms waving, sword up on 0/2
+            d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#d9a63a')); d.point((x, u-10), fill=hx('#c0392b'))
+            la = [(x-3, u-10), (x-4, u-6), (x-3, u-11), (x-4, u-7)][f]; ra = [(x+4, u-6), (x+3, u-10), (x+4, u-7), (x+3, u-11)][f]
+            d.line([(x-2, u-6), la], fill=hx('#e9b98f')); d.line([(x+2, u-6), ra], fill=hx('#e9b98f'))
+            if f in (1, 3): d.line([ra, (ra[0]+1, ra[1]-4)], fill=hx('#dfe6ea'))
         if extra == 'hood':    # bandit: dark hood and a club
             d.rectangle([x-2, u-9, x+2, u-7], fill=hx('#2b2622')); d.point((x, u-8), fill=hx('#e9b98f'))
             d.line([(x+2, u-5), (x+5, u-9 + (f % 2) * 2)], fill=hx('#6b4528'))
@@ -1512,7 +1523,8 @@ for f in range(4):
     add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
     add('fighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'sword', f))
     add('cheer%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'cheer', f))
-    add('bandit%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#3b3430', 'hood', f))
+    add('bandit%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#17151b', 'thief', f))
+    add('dance%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'dance', f))
     for fc in ('u', 'd'):   # walking up the screen (away) and down (toward us)
         add('prefect%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'helmet', f, fc))
         add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))

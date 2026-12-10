@@ -75,6 +75,47 @@
       this.nextBandit = 0;
       this.refreshAccess();
       this.totalPop = 0;
+      // For the detailed summary: totals, a month-by-month history and a timeline.
+      for (const p of this.players) {
+        p.stats = { made: { grain: 0, fish: 0, stone: 0, iron: 0, tools: 0, weapons: 0 },
+          earned: { tax: 0, trade: 0, port: 0, wages: 0 }, built: 0, roads: 0, burnt: 0, peakPop: 0, bestLevel: -1 };
+      }
+      this.history = [];
+      this.timeline = [];
+      this.noted = {};
+    }
+
+    tally(p, good, n) { if (p.stats && n > 0) p.stats.made[good] += n; }
+
+    // Once a month: what each city holds, for the graphs, plus first-time moments for the timeline.
+    recordHistory() {
+      const markets = [...this.buildings.values()].filter(b => b.type === 'market');
+      const levels = ['Tent', 'Hovel', 'House', 'Villa'];
+      const once = (key, player, text) => { if (!this.noted[key]) { this.noted[key] = true; this.timeline.push({ month: this.month, player, text }); } };
+      const snap = { month: this.month, players: [] };
+      for (const p of this.players) {
+        const mine = markets.filter(m => m.owner === p.index);
+        snap.players.push({
+          people: p.pop, money: Math.round(p.money),
+          grain: Math.round(p.grain + mine.reduce((t, m) => t + m.stock, 0)),
+          fish: Math.round(p.fish + mine.reduce((t, m) => t + m.fish, 0)),
+          stone: Math.round(p.stone), iron: Math.round(p.iron), tools: Math.round(p.tools), weapons: Math.round(p.weapons),
+        });
+        p.stats.peakPop = Math.max(p.stats.peakPop, p.pop);
+        const name = this.cfg.players[p.index].name;
+        let best = -1;
+        for (const b of this.buildings.values()) if (b.type === 'house' && b.owner === p.index && b.pop > 0) best = Math.max(best, b.level);
+        for (let l = Math.max(1, p.stats.bestLevel + 1); l <= best; l++) once('lvl' + p.index + l, p.index, name + "'s first " + levels[l]);
+        p.stats.bestLevel = Math.max(p.stats.bestLevel, best);
+        if (this.senateOf(p.index)) once('senate' + p.index, p.index, name + ' built the Senate');
+        if (p.heatWave) once('heat' + p.index, p.index, 'Heat wave in ' + name + "'s city");
+        for (const n of [100, 500, 1000]) if (p.pop >= n) once('pop' + p.index + n, p.index, name + ' reached ' + n + ' people');
+      }
+      if (this.linked) once('linked', -1, 'Cities linked');
+      const port = [...this.buildings.values()].find(b => b.type === 'port');
+      if (port) once('port', port.owner, this.cfg.players[port.owner].name + ' built the port');
+      if (this.banditsActive) once('bandits', -1, 'Bandits appeared');
+      this.history.push(snap);
     }
 
     // ------------------------------------------------ map
@@ -400,6 +441,8 @@
       }
       const b = this.addBuilding(type, player, x, y);
       b.risk = this.rnd() * 20; // so fires don't all start at once
+      const st = this.players[player].stats;
+      if (st) { if (type === 'road') st.roads++; else st.built++; }
       this.players[player].money -= this.def(type).cost;
       if (this.def(type).stone) this.spendGoods(player, 'stone', this.def(type).stone);
       this.refreshAccess();
@@ -1131,6 +1174,8 @@
 
     // ------------------------------------------------ fire
     burnDown(b, why) {
+      const st = this.players[b.owner] && this.players[b.owner].stats;
+      if (st) st.burnt++;
       if (b.pop > 0) this.events.push({ kind: 'leave', player: b.owner, x: b.x, y: b.y, count: b.pop });
       this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: why || 'A fire destroyed a building' });
       const { owner, x, y, w, h } = b;
@@ -1299,7 +1344,9 @@
           const toolBoost = f.tools > 0 ? 1 + fd.toolsBonus : 1;
           const catchF = f.type === 'wharf' ? this.fishFactor(f) : 1;
           f.noShoal = f.type === 'wharf' && catchF === 0;
-          f.stock = Math.min(d.cartLoad * 3, f.stock + d.foodPerMonth * f.staff * this.auraBoost(f) * toolBoost * catchF);
+          const grown = d.foodPerMonth * f.staff * this.auraBoost(f) * toolBoost * catchF;
+          this.tally(p, d.food, Math.min(grown, d.cartLoad * 3 - f.stock));
+          f.stock = Math.min(d.cartLoad * 3, f.stock + grown);
           f.noMarket = false; f.toStore = false;
           if (!f.road || f.burning) continue;
           let best = null;
@@ -1366,7 +1413,9 @@
         for (const q of jobsites) {
           const d = this.def(q.type);
           if (!d.makes) continue;
-          q.stock = Math.min(d.cartLoad * 3, q.stock + d.perMonth * q.staff * this.auraBoost(q));
+          const dug = d.perMonth * q.staff * this.auraBoost(q);
+          this.tally(p, d.makes, Math.min(dug, d.cartLoad * 3 - q.stock));
+          q.stock = Math.min(d.cartLoad * 3, q.stock + dug);
           q.noStore = false;
           if (!q.road || q.burning) continue;
           q.stock -= shipGoods(q, d, d.makes, q.stock);
@@ -1391,7 +1440,8 @@
           while (sm.work >= 1 && sm.iron >= 1) {
             sm.work -= 1; sm.iron -= 1;
             const toolsWanted = farms.filter(f => f.tools <= 1).length - p.tools - sm.made.tools;
-            sm.made[toolsWanted > 0 ? 'tools' : 'weapons']++;
+            const made = toolsWanted > 0 ? 'tools' : 'weapons';
+            sm.made[made]++; this.tally(p, made, 1);
           }
           sm.work = Math.min(sm.work, d.perMonth);
           for (const g of ['tools', 'weapons']) sm.made[g] -= shipGoods(sm, d, g, sm.made[g]);
@@ -1566,6 +1616,8 @@
         p.port = (p.portMonth || 0) - (p.portBuys || 0);   // already paid as carts arrive / loads are bought
         p.portMonth = 0; p.portBuys = 0;
         p.income = p.taxIncome + p.foodSales + p.trade - p.wages;
+        const e = p.stats.earned;
+        e.tax += p.taxIncome; e.trade += p.trade + p.foodSales; e.wages += p.wages;
         p.money += p.income;
 
         // 6. Houses go up or down one level to match what they have:
@@ -1643,7 +1695,11 @@
       this.updateTotals();
 
       // 9. Win or lose (both players share the result).
-      if (!this.endless && this.totalPop >= cfg.winPopulation) this.state = 'won';   // endless = playing on after winning
+      this.recordHistory();
+      if (!this.endless && this.totalPop >= cfg.winPopulation) {
+        this.state = 'won';   // endless = playing on after winning
+        this.timeline.push({ month: this.month, player: -1, text: 'Goal reached: ' + this.totalPop + ' people' });
+      }
       if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
       if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
     }
@@ -1780,6 +1836,7 @@
       const value = Math.round(wk.load * (t.sell[wk.good] || 0));
       p.money += value;
       p.portMonth = (p.portMonth || 0) + value;
+      if (p.stats) p.stats.earned.port += value;
       this.events.push({ kind: 'sold', player: wk.owner, x: port.x, y: port.y, count: value, text: 'Sold ' + wk.load + ' ' + wk.good + ' at the port (+' + value + ')' });
     }
 
@@ -1891,6 +1948,8 @@
           bl.hit = this.stepCount;
           if (bl.strength <= 0) {
             this.blockade = null;
+            this.banditsBeaten = (this.banditsBeaten || 0) + 1;
+            this.timeline.push({ month: this.month, player: -1, text: 'Prefects drove off bandits (' + this.banditsBeaten + ')' });
             this.events.push({ kind: 'fled', player: wk.owner, x: bl.x, y: bl.y, text: 'The prefects drove the bandits off! The road is open' });
             for (const f of this.walkers.values()) if (f.kind === 'fighter' && f.stage === 'fight') { f.stage = 'cheer'; f.t = 0; }
           }

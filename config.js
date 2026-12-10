@@ -33,7 +33,9 @@ window.CONFIG = {
     resourceKeepOut: 14, // rock and ore stay at least this many tiles from each player's start
   },
 
-  birds: 9,          // gulls flying over the map (just for looks)
+  birds: 25,         // gulls flying over the map (just for looks)
+  flockEverySeconds: 30, // now and then a small V of birds crosses the whole map
+  fishJumpSeconds: 1.2,  // a fish leaps out of the water about this often
 
   // ---------------- TIME ----------------
   // One "month" is one tick of the city simulation.
@@ -80,7 +82,7 @@ window.CONFIG = {
     buyLoad: 20,                         // units per purchase (at most one of each a month)
     autoBuy: ['iron'],                   // bought by itself when short; stone is only ordered when you try to build without enough
     cartLoad: 30, cartsPerMonth: 3,      // carts of spare goods to the port
-    shipEveryMonths: 3,                  // a merchant ship sails in this often (for looks)
+    ships: 3, dockSteps: 36,             // merchant ships taking turns at the port, and how long each stays moored (looks only)
   },
 
   // ---------------- BANDITS ----------------
@@ -101,7 +103,8 @@ window.CONFIG = {
     weaponBonus: 2,        // ...times this with a weapon (one used per prefect per fight)
     fightEverySteps: 6,    // walker steps between fights
     regen: 10,             // a blockade nobody is fighting gets this much strength back each month
-    cheerSteps: 12,        // steps the prefects cheer before tearing it down and going home
+    cheerSteps: 16,        // steps the prefects dance (about 4 seconds) before going home
+    shown: 4,              // thieves drawn at a blockade (looks only)
   },
 
   // ---------------- BUILDINGS ----------------
