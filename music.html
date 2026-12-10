@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caesar X - Music preview</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #1d1a17; color: #f3ead8; font-family: "Trebuchet MS", "Segoe UI", Arial, sans-serif; }
+  main { width: min(560px, 92vw); text-align: center; }
+  h1 { color: #ffd23f; letter-spacing: 3px; margin: 0 0 4px; }
+  p { color: #b9ad97; margin: 0 0 24px; }
+  .track { display: block; width: 100%; margin: 10px 0; padding: 16px 18px; border: 2px solid #4a4036; border-radius: 10px;
+           background: #2a2520; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .track b { display: block; font-size: 19px; }
+  .track span { color: #b9ad97; font-size: 14px; }
+  .track.on { border-color: #ffd23f; background: #3a3020; }
+  #stop { margin-top: 14px; padding: 10px 22px; border-radius: 8px; border: 2px solid #4a4036; background: #2a2520; color: inherit; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CAESAR X</h1>
+  <p>Music preview. Click a track to hear it; click another to switch.</p>
+  <button class="track" data-stage="0"><b>1. Village</b><span>Plays while your city has only tents and hovels. Solo lyre and soft hand drum.</span></button>
+  <button class="track" data-stage="1"><b>2. City</b><span>Plays once any House stands. Flute over light strings and lyre.</span></button>
+  <button class="track" data-stage="2"><b>3. Imperial</b><span>Plays once a Senate is built. Brass fanfare, marching snare and timpani.</span></button>
+  <button id="stop">Stop</button>
+</main>
+<script src="config.js"></script>
+<script src="src/music.js"></script>
+<script>
+  const buttons = [...document.querySelectorAll('.track')];
+  buttons.forEach(b => b.addEventListener('click', () => {
+    CaesarMusic.setEnabled(true);
+    CaesarMusic.start();
+    CaesarMusic.setStage(+b.dataset.stage, true);
+    buttons.forEach(o => o.classList.toggle('on', o === b));
+  }));
+  document.getElementById('stop').addEventListener('click', () => {
+    CaesarMusic.setEnabled(false);
+    buttons.forEach(o => o.classList.remove('on'));
+  });
+</script>
+</body>
+</html>

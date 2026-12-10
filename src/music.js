@@ -2,37 +2,33 @@
 //  CAESAR X - MUSIC
 // ---------------------------------------------------------------------
 //  Original background music, made by the browser while you play (no
-//  music files). A plucked lyre plays melodies in an old-world scale over
-//  a soft drone and a frame drum. Each verse is made up fresh from the
-//  scale, so it never repeats exactly.
+//  music files). There are three written tracks, and the music moves up
+//  as the cities grow (whichever city is furthest along):
 //
-//  Use:  CaesarMusic.start()     (after a key press - browsers need one)
-//        CaesarMusic.toggle()    music on/off (remembered next time)
-//        CaesarMusic.fanfare()   short victory tune
+//    0  Village   - only tents and hovels: solo lyre and soft hand drum,
+//                   slow and pastoral
+//    1  City      - any House: flute melody over light strings and lyre,
+//                   medium tempo
+//    2  Imperial  - a Senate is built: brass fanfare, marching snare and
+//                   timpani
+//
+//  A new track starts at the end of the current phrase and fades in.
+//
+//  Use:  CaesarMusic.start()        (after a key press - browsers need one)
+//        CaesarMusic.toggle()       music on/off (remembered next time)
+//        CaesarMusic.setStage(n)    0, 1 or 2 (see above)
+//        CaesarMusic.fanfare()      short victory tune
 // =====================================================================
 
 (function () {
   const CFG = (window.CONFIG && window.CONFIG.music) || {};
   const VOLUME = CFG.volume != null ? CFG.volume : 0.22;
-  const BPM = CFG.tempo || 76;
-  const BEAT = 60 / BPM;
-
-  // D Dorian with a lowered 2nd now and then gives an "ancient" flavour.
-  const ROOT = 62; // D4 (MIDI note number)
-  const SCALE = [0, 2, 3, 5, 7, 9, 10];
-  const ALT2 = 1;  // E flat
-  // Each verse walks a slow bass line under the melody (scale degrees).
-  const PROGRESSIONS = [[0, 0, 6, 0], [0, 5, 6, 4], [0, 3, 4, 0], [0, 6, 5, 4]];
-  // Frame drum pattern over 8 half-beats: 2 = deep DUM, 1 = light tek, 0 = rest.
-  const DRUMS = [[2, 0, 1, 0, 2, 2, 1, 0], [2, 0, 0, 1, 2, 0, 1, 1], [2, 0, 1, 1, 2, 0, 1, 0]];
 
   const freq = m => 440 * Math.pow(2, (m - 69) / 12);
-  let seed = 12345;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 
-  let ctx = null, master = null, musicBus = null, noiseBuf = null;
+  let ctx = null, master = null, musicBus = null, noiseBuf = null, verb = null;
   let enabled = true, started = false, timer = null;
-  let nextTime = 0, verse = 0;
+  let nextTime = 0, stage = 0, playing = -1, bus = null, phrase = 0, pass = 0;
   try { enabled = localStorage.getItem('caesarx.music') !== 'off'; } catch (e) { /* storage blocked: default on */ }
 
   function setup() {
@@ -42,128 +38,281 @@
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
     musicBus = ctx.createGain(); musicBus.gain.value = enabled ? VOLUME : 0; musicBus.connect(master);
-    // A touch of room echo.
-    const delay = ctx.createDelay(); delay.delayTime.value = BEAT * 0.75;
-    const fb = ctx.createGain(); fb.gain.value = 0.25;
-    const wet = ctx.createGain(); wet.gain.value = 0.22;
-    musicBus.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(master);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+    // A small hall: a few echoes, darkened.
+    verb = ctx.createGain(); verb.gain.value = 1;
+    const wet = ctx.createGain(); wet.gain.value = 0.18; wet.connect(musicBus);
+    [0.067, 0.113, 0.171, 0.239].forEach((d, k) => {
+      const dl = ctx.createDelay(); dl.delayTime.value = d;
+      const fb = ctx.createGain(); fb.gain.value = 0.45 - k * 0.05;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+      verb.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(wet);
+    });
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     return true;
   }
 
-  // ---------------------------------------------------------- instruments
-  function lyre(t, midi, vol = 0.5, len = 1.6, out = musicBus) {
-    const f = freq(midi);
+  // Each track plays into its own bus, so a new one can fade in over the old.
+  function newBus(fadeIn) {
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(f * 6, t); lp.frequency.exponentialRampToValueAtTime(f * 1.5, t + len * 0.6);
-    lp.connect(g); g.connect(out);
-    [['triangle', 1, 1], ['sine', 2, 0.35], ['triangle', 1.003, 0.5]].forEach(([type, mul, amp]) => {
-      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f * mul;
-      const a = ctx.createGain(); a.gain.value = amp;
-      o.connect(a); a.connect(lp); o.start(t); o.stop(t + len + 0.05);
-    });
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(fadeIn ? 0.0001 : 1, t);
+    if (fadeIn) g.gain.exponentialRampToValueAtTime(1, t + 3);
+    g.connect(musicBus); g.connect(verb);
+    return g;
   }
 
-  function aulos(t, midi, len, vol = 0.12) {
-    // A breathy reed pipe for long notes now and then.
-    const f = freq(midi);
-    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
-    const vib = ctx.createOscillator(); vib.frequency.value = 5.2;
-    const vg = ctx.createGain(); vg.gain.value = f * 0.008; vib.connect(vg); vg.connect(o.frequency);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f * 2.5; lp.Q.value = 2;
-    const g = ctx.createGain();
+  const env = (g, t, a, peak, hold, rel) => {
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.15);
-    g.gain.setValueAtTime(vol, t + len - 0.2);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(lp); lp.connect(g); g.connect(musicBus);
-    o.start(t); vib.start(t); o.stop(t + len + 0.05); vib.stop(t + len + 0.05);
-  }
-
-  function drone(t, midi, len) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.09, t + 0.6);
-    g.gain.setValueAtTime(0.09, t + len - 0.5);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.3);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
-    lp.connect(g); g.connect(musicBus);
-    [midi - 24, midi - 17].forEach((m, k) => {
-      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq(m) * (k ? 1.002 : 1);
-      o.connect(lp); o.start(t); o.stop(t + len + 0.4);
-    });
-  }
-
-  function drum(t, kind) {
-    const deep = kind === 2;
+    g.gain.exponentialRampToValueAtTime(peak, t + a);
+    if (hold > a) g.gain.setValueAtTime(peak, t + hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(hold, a) + rel);
+  };
+  const osc = (type, f, t, end, out, amp = 1) => {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+    const a = ctx.createGain(); a.gain.value = amp;
+    o.connect(a); a.connect(out); o.start(t); o.stop(end);
+    return o;
+  };
+  const noise = (t, len, out) => {
     const n = ctx.createBufferSource(); n.buffer = noiseBuf;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
-    bp.frequency.value = deep ? 140 : 900; bp.Q.value = deep ? 1.2 : 2;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(deep ? 0.5 : 0.18, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + (deep ? 0.35 : 0.09));
-    n.connect(bp); bp.connect(g); g.connect(musicBus);
-    n.start(t); n.stop(t + 0.4);
-    if (deep) {
-      const o = ctx.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.25);
-      const og = ctx.createGain(); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-      o.connect(og); og.connect(musicBus); o.start(t); o.stop(t + 0.35);
-    }
-  }
-
-  // ---------------------------------------------------------- composing
-  const noteOf = (deg, octave = 0) => {
-    const d = ((deg % 7) + 7) % 7, o = Math.floor(deg / 7) + octave;
-    const step = d === 1 && rnd() < 0.25 ? ALT2 : SCALE[d];
-    return ROOT + step + 12 * o;
+    n.connect(out); n.start(t, Math.random() * 0.4); n.stop(t + len);
   };
 
-  // One verse = 4 bars of 4 beats. Returns its length in seconds.
-  function scheduleVerse(t0) {
-    const prog = PROGRESSIONS[verse % PROGRESSIONS.length];
-    const quiet = verse % 4 === 3;          // every 4th verse: just lyre and drone
-    const pipe = verse % 3 === 1;           // sometimes the reed pipe joins in
-    const drums = DRUMS[Math.floor(verse / 2) % DRUMS.length];
-    let deg = prog[0] + 7;                  // melody starts an octave above the bass note
-    for (let bar = 0; bar < 4; bar++) {
-      const tb = t0 + bar * 4 * BEAT;
-      const root = prog[bar];
-      drone(tb, noteOf(root), 4 * BEAT);
-      // Plucked chord on the downbeat (root + fifth).
-      lyre(tb, noteOf(root, -1), 0.28, 2.4); lyre(tb + 0.02, noteOf(root + 4, -1), 0.2, 2.2);
-      if (!quiet) for (let k = 0; k < 8; k++) if (drums[k]) drum(tb + k * BEAT / 2, drums[k]);
-      // Melody: a gentle random walk in the scale, landing on the bar's root.
-      let beat = 0;
-      while (beat < 4) {
-        const len = beat === 0 && rnd() < 0.3 ? 1.5 : rnd() < 0.55 ? 0.5 : 1;
-        const last = beat + len >= 4;
-        if (last) deg = root + 7 + (rnd() < 0.5 ? 0 : 2);
-        else deg += [-2, -1, -1, 1, 1, 2, 0][Math.floor(rnd() * 7)];
-        deg = Math.max(root + 3, Math.min(root + 12, deg));
-        if (rnd() > 0.12 || beat === 0) lyre(tb + beat * BEAT, noteOf(deg), 0.42, len * BEAT * 2.2);
-        beat += Math.min(len, 4 - beat);
-      }
-      if (pipe && bar % 2 === 1) aulos(tb, noteOf(root + 7), 4 * BEAT * 0.95);
+  // ---------------------------------------------------------- instruments
+  // Plucked lyre: bright attack that mellows as it rings.
+  function lyre(t, midi, vol, len) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.006, vol, 0, len);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(f * 8, 9000), t); lp.frequency.exponentialRampToValueAtTime(f * 1.6, t + len * 0.5);
+    lp.connect(g); g.connect(bus);
+    osc('triangle', f, t, t + len + 0.05, lp, 1);
+    osc('sine', f * 2, t, t + len + 0.05, lp, 0.3);
+    osc('triangle', f * 1.004, t, t + len + 0.05, lp, 0.45);
+  }
+
+  // Flute: sine with a little breath and a gentle vibrato that grows.
+  function flute(t, midi, len, vol = 0.16) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.06, vol, len * 0.85, 0.12);
+    g.connect(bus);
+    const o = osc('sine', f, t, t + len + 0.2, g, 1);
+    osc('sine', f * 2, t, t + len + 0.2, g, 0.12);
+    const vib = ctx.createOscillator(); vib.frequency.value = 5.4;
+    const vg = ctx.createGain(); vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * 0.006, t + Math.min(len, 0.6));
+    vib.connect(vg); vg.connect(o.frequency); vib.start(t); vib.stop(t + len + 0.2);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2; bp.Q.value = 3;
+    const bg = ctx.createGain(); env(bg, t, 0.03, vol * 0.25, 0.08, 0.15);
+    bp.connect(bg); bg.connect(bus); noise(t, 0.3, bp);
+  }
+
+  // Reed pipe (aulos) for the village track's second pass.
+  function pipe(t, midi, len, vol = 0.07) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.08, vol, len * 0.85, 0.15);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f * 2.2; lp.Q.value = 1.5;
+    lp.connect(g); g.connect(bus);
+    const o = osc('sawtooth', f, t, t + len + 0.2, lp);
+    const vib = ctx.createOscillator(); vib.frequency.value = 5;
+    const vg = ctx.createGain(); vg.gain.value = f * 0.007; vib.connect(vg); vg.connect(o.frequency);
+    vib.start(t); vib.stop(t + len + 0.2);
+  }
+
+  // Strings: a soft, slowly swelling chord of detuned saws.
+  function strings(t, notes, len, vol = 0.05) {
+    const g = ctx.createGain(); env(g, t, len * 0.35, vol, len * 0.8, len * 0.4);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+    lp.connect(g); g.connect(bus);
+    for (const m of notes) for (const d of [0.997, 1.003]) osc('sawtooth', freq(m) * d, t, t + len * 1.25, lp, 0.5);
+  }
+
+  // Brass: saw with a filter that opens on the attack, a slight swell.
+  function brass(t, midi, len, vol = 0.12) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.04, vol, Math.max(0.05, len - 0.06), 0.1);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2;
+    lp.frequency.setValueAtTime(f * 1.2, t); lp.frequency.linearRampToValueAtTime(f * 4.5, t + 0.08);
+    lp.frequency.linearRampToValueAtTime(f * 3, t + len);
+    lp.connect(g); g.connect(bus);
+    osc('sawtooth', f, t, t + len + 0.15, lp, 1);
+    osc('sawtooth', f * 1.005, t, t + len + 0.15, lp, 0.6);
+  }
+
+  // Low plucked bass.
+  function bass(t, midi, len, vol = 0.22) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.01, vol, 0, len);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f * 4;
+    lp.connect(g); g.connect(bus);
+    osc('triangle', f, t, t + len + 0.05, lp);
+    osc('sine', f / 2, t, t + len + 0.05, g, 0.5);
+  }
+
+  // Hand / frame drum: 2 = deep "dum", 1 = light "tek".
+  function handDrum(t, kind, vol = 1) {
+    const deep = kind === 2;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = deep ? 160 : 1100; bp.Q.value = deep ? 1 : 2.5;
+    const g = ctx.createGain(); env(g, t, 0.002, (deep ? 0.32 : 0.12) * vol, 0, deep ? 0.3 : 0.08);
+    bp.connect(g); g.connect(bus); noise(t, 0.35, bp);
+    if (deep) {
+      const og = ctx.createGain(); env(og, t, 0.003, 0.35 * vol, 0, 0.28); og.connect(bus);
+      const o = osc('sine', 120, t, t + 0.35, og);
+      o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(65, t + 0.25);
     }
-    verse++;
-    return 16 * BEAT;
+  }
+
+  // Tambourine shake.
+  function tamb(t, vol = 0.05) {
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000;
+    const g = ctx.createGain(); env(g, t, 0.002, vol, 0, 0.12);
+    hp.connect(g); g.connect(bus); noise(t, 0.15, hp);
+  }
+
+  // Marching snare: rattle + body.
+  function snare(t, vol = 0.12) {
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+    const g = ctx.createGain(); env(g, t, 0.002, vol, 0, 0.13);
+    hp.connect(g); g.connect(bus); noise(t, 0.2, hp);
+    const og = ctx.createGain(); env(og, t, 0.002, vol * 0.6, 0, 0.07); og.connect(bus);
+    const o = osc('triangle', 210, t, t + 0.1, og);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.07);
+  }
+
+  // Timpani: tuned boom with a soft skin noise.
+  function timpani(t, midi, vol = 0.4) {
+    const f = freq(midi);
+    const g = ctx.createGain(); env(g, t, 0.004, vol, 0, 1.4); g.connect(bus);
+    const o = osc('sine', f * 1.15, t, t + 1.5, g, 1);
+    o.frequency.setValueAtTime(f * 1.15, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+    osc('sine', f * 1.5, t, t + 0.6, g, 0.25);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+    const ng = ctx.createGain(); env(ng, t, 0.002, vol * 0.5, 0, 0.2);
+    lp.connect(ng); ng.connect(bus); noise(t, 0.25, lp);
+  }
+
+  // ---------------------------------------------------------- the tracks
+  // A phrase = 4 bars of 4 beats. mel = [[semitones above the key note, beats], ...]
+  // (null = rest). chords = one per bar: [root in semitones, 'maj' | 'min'].
+  const TRIAD = { maj: [0, 4, 7], min: [0, 3, 7] };
+
+  const TRACKS = [
+    // 0. Village: D Dorian, slow, solo lyre over a drone, soft hand drum.
+    {
+      name: 'Village', bpm: 72, key: 62,
+      phrases: [
+        { mel: [[7, 1.5], [5, .5], [3, 1], [2, 1], [0, 1], [2, 1], [3, 2], [5, 1.5], [3, .5], [2, 1], [0, 1], [-2, 1], [0, 1], [2, 2]],
+          chords: [[0, 'min'], [3, 'maj'], [-2, 'maj'], [-5, 'min']] },
+        { mel: [[7, 1.5], [9, .5], [10, 1], [9, 1], [7, 1], [5, 1], [3, 2], [2, 1], [3, .5], [2, .5], [0, 1], [-2, 1], [0, 4]],
+          chords: [[0, 'min'], [-2, 'maj'], [-5, 'min'], [0, 'min']] },
+        { mel: [[12, 2], [10, 1], [9, 1], [7, 2], [5, 1], [7, 1], [9, 1], [10, 1], [12, 1], [9, 1], [7, 4]],
+          chords: [[3, 'maj'], [-2, 'maj'], [5, 'maj'], [-5, 'min']] },
+        { mel: [[12, 1], [14, 1], [15, 1], [14, 1], [12, 2], [10, 2], [9, 1], [7, 1], [5, 1], [3, 1], [2, 2], [0, 2]],
+          chords: [[3, 'maj'], [-2, 'maj'], [5, 'maj'], [0, 'min']] },
+      ],
+      play(t, ph, bar, chord, B, pass) {
+        const [r, q] = chord, root = this.key + r;
+        // Drone and a rolled chord on the lyre.
+        if (bar === 0) strings(t, [this.key - 24, this.key - 17], 16 * B, 0.03);
+        TRIAD[q].forEach((n, k) => lyre(t + k * 0.05, root - 12 + n, 0.16, 2.6));
+        // Gentle arpeggio on the off-beats.
+        [[1, 7], [2, 12], [3, 7]].forEach(([b, n]) => lyre(t + b * B, root - 12 + n, 0.08, 1.2));
+        // Soft hand drum: dum . tek . dum dum tek .
+        [[0, 2], [1, 1], [2, 2], [2.5, 2], [3, 1]].forEach(([b, k]) => handDrum(t + b * B, k, ph === 0 && pass === 0 ? 0.5 : 0.8));
+      },
+      lead(t, midi, len, ph, pass) {
+        lyre(t, midi, 0.32, Math.max(1.2, len * 1.6));
+        if (pass % 2 === 1 && ph >= 2) pipe(t, midi - 12, len);
+      },
+    },
+    // 1. City: D major, flute over light strings and lyre.
+    {
+      name: 'City', bpm: 96, key: 62,
+      phrases: [
+        { mel: [[7, 1], [9, .5], [11, .5], [12, 1.5], [11, .5], [9, 1], [7, 1], [5, 2], [4, 1], [5, .5], [7, .5], [9, 1], [7, 1], [2, 1], [4, 1], [0, 2]],
+          chords: [[0, 'maj'], [5, 'maj'], [7, 'maj'], [0, 'maj']] },
+        { mel: [[7, 1], [9, .5], [11, .5], [12, 1], [14, 1], [16, 1.5], [14, .5], [12, 2], [11, 1], [9, 1], [7, 1], [11, 1], [12, 4]],
+          chords: [[0, 'maj'], [-3, 'min'], [7, 'maj'], [0, 'maj']] },
+        { mel: [[14, 1.5], [12, .5], [11, 1], [9, 1], [7, 2], [9, 2], [11, 1], [12, 1], [14, 1], [11, 1], [9, 4]],
+          chords: [[5, 'maj'], [0, 'maj'], [7, 'maj'], [7, 'maj']] },
+        { mel: [[14, 1], [16, 1], [17, 1], [16, 1], [14, 2], [12, 2], [11, 1], [9, 1], [7, 1], [4, 1], [2, 1], [4, 1], [0, 2]],
+          chords: [[5, 'maj'], [-3, 'min'], [7, 'maj'], [0, 'maj']] },
+      ],
+      play(t, ph, bar, chord, B, pass) {
+        const [r, q] = chord, root = this.key + r;
+        strings(t, TRIAD[q].map(n => root - 12 + n), 4 * B, 0.035);
+        bass(t, root - 24, 2 * B); bass(t + 2 * B, root - 24 + 7, 2 * B, 0.16);
+        // Lyre arpeggio in eighths.
+        [0, 7, 12, 16, 12, 7, 12, 7].forEach((n, k) => lyre(t + k * B / 2, root - 12 + (q === 'min' && n === 16 ? 15 : n), 0.07, 0.9));
+        handDrum(t, 2, 0.6); handDrum(t + 2 * B, 2, 0.5);
+        for (let k = 1; k < 8; k += 2) tamb(t + k * B / 2, 0.035);
+      },
+      lead(t, midi, len) { flute(t, midi + 12, len); },
+    },
+    // 2. Imperial: D mixolydian march, brass fanfare, snare and timpani.
+    {
+      name: 'Imperial', bpm: 92, key: 62,
+      phrases: [
+        { mel: [[0, .75], [0, .25], [7, 1], [7, .75], [9, .25], [7, 1], [12, 1.5], [10, .5], [9, 1], [7, 1], [5, .75], [5, .25], [9, 1], [7, .75], [5, .25], [4, 1], [2, 2], [0, 2]],
+          chords: [[0, 'maj'], [5, 'maj'], [5, 'maj'], [7, 'maj']] },
+        { mel: [[0, .75], [0, .25], [7, 1], [12, 1.5], [14, .5], [16, 2], [14, 1], [12, 1], [10, 1], [9, 1], [7, 1], [9, 1], [12, 4]],
+          chords: [[0, 'maj'], [-3, 'min'], [-2, 'maj'], [0, 'maj']] },
+        { mel: [[12, 1], [12, .5], [14, .5], [16, 1], [12, 1], [14, 1], [12, 1], [10, 2], [9, 1], [10, .5], [12, .5], [14, 1], [9, 1], [7, 4]],
+          chords: [[0, 'maj'], [-2, 'maj'], [7, 'maj'], [0, 'maj']] },
+        { mel: [[0, .75], [0, .25], [7, 1], [12, 1.5], [14, .5], [16, 2], [14, 1], [12, 1], [10, 1], [9, 1], [7, 1], [9, 1], [12, 4]],
+          chords: [[0, 'maj'], [-3, 'min'], [-2, 'maj'], [0, 'maj']] },
+      ],
+      play(t, ph, bar, chord, B, pass) {
+        const [r, q] = chord, root = this.key + r;
+        strings(t, TRIAD[q].map(n => root - 12 + n), 4 * B, 0.04);
+        // Low brass on the beat: root, fifth.
+        [0, 1, 2, 3].forEach(b => brass(t + b * B, root - 24 + (b % 2 ? 7 : 0), B * 0.7, 0.07));
+        // Timpani on 1 and 3, a roll into the last bar of the phrase.
+        timpani(t, this.key - 24 + (r === 7 ? 7 : 0)); timpani(t + 2 * B, this.key - 17, 0.3);
+        if (bar === 3) for (let k = 0; k < 8; k++) timpani(t + 3 * B + k * B / 8, this.key - 24, 0.08 + k * 0.02);
+        // Marching snare (16ths): x..x x.x. x..x xxxx
+        const pat = [1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1];
+        pat.forEach((on, k) => { if (on) snare(t + k * B / 4, k % 4 === 0 ? 0.12 : 0.07); });
+      },
+      lead(t, midi, len) {
+        brass(t, midi, len, 0.11);
+        brass(t, midi - 12, len, 0.05);
+        if (len >= 2) brass(t, midi + 4 - (midi % 12 === 10 ? 0 : 0), len, 0.04);
+      },
+    },
+  ];
+
+  // Schedule one phrase (4 bars) of the playing track. Returns its length in seconds.
+  function schedulePhrase(t0) {
+    if (playing !== stage) {
+      playing = stage; phrase = 0; pass = 0;
+      bus = newBus(started && nextTime > 0.5);
+    }
+    const tr = TRACKS[playing], B = 60 / tr.bpm;
+    const ph = tr.phrases[phrase];
+    ph.chords.forEach((c, bar) => tr.play(t0 + bar * 4 * B, phrase, bar, c, B, pass));
+    let beat = 0;
+    for (const [n, len] of ph.mel) {
+      if (n !== null) tr.lead(t0 + beat * B, tr.key + n, len * B, phrase, pass);
+      beat += len;
+    }
+    phrase = (phrase + 1) % tr.phrases.length;
+    if (phrase === 0) pass++;
+    return 16 * B;
   }
 
   function tick() {
     if (!ctx) return;
-    while (nextTime < ctx.currentTime + 1.5) nextTime += scheduleVerse(nextTime);
+    while (nextTime < ctx.currentTime + 1.2) nextTime += schedulePhrase(nextTime);
   }
 
   // ---------------------------------------------------------- public
   window.CaesarMusic = {
+    TRACK_NAMES: TRACKS.map(t => t.name),
     get enabled() { return enabled; },
+    get stage() { return stage; },
     start() {
       if (!setup()) return;
       if (ctx.state === 'suspended') ctx.resume();
@@ -171,7 +320,20 @@
       started = true;
       nextTime = ctx.currentTime + 0.2;
       tick();
-      timer = setInterval(tick, 400);
+      timer = setInterval(tick, 300);
+    },
+    // 0 village, 1 city, 2 imperial. The change happens at the end of the phrase.
+    // now = true: switch at once (music preview).
+    setStage(n, now) {
+      n = Math.max(0, Math.min(TRACKS.length - 1, n | 0));
+      if (n === stage && !now) return;
+      stage = n;
+      if (now && ctx && started) {
+        if (bus) { const old = bus; old.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3); setTimeout(() => old.disconnect(), 3000); }
+        playing = -1;
+        nextTime = ctx.currentTime + 0.15;
+        tick();
+      }
     },
     toggle() { this.setEnabled(!enabled); return enabled; },
     setEnabled(on) {
@@ -184,21 +346,15 @@
       if (!setup()) return;
       if (ctx.state === 'suspended') ctx.resume();
       const t = ctx.currentTime + 0.1;
-      const bus = ctx.createGain(); bus.gain.value = enabled ? 0.35 : 0.15; bus.connect(master);
-      const horn = (at, midi, len) => {
-        const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq(midi);
-        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(freq(midi) * 1.5, at); lp.frequency.linearRampToValueAtTime(freq(midi) * 4, at + 0.12);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.5, at + 0.05);
-        g.gain.setValueAtTime(0.5, at + len - 0.1); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-        o.connect(lp); lp.connect(g); g.connect(bus); o.start(at); o.stop(at + len + 0.05);
-      };
-      const D = ROOT;
+      const keep = bus;
+      bus = ctx.createGain(); bus.gain.value = enabled ? 1.6 : 0.7; bus.connect(master);
+      const D = 62;
       [[0, D - 5, 0.25], [0.25, D - 5, 0.25], [0.5, D, 0.5], [1.0, D + 4, 0.25], [1.25, D + 7, 0.75],
-        [2.0, D + 5, 0.25], [2.25, D + 4, 0.25], [2.5, D + 7, 1.6]].forEach(([at, m, len]) => horn(t + at, m, len));
-      [D - 12, D - 5, D + 4].forEach(m => horn(t + 2.5, m, 1.6));
-      for (let k = 0; k < 6; k++) drum(t + 2.5 + k * 0.12, k === 0 ? 2 : 1);
+        [2.0, D + 5, 0.25], [2.25, D + 4, 0.25], [2.5, D + 7, 1.6]].forEach(([at, m, len]) => brass(t + at, m, len, 0.2));
+      [D - 12, D - 5, D + 4].forEach(m => brass(t + 2.5, m, 1.6, 0.12));
+      timpani(t + 2.5, D - 24, 0.5);
+      for (let k = 0; k < 6; k++) snare(t + 2.5 + k * 0.12, 0.1);
+      bus = keep;
     },
   };
 })();
