@@ -2101,6 +2101,64 @@ def gatehouse2(i, j, along_x=True):
         bx, by = R((fp[0], fp[1]-9)); d.rectangle([bx+1, by, bx+5, by+6], fill=hx('#b8322a')); d.point((bx+3, by+3), fill=hx('#e8b923'))
     return draw
 
+
+# --- Gatehouse with a visible arched tunnel (Warren 2026-12-11, art/gate2.py), both directions ---
+def gate_tunnel(i, j, road_along_i=False):
+    """Gate in the wall; the road runs through an arched tunnel. Default: wall along i, road along j.
+    road_along_i swaps the axes (arch on the R face)."""
+    sw = road_along_i
+    Q = (lambda u, v, z=0: P(i+v, j+u, z)) if sw else (lambda u, v, z=0: P(i+u, j+v, z))
+    def box(u0, v0, wu, wv): return (i+v0, j+u0, wv, wu) if sw else (i+u0, j+v0, wu, wv)
+    def WS(u0, v0, wu, wv, Z, along_u):
+        a, b, c, e = box(u0, v0, wu, wv); wall_seg(a, b, c, e, Z, along_u != sw)
+    def MR(u0, v0, wu, wv, Z, along_u, edge):
+        a, b, c, e = box(u0, v0, wu, wv); merl(a, b, c, e, Z, along_u != sw, edge)
+    def SB(u0, v0, wu, wv, Z):
+        a, b, c, e = box(u0, v0, wu, wv); shadow_box(a, b, c, e, Z)
+    Z, TZ = 18, 27
+    T0, T1 = .2, .8
+    a0, a1 = .25, .75
+    hs, rz = 8, 7
+    SB(0, T0, 1, T1-T0, Z); SB(0, .2, .2, .6, TZ); SB(.75, .2, .2, .6, TZ)
+    def arch_pts(vv):
+        pts = [Q(a0, vv), Q(a1, vv)]
+        for s_ in range(13):
+            t = s_/12*math.pi
+            pts.append(Q((a0+a1)/2 + (a1-a0)/2*math.cos(t), vv, hs + rz*math.sin(t)))
+        return pts
+    def draw():
+        poly([Q(.32, -.02), Q(.68, -.02), Q(.68, 1.02), Q(.32, 1.02)], hx('#c4a978'))
+        for _ in range(30): px(Q(.34+random.random()*.32, random.random()), hx('#a88e5e'))
+        def tower(uu):
+            MR(uu, .2, .2, .6, TZ, True, 'back'); MR(uu, .2, .2, .6, TZ, False, 'back')
+            WS(uu, .2, .2, .6, TZ, False)
+            MR(uu, .2, .2, .6, TZ, True, 'front'); MR(uu, .2, .2, .6, TZ, False, 'front')
+        tower(0)
+        MR(.2, T0, .6, T1-T0, Z, True, 'back')
+        WS(.2, T0, .6, T1-T0, Z, True)
+        before = d._image.copy()
+        poly(arch_pts(T1), hx('#2a221e'))
+        poly(arch_pts(T0), hx('#f4ecd0')); poly([Q(a0+.04, T0), Q(a1-.04, T0), Q(a1-.04, T0, 3), Q(a0+.04, T0, 3)], hx('#9ab06a'))
+        poly([Q(a0, T1), Q(a0, T0), Q(a0, T0, hs+rz), Q(a0, T1, hs+rz)], hx('#6a5c4a'))
+        for zz in range(3, hs+rz, 3): ln(Q(a0, T1, zz), Q(a0, T0, zz), hx('#5a4e3e'))
+        poly([Q(a0, T1), Q(a1, T1), Q(a1, T0), Q(a0, T0)], hx('#8a7450'))
+        poly([Q(a0, T1, hs+rz), Q(a0, T0, hs+rz), Q(a0, T0, hs+1), Q(a0, T1, hs+1)], hx('#2a221e'))
+        m = Image.new('L', before.size, 0); ImageDraw.Draw(m).polygon([R(p_) for p_ in arch_pts(T1)], fill=255)
+        d._image.paste(Image.composite(d._image.copy(), before, m))
+        pts = arch_pts(T1)[2:]
+        c = Q((a0+a1)/2, T1, hs)
+        for s_ in range(len(pts)-1):
+            p_ = pts[s_]
+            ln(lerp(c, p_, 1.08), lerp(c, pts[s_+1], 1.08), hx('#f4e9c8')); ln(lerp(c, p_, 1.2), lerp(c, pts[s_+1], 1.2), hx('#f4e9c8'))
+            if s_ % 2 == 0: ln(lerp(c, p_, 1.05), lerp(c, p_, 1.25), hx('#8a7a5a'))
+            ln(pts[s_], pts[s_+1], hx('#1a1410'))
+        k = R(Q((a0+a1)/2, T1, hs+rz+1)); d.rectangle([k[0]-1, k[1]-3, k[0]+1, k[1]], fill=hx('#f2e6c4'), outline=hx('#8a7a5a'))
+        tower(.8)
+        for uu in (0, .8):
+            x, y = R(Q(uu+.1, .8, TZ-3))
+            d.rectangle([x-2, y, x+2, y+6], fill=hx('#b8322a'), outline=hx('#6a1a14')); d.point((x, y+3), fill=hx('#e8b923'))
+    return draw
+
 # --- Quarry v4 (approved by Warren 2026-12-10): current pit + ladder, A-frame crane, big drum treadwheel ---
 def wheel_ij(ic, jc, zc, r):
     # thick wheel standing in the plane j = jc (axle along j), projected through P
@@ -2265,7 +2323,7 @@ for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, s
 
 # walls, raids and the army (new art 2026-12-10)
 for m in range(16): add('wall%d' % m, lambda i, j, m=m: wall2(i, j, bits(m)), seed=300+m)
-add('gate_x', lambda i, j: gatehouse2(i, j, True)); add('gate_y', lambda i, j: gatehouse2(i, j, False))
+add('gate_x', lambda i, j: gate_tunnel(i, j, True)); add('gate_y', lambda i, j: gate_tunnel(i, j, False))
 FORT_ART = {'barracks': (barracks2, 3), 'fort_jav': (lambda i, j: fort3(i, j, False), 3), 'fort_cav': (lambda i, j: fort3(i, j, True), 3)}
 for name, (mk, n) in FORT_ART.items():
     add(name, mk, n, seed=5)
