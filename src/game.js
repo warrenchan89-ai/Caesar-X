@@ -38,13 +38,15 @@
   const depthAt = (x, y) => 10 + (x * SA + y * CA) * 40;
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
-  const TOOLS = ['clear', 'house', 'road', 'farm', 'market', 'prefecture', 'well', 'tradepost', 'quarry', 'mine', 'warehouse', 'senate', 'wharf', 'smithery'];
-  const SENATE = TOOLS.indexOf('senate');
+  // Keys 1-8 pick TOOLS[0..7]; 9 and 0 step through their groups.
+  const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
     quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery' };
-  // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery / warehouse.
+  // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery,
+  // 0 = the one-each buildings: Senate / trading post.
   const GROUP4 = [TOOLS.indexOf('farm'), TOOLS.indexOf('wharf')];
-  const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery'), TOOLS.indexOf('warehouse')];
+  const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery')];
+  const GROUP0 = [TOOLS.indexOf('senate'), TOOLS.indexOf('tradepost')];
   const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
   const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
   const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
@@ -137,7 +139,7 @@
       this.peakMood = this.sim.players.map(p => p.mood);
       this.reachCache = [null, null];
       this.linkCache = [null, null];
-      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: 1, nextMove: 0, lastBuilt: null }));
+      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: TOOLS.indexOf('house'), nextMove: 0, lastBuilt: null }));
       this.sprites = new Map();     // building id -> image
       this.walkerSprites = new Map(); // walker id -> image
       this.bayImages = new Map();     // warehouse id -> goods images in its bays
@@ -186,8 +188,9 @@
       }
       if (this.mode === 'inspect') {
         // Looking round the finished map: move the cursors and the camera, nothing else.
-        if (code === 'Escape' || code === 'KeyV') { this.showOverlay('end'); return; }
+        if (code === 'Escape') { this.showOverlay('end'); return; }
         if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
+        if (code === 'KeyV') { this.zoomOut = !this.zoomOut; return; }
         CONTROLS.forEach((c, i) => {
           const dir = this.dirOf(c, code);
           if (dir) { this.moveCursor(i, dir[0], dir[1]); this.cursors[i].nextMove = this.time.now + 200; }
@@ -218,13 +221,14 @@
       if (code === 'KeyP') { this.paused = !this.paused; return; }
       if (code === 'KeyF') { this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 4 : 1; return; }
       if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
+      if (code === 'KeyV') { this.zoomOut = !this.zoomOut; this.toast(this.zoomOut ? 'Zoomed out (V)' : 'Zoomed in (V)'); return; }
 
       CONTROLS.forEach((c, i) => {
         const cur = this.cursors[i];
         const ti = c.tools.indexOf(code);
         if (ti === GROUP4[0] && GROUP4.includes(cur.tool)) cur.tool = GROUP4[(GROUP4.indexOf(cur.tool) + 1) % GROUP4.length];
         else if (ti >= 0) cur.tool = ti;
-        if (c.senate.includes(code)) cur.tool = SENATE;
+        if (c.senate.includes(code)) cur.tool = GROUP0[(GROUP0.indexOf(cur.tool) + 1) % GROUP0.length];   // 0 again = trading post
         if (c.group.includes(code)) {
           const g = GROUP9.indexOf(cur.tool);
           cur.tool = GROUP9[(g + 1) % GROUP9.length];   // 9 again = next one in the group
@@ -344,7 +348,7 @@
       const C = CFG.camera, camA = this.cameras.main, camB = this.camB;
       const k = 1 - Math.pow(1 - C.smoothing, delta / 16.7);
       const whole = !this.autoCam || (this.mode !== 'play' && this.mode !== 'inspect');
-      const zoomTo = whole ? this.fitZoom : C.zoom;
+      const zoomTo = whole ? this.fitZoom : this.zoomOut ? (C.farZoom || 0.55) : C.zoom;
       const z = Math.abs(zoomTo - camA.zoom) < 0.001 ? zoomTo : camA.zoom + (zoomTo - camA.zoom) * k;
       camA.setZoom(z); camB.setZoom(z);
       if (whole) {
@@ -392,6 +396,7 @@
       for (const ev of this.sim.events.splice(0)) {
         const c = isoC(ev.x, ev.y);
         if (ev.kind === 'fire') { this.floatAt(c.x, c.y - 70, ev.text, '#ff9a3c'); continue; }
+        if (ev.kind === 'foodlow') { this.floatAt(c.x, c.y - 70, ev.text, '#ffd23f', 16); this.toast(CFG.players[ev.player].name + ': ' + ev.text); continue; }
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
         if (ev.kind === 'linked' || ev.kind === 'unlinked') {
           for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
@@ -965,6 +970,7 @@
           stats: txt(x, 51, '', 13, COLORS.dim),
           tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(2, 2, 2, 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
+          fire: this.makeFireBadge(i),
         };
       });
 
@@ -984,11 +990,57 @@
       txt(WIDTH / 2, TOP + VIEW_H + 7,
         'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
         'P2: arrows move · ,/. or Num1-9 / Num. tool · Enter/Num0 build · [ ] tax     ' +
-        'Esc menu · H help · P pause · F speed · C camera · M music', 12, COLORS.dim, 0.5);
+        'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
+    }
+
+    // A fire alarm for each player, just under the top bar on their side: a flame
+    // badge with how many of their buildings burn and an arrow toward the nearest one.
+    makeFireBadge(i) {
+      if (!this.textures.exists('fireicon')) {
+        const g = this.make.graphics({}, false);
+        g.fillStyle(0x7a1410); g.fillCircle(20, 20, 20);
+        g.fillStyle(0xd23a1c); g.fillCircle(20, 20, 17);
+        g.fillStyle(0xff8a1e); g.fillTriangle(20, 3, 9, 25, 31, 25); g.fillCircle(20, 26, 11);
+        g.fillStyle(0xffd23f); g.fillTriangle(20, 13, 14, 28, 26, 28); g.fillCircle(20, 29, 6);
+        g.generateTexture('fireicon', 40, 40); g.destroy();
+      }
+      const x = i === 0 ? 34 : WIDTH - 34, y = TOP + 34;
+      const icon = this.add.image(0, 0, 'fireicon');
+      const label = this.add.text(i === 0 ? 26 : -26, 0, 'FIRE!', {
+        fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold', backgroundColor: '#7a1410cc',
+      }).setOrigin(i === 0 ? 0 : 1, 0.5).setPadding(6, 2, 6, 2);
+      const arrow = this.add.triangle(0, 0, 0, -6, 14, 0, 0, 6, 0xffd23f).setOrigin(0, 0.5);
+      return this.u(this.add.container(x, y, [arrow, icon, label]).setDepth(9).setVisible(false));
+    }
+
+    updateFireBadges() {
+      const sim = this.sim;
+      this.panels.forEach((P, i) => {
+        const fires = [...sim.buildings.values()].filter(b => b.burning && b.owner === i);
+        const badge = P.fire;
+        badge.setVisible(fires.length > 0 && this.mode === 'play');
+        if (!fires.length) { this.fireSeen = this.fireSeen || [0, 0]; this.fireSeen[i] = 0; return; }
+        const cur = this.cursors[i], c = isoC(cur.x, cur.y);
+        let near = null, nd = Infinity;
+        for (const b of fires) { const p = isoC(b.x, b.y, b.w, b.h), d = Math.hypot(p.x - c.x, p.y - c.y); if (d < nd) { nd = d; near = p; } }
+        const [arrow, icon, label] = badge.list;
+        label.setText('FIRE!' + (fires.length > 1 ? ' x' + fires.length : ''));
+        arrow.setRotation(Math.atan2(near.y - c.y, near.x - c.x)).setX(0).setY(0);
+        arrow.setPosition(Math.cos(arrow.rotation) * 22, Math.sin(arrow.rotation) * 22);
+        arrow.setVisible(nd > 60);
+        // Pop in when a new fire starts, then pulse.
+        this.fireSeen = this.fireSeen || [0, 0];
+        if (fires.length > this.fireSeen[i]) {
+          this.tweens.add({ targets: icon, scale: { from: 1.8, to: 1 }, duration: 400, ease: 'Back.easeOut' });
+        }
+        this.fireSeen[i] = fires.length;
+        badge.setAlpha(0.75 + 0.25 * Math.sin(this.time.now / 160));
+      });
     }
 
     updateHud() {
       const sim = this.sim;
+      this.updateFireBadges();
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
@@ -1006,11 +1058,12 @@
         const cur = this.cursors[i];
         let tx = P.title.x;
         P.tools.forEach((t, k) => {
-          // Slot 4 shows farm or wharf, slot 9 whichever of quarry / mine / smithery / store is picked.
-          // Slot 10 is the Senate, on key 0.
-          const inGroup = (k === 8 && GROUP9.includes(cur.tool)) || (k === 3 && GROUP4.includes(cur.tool));
-          const type = k === 9 ? 'senate' : inGroup ? TOOLS[cur.tool] : TOOLS[k];
-          const sel = k === 9 ? cur.tool === SENATE : k === cur.tool || inGroup;
+          // Slot 4 shows farm or wharf, slot 9 whichever of quarry / mine / smithery is picked,
+          // slot 10 (key 0) the Senate or the trading post.
+          const group = k === 3 ? GROUP4 : k === 8 ? GROUP9 : k === 9 ? GROUP0 : null;
+          const inGroup = !!group && group.includes(cur.tool);
+          const type = inGroup ? TOOLS[cur.tool] : group ? TOOLS[group[0]] : TOOLS[k];
+          const sel = inGroup || (!group && k === cur.tool);
           const label = k === 8 && !inGroup ? 'Industry' : SHORT[type];
           t.setText((k === 9 ? 0 : k + 1) + ' ' + label);
           t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
@@ -1021,6 +1074,10 @@
         const price = bd ? 'Cost ' + bd.cost + (bd.stone ? ' + ' + bd.stone + ' stone' : '') + '  ·  ' : '';
         // A house shows whether this spot has water and a market before you build.
         let homeNote = '';
+        if (TOOLS[cur.tool] === 'senate' && bd.popShare && sim.players[i].pop > 0) {
+          const share = sim.auraPopShare(i, this.footprint(i));
+          homeNote = 'People in its area ' + Math.round(share * 100) + '% / ' + Math.round(bd.popShare * 100) + '%' + (share < bd.popShare ? ' (too few)' : '') + '  ·  ';
+        }
         if (TOOLS[cur.tool] === 'house') {
           const r = this.reachFor(i, this.footprint(i));
           if (r) homeNote = (r.water ? 'WATER yes' : 'NO WATER') + '  ·  ' + (r.market !== null ? 'MARKET ' + r.market + ' tiles' : 'NO MARKET') +
@@ -1113,7 +1170,7 @@
       }
       const d = CFG.buildings[b.type];
       let extra = '';
-      if (d.food) extra = b.noMarket ? '  ·  NO MARKET IN REACH' : '  ·  ' + d.food + ' ' + Math.floor(b.stock);
+      if (d.food) extra = b.noMarket ? '  ·  NO MARKET OR WAREHOUSE IN REACH' : '  ·  ' + d.food + ' ' + Math.floor(b.stock) + (b.toStore ? ' (to warehouse)' : '');
       if (b.type === 'wharf') extra += b.noShoal ? '  ·  NO FISH SHOAL IN REACH' : '  ·  shoal ' + b.shoalDist + ' tiles out (' + Math.round(this.sim.fishFactor(b) * 100) + '% catch)';
       if (b.type === 'farm') extra += b.tools > 0 ? '  ·  tools (' + b.tools + ' months)' : '  ·  no tools (needs a warehouse with tools within 10 road tiles)';
       if (b.type === 'market') extra = '  ·  grain ' + Math.floor(b.stock) + '  ·  fish ' + Math.floor(b.fish);
@@ -1128,6 +1185,7 @@
         extra = !this.sim.nearWarehouse(b) ? '  ·  NO WAREHOUSE IN REACH'
           : pl.trade > 0 ? '  ·  trade +' + pl.trade.toFixed(1) + '/month'
           : '  ·  waiting for the other city\'s trading post';
+        extra += '  ·  food from traders: grain ' + Math.floor(b.goods.grain) + ', fish ' + Math.floor(b.goods.fish);
       }
       if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' : '';
       if (b.aura) extra += '  ·  in Senate aura';
@@ -1204,20 +1262,20 @@
         'FIRE        Buildings slowly heat up (orange flame sign). Prefects walking past halve the risk.\n' +
         '               A building that catches fire is lost. A prefect who brings water from a well ends the\n' +
         '               fire at once, before it spreads to the neighbours. Clear the rubble and rebuild.\n\n' +
-        'SENATE    Key 0. One each, costs money + stone, and fixes your city centre. Inside its gold circle:\n' +
+        'SENATE    Key 0. One each, costs money + stone; build it where at least half your people live. Inside its gold circle:\n' +
         '               more tax and mood, houses level up at once, farms/quarries/mines make 50% more.\n\n' +
-        'FOOD       Markets also store food and cart it on to linked markets (gold lines),\n' +
-        '               so a chain of markets carries food far from the farms (green lines).\n\n' +
-        'TRADE     A trading post near your warehouse (by road) earns money once both cities have one.\n' +
-        '               Further apart = more money. If both Senate gold areas touch, the cities are LINKED:\n' +
+        'FOOD       Markets store food and cart it on to linked markets (gold lines). Farms with no market near\n' +
+        '               cart to the nearest warehouse; warehouses send food on to the ones near hungry markets (3 months' + "'" + ' stock).\n\n' +
+        'TRADE     Key 0 again: one trading post each, near your warehouse. Traders ride the main road to both posts,\n' +
+        '               selling food your markets can fetch. Both posts = money, more the further apart. If both Senate areas touch, LINKED:\n' +
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
-        '               Key 9 picks quarry, mine, smithery or warehouse (press again for the next).\n\n' +
+        '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
         'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 and . pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
-        'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · C camera · M music on/off';
+        'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
       this.menuTexts.forEach(t => t.setText(''));

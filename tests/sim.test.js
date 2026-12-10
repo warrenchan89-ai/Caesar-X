@@ -829,6 +829,83 @@ test('linked cities: Senate auras touch -> shared water, prefects, markets and g
   assert.ok(sim.goodsFor(1, 'stone') > sim.players[1].stone, 'stone from both cities');
   assert.ok(sim.demolish(0, 31, y - 1).ok, 'linked: may clear inside the auras');
   assert.ok(!sim.demolish(0, 20 + 2 * R - 2, y + 1).ok, 'but never the other Senate');
+  // Linked: a Player 0 house in Player 1's aura gets the aura too.
+  sim.place(0, 'house', 20 + 2 * R + 2, y - 1);
+  sim.refreshAccess();
+  assert.ok(sim.buildingAt(20 + 2 * R + 2, y - 1).aura, 'either Senate counts when linked');
+});
+
+test('one trading post each; a trader rides the main road to both posts and sells them food', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  for (const p of [0, 1]) sim.players[p].money = 5000;
+  sim.place(0, 'warehouse', 20, y + 1);
+  assert.ok(sim.place(0, 'tradepost', 24, y + 1).ok);
+  assert.ok(!sim.place(0, 'tradepost', 28, y + 1).ok, 'only one each');
+  sim.place(1, 'warehouse', 140, y + 1);
+  assert.ok(sim.place(1, 'tradepost', 144, y + 1).ok);
+  workers(sim, 0, 4, 12);
+  workers(sim, 1, 150, 12);
+  const a = sim.buildingAt(24, y + 1), b = sim.buildingAt(144, y + 1);
+  let sawTrader = false;
+  for (let m = 0; m < 30 && !(a.goods.grain > 0 && b.goods.grain > 0); m++) {
+    run(sim, 1);
+    if ([...sim.walkers.values()].some(w => w.kind === 'caravan')) sawTrader = true;
+  }
+  assert.ok(sawTrader, 'a trader caravan came');
+  assert.ok(a.goods.grain > 0 && b.goods.grain > 0, 'both posts got food: ' + a.goods.grain + ' / ' + b.goods.grain);
+  assert.ok(sim.players[0].money < 5000 + 1000, 'food is paid for');
+});
+
+test('a market near a trading post fetches the food traders sold there', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 5000;
+  sim.place(0, 'warehouse', 30, y + 1);
+  sim.place(0, 'tradepost', 24, y + 1);
+  const post = sim.buildingAt(24, y + 1);
+  post.goods.grain = 40;
+  workers(sim, 0, 4, 12);
+  sim.place(0, 'market', 18, y + 1);
+  run(sim, 3);
+  assert.ok(post.goods.grain < 40, 'market took grain from the post: ' + post.goods.grain);
+});
+
+test('the Senate must go where at least half your people live', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9999;
+  stoneIn(sim, 0, 60, 100);
+  workers(sim, 0, 4, 12);
+  assert.ok(!sim.canPlace(0, 'senate', 100, y + 1).ok, 'far from the people');
+  assert.ok(Math.abs(sim.auraPopShare(0, { x: 8, y: y + 1, w: 3, h: 3 }) - 1) < 0.01);
+  assert.ok(sim.place(0, 'senate', 8, y + 1).ok, 'among the people');
+});
+
+test('far farms cart to a warehouse; it sends food on to the warehouse near a hungry market', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9999;
+  // Main city: houses, wells, a market and a warehouse - no farms.
+  workers(sim, 0, 4, 16);
+  sim.place(0, 'market', 8, y + 1);
+  sim.place(0, 'warehouse', 12, y + 1);
+  const home = sim.buildingAt(12, y + 1), mk = sim.buildingAt(8, y + 1);
+  // Farm town 100+ tiles away: farms and a warehouse, no market.
+  for (const x of [120, 123, 126]) { fertile(sim, x, y + 1, 3, 3); assert.ok(sim.place(0, 'farm', x, y + 1).ok); }
+  sim.place(0, 'warehouse', 130, y + 1);
+  const farStore = sim.buildingAt(130, y + 1);
+  let maxFar = 0, maxHome = 0;
+  for (let m = 0; m < 14; m++) {
+    run(sim, 1);
+    maxFar = Math.max(maxFar, farStore.goods.grain + farStore.inTransit);
+    maxHome = Math.max(maxHome, home.goods.grain);
+  }
+  assert.ok(sim.buildingAt(120, y + 1).toStore, 'farm sends to the warehouse');
+  assert.ok(maxFar > 0, 'far warehouse got grain');
+  assert.ok(maxHome > 0 || mk.stock > 0, 'grain reached the main city: home ' + maxHome + ', market ' + mk.stock);
+  const fed = [...sim.buildings.values()].filter(b => b.type === 'house' && b.fed).length;
+  assert.ok(fed > 0, 'houses are fed from the far farms');
 });
 
 console.log(passed + ' tests passed');
