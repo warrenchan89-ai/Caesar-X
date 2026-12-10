@@ -908,4 +908,20 @@ test('far farms cart to a warehouse; it sends food on to the warehouse near a hu
   assert.ok(fed > 0, 'houses are fed from the far farms');
 });
 
+test('settlers still reach a house walled in by other buildings (road 2 tiles away)', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 9999;
+  // A 3x3 block of houses just above the main road; the middle one touches no open ground.
+  for (let j = 1; j <= 3; j++) for (let i = 0; i < 3; i++) assert.ok(sim.place(0, 'house', 10 + i, y - j).ok);
+  for (let i = 8; i <= 14; i++) if (i < 10 || i > 12) sim.place(0, 'well', i, y - 2);
+  sim.place(0, 'well', 9, y - 4); sim.place(0, 'well', 13, y - 4);
+  for (let i = 9; i <= 13; i++) if (!sim.buildingAt(i, y - 4)) sim.place(0, 'house', i, y - 4);
+  const mid = sim.buildingAt(11, y - 2);
+  sim.refreshAccess();
+  assert.ok(mid.road && mid.water, 'counts as on the road, with water');
+  run(sim, 8);
+  assert.ok(mid.pop > 0, 'the walled-in house got settlers: ' + mid.pop);
+});
+
 console.log(passed + ' tests passed');
