@@ -39,7 +39,7 @@ window.CONFIG = {
   walkerStepSeconds: 0.25, // walkers move one road tile this often
 
   // ---------------- WIN AND LOSE ----------------
-  winPopulation: 1500,      // both cities added together
+  winPopulation: 2500,      // both cities added together
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
@@ -84,7 +84,8 @@ window.CONFIG = {
   //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
   bandits: {
-    firstMonth: 18,        // no bandits before this month
+    startPop: 1500,        // no bandits until both cities together have this many people
+    firstDelay: 3,         // ...then the first blockade comes this many months later
     everyMonths: 10,       // on average this many months between blockades
     wildDistance: 12,      // tiles from the nearest Hovel-or-better house
     minUse: 6,             // a road must carry at least this much traffic (cart steps, fading) to be worth blocking

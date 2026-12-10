@@ -70,7 +70,8 @@
       this.placeHarbour();
       this.roadUse = new Float32Array(this.w * this.h);   // recent cart/trader traffic on each road tile
       this.blockade = null;                               // bandits' road block { x, y, strength }
-      this.nextBandit = (config.bandits || {}).firstMonth || 18;
+      this.banditsActive = false;
+      this.nextBandit = 0;
       this.refreshAccess();
       this.totalPop = 0;
     }
@@ -226,7 +227,7 @@
         if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
       }
       if (d.needsHarbour) {
-        if (!this.harbour || x !== this.harbour.x || y !== this.harbour.y) return { ok: false, reason: 'The port goes on the harbour site (the anchor sign)' };
+        if (!this.harbour || x !== this.harbour.x || y !== this.harbour.y) return { ok: false, reason: 'The port goes on the gold PORT SITE' };
         if ([...this.buildings.values()].some(b => b.type === 'port')) return { ok: false, reason: 'Only one port on the map' };
       }
       if (d.needsShore) {
@@ -1594,7 +1595,7 @@
       this.updateTotals();
 
       // 9. Win or lose (both players share the result).
-      if (this.totalPop >= cfg.winPopulation) this.state = 'won';
+      if (!this.endless && this.totalPop >= cfg.winPopulation) this.state = 'won';   // endless = playing on after winning
       if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
       if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
     }
@@ -1744,7 +1745,10 @@
         this.sendFighters();
         return;
       }
-      if (this.month === c.firstMonth) {
+      if (!this.banditsActive) {
+        if (this.totalPop < (c.startPop || 0)) return;
+        this.banditsActive = true;
+        this.nextBandit = this.month + (c.firstDelay || 0);
         this.events.push({ kind: 'banditsactive', player: 0, x: 0, y: this.mainRoadY,
           text: 'BANDITS roam the wilds! Busy roads far from town may be blocked - build prefectures' });
       }

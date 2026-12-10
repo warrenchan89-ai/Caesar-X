@@ -969,7 +969,7 @@ test('bandits block a busy wilderness road, away from Hovels and outside Senate 
   const sim = freshSim();
   const y = sim.mainRoadY;
   workers(sim, 0, 4, 8);   // Hovels at x 4..11
-  sim.nextBandit = 0;
+  sim.nextBandit = 0; sim.banditsActive = true;
   for (let x = 4; x < 80; x++) sim.roadUse[sim.idx(x, y)] = 20;
   sim.tickBandits();
   assert.ok(sim.blockade, 'a blockade');
@@ -979,7 +979,7 @@ test('bandits block a busy wilderness road, away from Hovels and outside Senate 
   const sim2 = freshSim();
   for (let i = 0; i < 8; i++) sim2.place(0, 'house', 4 + i, y - 1);
   [...sim2.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 3; b.level = 0; });
-  sim2.nextBandit = 0;
+  sim2.nextBandit = 0; sim2.banditsActive = true;
   for (let x = 4; x < 80; x++) sim2.roadUse[sim2.idx(x, y)] = 20;
   sim2.tickBandits();
   assert.ok(!sim2.blockade, 'no Hovels yet = no town to measure from');
@@ -1032,13 +1032,16 @@ test('fire risk is halved in a city until it has 500 people', () => {
   assert.ok(Math.abs(small / big - 0.5) < 1e-9, small + ' vs ' + big);
 });
 
-test('both players are told: heat wave when a city reaches 500, bandits from month 18', () => {
+test('both players are told: heat wave when a city reaches 500, bandits from 1,500 people', () => {
   const sim = freshSim();
   sim.players[0].pop = 499; sim.tickFire();
   assert.ok(!sim.events.some(e => e.kind === 'heatwave'));
   sim.players[0].pop = 500; sim.tickFire(); sim.tickFire();
   assert.strictEqual(sim.events.filter(e => e.kind === 'heatwave').length, 1, 'once');
-  sim.month = sim.cfg.bandits.firstMonth; sim.tickBandits();
+  sim.month = 40; sim.totalPop = 1499; sim.tickBandits();
+  assert.ok(!sim.events.some(e => e.kind === 'banditsactive'), 'not before 1,500 people');
+  sim.totalPop = 1500; sim.tickBandits();
   assert.ok(sim.events.some(e => e.kind === 'banditsactive'));
+  assert.strictEqual(sim.nextBandit, 40 + sim.cfg.bandits.firstDelay);
 });
 console.log(passed + ' tests passed');

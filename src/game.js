@@ -656,10 +656,29 @@
       const sim = this.sim, hb = sim.harbour;
       if (!hb) return;
       const port = [...sim.buildings.values()].find(b => b.type === 'port');
+      if (!this.harbourG) {
+        this.harbourG = this.w(this.add.graphics()).setDepth(800001);
+        const c = isoC(hb.x, hb.y, hb.w, hb.h);
+        this.harbourLabel = this.w(this.add.text(c.x, c.y - 70, '\u2693 PORT SITE', {
+          fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffe08a', backgroundColor: '#1d3a5acc',
+        }).setOrigin(0.5, 1).setPadding(8, 3, 8, 3).setDepth(800002));
+      }
+      const g = this.harbourG;
+      g.clear();
       if (!port) {
         if (!this.harbourImg) this.harbourImg = this.w(this.add.image(0, 0, 'harbour'));
         this.place(this.harbourImg, 'harbour', hb.x, hb.y).setDepth(depthAt(hb.x + 2, hb.y + 2) + 4).setVisible(true);
-      } else if (this.harbourImg) this.harbourImg.setVisible(false);
+        // A pulsing gold outline of the whole 3x3 site, a label and a pointer, so it is easy to spot.
+        const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 300);
+        g.fillStyle(0xffd23f, 0.12 + 0.12 * pulse); g.fillPoints(this.diamondPts(hb.x, hb.y, hb.w, hb.h), true);
+        g.lineStyle(4 + 2 * pulse, 0xffd23f, 0.6 + 0.4 * pulse); g.strokePoints(this.diamondPts(hb.x, hb.y, hb.w, hb.h), true);
+        const c = isoC(hb.x, hb.y, hb.w, hb.h), bob = 6 * pulse;
+        this.harbourLabel.setVisible(true).setY(c.y - 70 - bob);
+        g.fillStyle(0xffe08a, 1); g.fillTriangle(c.x - 10, c.y - 66 - bob, c.x + 10, c.y - 66 - bob, c.x, c.y - 50 - bob);
+      } else {
+        if (this.harbourImg) this.harbourImg.setVisible(false);
+        this.harbourLabel.setVisible(false);
+      }
       if (!this.shipImg) this.shipImg = this.w(this.add.image(0, 0, 'ship0')).setVisible(false);
       const path = sim.harbourShipPath, img = this.sprites.get(port ? port.id : -1);
       const working = port && port.road && !port.burning && port.staff > 0 && path && path.length > 1;
@@ -1045,6 +1064,13 @@
         if (this.split) { box(this.cameras.main, PCOL[0]); box(this.camB, PCOL[1]); }
         else box(this.cameras.main, 0xffffff);
       }
+      // The port site, until the port is built: a pulsing gold ring on the minimap.
+      const hb = this.sim && this.sim.harbour;
+      if (hb && ![...this.sim.buildings.values()].some(b => b.type === 'port')) {
+        const p = this.miniPt(hb.x + 1.5, hb.y + 1.5), r = 4 + 2 * Math.sin(this.time.now / 300);
+        g.lineStyle(2, 0xffd23f, 1); g.strokeCircle(p.x, p.y, r + 2);
+        g.fillStyle(0x1d3a5a, 1); g.fillCircle(p.x, p.y, 3);
+      }
       this.cursors.forEach((c, i) => {
         const p = this.miniPt(c.x + 0.5, c.y + 0.5);
         g.fillStyle(0x000000); g.fillCircle(p.x, p.y, 4.5);
@@ -1226,7 +1252,7 @@
         this.fitText(P.info, price + homeNote + this.describe(i), 440);
       });
       this.center.month.setText('Month ' + sim.month + '   ·   ' + this.clock(this.playSeconds));
-      this.center.pop.setText('Population ' + sim.totalPop + ' / ' + CFG.winPopulation);
+      this.center.pop.setText('Population ' + sim.totalPop + (sim.endless ? '  (goal reached!)' : ' / ' + CFG.winPopulation));
       const g = this.progressG;
       g.clear();
       g.fillStyle(0x3a332b); g.fillRoundedRect(490, 62, 300, 14, 6);
@@ -1427,10 +1453,10 @@
         '               selling food your markets can fetch. Both posts = money, more the further apart. If both Senate areas touch, LINKED:\n' +
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
-        'PORT        Key 0 three times: one port on the map, only on the harbour site (anchor sign). Either city' + "'" + 's warehouses\n' +
+        'PORT        Key 0 three times: one port on the map, only on the harbour site (gold PORT SITE marker). Either city' + "'" + 's warehouses\n' +
         '               cart spare grain, fish, tools and weapons to it to sell, and ships bring stone and iron when you run short.\n\n' +
-        'BANDITS   Now and then bandits block a busy road out in the wild (far from Hovels, outside Senate areas). Carts and\n' +
-        '               traders stop. Prefects from both cities band together to fight - weapons in a warehouse make them hit twice as hard.\n\n' +
+        'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
+        '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
@@ -1484,6 +1510,7 @@
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'end') return [
+        ...(this.sim.state === 'won' ? [{ label: 'Keep playing', act: () => this.keepPlaying() }] : []),
         { label: 'Inspect the map', act: () => this.inspect() },
         { label: 'Play again', act: () => this.restart() },
         { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
@@ -1506,7 +1533,8 @@
 
     drawMenu() {
       const items = this.menuItems();
-      const y0 = this.mode === 'end' ? 560 : 250;
+      const y0 = this.mode === 'end' ? 430 : 250;
+      const step = this.mode === 'end' ? 48 : 56;
       this.menuTexts.forEach(t => t.setText(''));
       let row = 0;
       if (this.confirming) {
@@ -1516,7 +1544,7 @@
       items.forEach((it, k) => {
         const sel = k === this.menuSel;
         this.menuTexts[row + k].setText(sel ? '▶  ' + it.label + '  ◀' : it.label)
-          .setY(y0 + (row + k) * 56).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
+          .setY(y0 + (row + k) * step).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
       });
     }
 
@@ -1537,6 +1565,14 @@
     restart() { this.newGame(); this.startPlay(); }
 
     // After the game ends: hide the end screen and let both players look round the city.
+    // After a win: carry on building the same cities (no more victory screens).
+    keepPlaying() {
+      this.sim.state = 'playing';
+      this.sim.endless = true;
+      this.startPlay();
+      this.toast('Playing on - your cities keep growing', 3000);
+    }
+
     inspect() {
       this.mode = 'inspect';
       this.overlay.setVisible(false);
