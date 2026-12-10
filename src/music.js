@@ -1,8 +1,11 @@
 // =====================================================================
 //  CAESAR X - MUSIC
 // ---------------------------------------------------------------------
-//  Original background music, made by the browser while you play (no
-//  music files). There are three written tracks, and the music moves up
+//  Original background music, played by the browser while you play. The
+//  tunes are written here; the instruments are short recordings of real
+//  harp, flute, strings, brass, choir and timpani (assets/music-samples.js,
+//  FluidR3_GM soundfont, CC BY 3.0), pitched to each note. Until those load
+//  (or if they are missing) simple synth sounds stand in. There are three tracks, and the music moves up
 //  as the cities grow (whichever city is furthest along):
 //
 //    0  Village   - only tents and hovels: solo lyre and soft hand drum,
@@ -50,7 +53,57 @@
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    samplesReady = loadSamples();
     return true;
+  }
+
+  // ---------------------------------------------------------- recorded samples
+  // SAMPLES[name] = [{ note, buffer }, ...] once decoded (each scaled to peak 1).
+  const SAMPLES = {};
+  let samplesReady = Promise.resolve();
+  function loadSamples() {
+    const src = window.CAESAR_SAMPLES;
+    if (!src) return Promise.resolve();
+    const jobs = [];
+    for (const [name, notes] of Object.entries(src)) {
+      for (const [note, b64] of Object.entries(notes)) {
+        const bin = atob(b64), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const done = buf => {
+          let peak = 0;
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < ch.length; i++) peak = Math.max(peak, Math.abs(ch[i]));
+          if (peak > 0) for (let i = 0; i < ch.length; i++) ch[i] /= peak;
+          (SAMPLES[name] = SAMPLES[name] || []).push({ note: +note, buffer: buf });
+        };
+        jobs.push(new Promise(res => {
+          const pr = ctx.decodeAudioData(bytes.buffer, buf => { done(buf); res(); }, () => res());
+          if (pr && pr.catch) pr.catch(() => res());
+        }));
+      }
+    }
+    return Promise.all(jobs);
+  }
+  const has = name => SAMPLES[name] && SAMPLES[name].length > 0;
+
+  // Play a recorded note, pitched from the nearest sample. Long notes on
+  // held instruments loop the steady middle of the recording.
+  function sample(name, t, midi, vol, len, { attack = 0.005, release = 0.25, hold = false, out = bus } = {}) {
+    let best = null;
+    for (const s of SAMPLES[name]) if (!best || Math.abs(s.note - midi) < Math.abs(best.note - midi)) best = s;
+    const src = ctx.createBufferSource();
+    src.buffer = best.buffer;
+    src.playbackRate.value = Math.pow(2, (midi - best.note) / 12);
+    const dur = best.buffer.duration / src.playbackRate.value;
+    if (hold && len > dur - 0.5) { src.loop = true; src.loopStart = 0.9; src.loopEnd = 2.3; }
+    const g = ctx.createGain();
+    const end = hold ? len : Math.min(len, dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.setValueAtTime(vol, t + Math.max(attack, end - 0.02));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + end + release);
+    src.connect(g); g.connect(out);
+    src.start(t); src.stop(t + end + release + 0.05);
   }
 
   // Each track plays into its own bus, so a new one can fade in over the old.
@@ -83,6 +136,7 @@
   // ---------------------------------------------------------- instruments
   // Plucked lyre: bright attack that mellows as it rings.
   function lyre(t, midi, vol, len) {
+    if (has('harp')) return sample('harp', t, midi, vol * 1.1, Math.max(len, 1.5), { release: 0.6 });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.006, vol, 0, len);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
@@ -95,6 +149,7 @@
 
   // Flute: sine with a little breath and a gentle vibrato that grows.
   function flute(t, midi, len, vol = 0.16) {
+    if (has('flute')) return sample('flute', t, midi, vol * 1.6, len, { attack: 0.04, release: 0.2, hold: true });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.06, vol, len * 0.85, 0.12);
     g.connect(bus);
@@ -110,6 +165,7 @@
 
   // Reed pipe (aulos) for the village track's second pass.
   function pipe(t, midi, len, vol = 0.07) {
+    if (has('pipe')) return sample('pipe', t, midi, vol * 2.5, len, { attack: 0.05, release: 0.2, hold: true });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.08, vol, len * 0.85, 0.15);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f * 2.2; lp.Q.value = 1.5;
@@ -122,6 +178,10 @@
 
   // Strings: a soft, slowly swelling chord of detuned saws.
   function strings(t, notes, len, vol = 0.05) {
+    if (has('strings')) {
+      for (const m of notes) sample('strings', t, m, vol * 2.2, len, { attack: Math.min(0.6, len * 0.25), release: 0.8, hold: true });
+      return;
+    }
     const g = ctx.createGain(); env(g, t, len * 0.35, vol, len * 0.8, len * 0.4);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
     lp.connect(g); g.connect(bus);
@@ -130,6 +190,8 @@
 
   // Brass: saw with a filter that opens on the attack, a slight swell.
   function brass(t, midi, len, vol = 0.12) {
+    const kind = midi < 60 ? 'horn' : 'trumpet';
+    if (has(kind)) return sample(kind, t, midi, vol * 1.8, len, { attack: 0.02, release: 0.18, hold: true });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.04, vol, Math.max(0.05, len - 0.06), 0.1);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2;
@@ -142,6 +204,7 @@
 
   // Low plucked bass.
   function bass(t, midi, len, vol = 0.22) {
+    if (has('bass')) return sample('bass', t, midi, vol * 1.4, len, { release: 0.2 });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.01, vol, 0, len);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f * 4;
@@ -153,6 +216,7 @@
   // Hand / frame drum: 2 = deep "dum", 1 = light "tek".
   function handDrum(t, kind, vol = 1) {
     const deep = kind === 2;
+    if (deep && has('taiko')) return sample('taiko', t, 50, 0.3 * vol, 0.6, { release: 0.2 });
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
     bp.frequency.value = deep ? 160 : 1100; bp.Q.value = deep ? 1 : 2.5;
     const g = ctx.createGain(); env(g, t, 0.002, (deep ? 0.32 : 0.12) * vol, 0, deep ? 0.3 : 0.08);
@@ -183,6 +247,7 @@
 
   // Timpani: tuned boom with a soft skin noise.
   function timpani(t, midi, vol = 0.4) {
+    if (has('timpani')) return sample('timpani', t, midi, vol * 0.9, 1.6, { release: 0.5 });
     const f = freq(midi);
     const g = ctx.createGain(); env(g, t, 0.004, vol, 0, 1.4); g.connect(bus);
     const o = osc('sine', f * 1.15, t, t + 1.5, g, 1);
@@ -204,6 +269,10 @@
 
   // Choir: "ah" voices - detuned saws through two vowel formants, slow swell.
   function choir(t, notes, len, vol = 0.05) {
+    if (has('choir')) {
+      for (const m of notes) sample('choir', t, m, vol * 2.4, len, { attack: Math.min(0.7, len * 0.25), release: 0.8, hold: true });
+      return;
+    }
     const g = ctx.createGain(); env(g, t, len * 0.3, vol, len * 0.85, len * 0.3);
     g.connect(bus);
     const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 750; f1.Q.value = 4;
@@ -347,14 +416,20 @@
     TRACK_NAMES: TRACKS.map(t => t.name),
     get enabled() { return enabled; },
     get stage() { return stage; },
+    get samplesLoaded() { return Object.values(SAMPLES).reduce((t, l) => t + l.length, 0); },
     start() {
       if (!setup()) return;
       if (ctx.state === 'suspended') ctx.resume();
       if (started) return;
       started = true;
-      nextTime = ctx.currentTime + 0.2;
-      tick();
-      timer = setInterval(tick, 300);
+      // Wait (up to 4 s) for the recorded instruments, then begin.
+      const begin = () => {
+        if (timer) return;
+        nextTime = ctx.currentTime + 0.2;
+        tick();
+        timer = setInterval(tick, 300);
+      };
+      Promise.race([samplesReady, new Promise(res => setTimeout(res, 4000))]).then(begin);
     },
     // 0 village, 1 city, 2 imperial. The change happens at the end of the phrase.
     // now = true: switch at once (music preview).
@@ -362,7 +437,7 @@
       n = Math.max(0, Math.min(TRACKS.length - 1, n | 0));
       if (n === stage && !now) return;
       stage = n;
-      if (now && ctx && started) {
+      if (now && ctx && timer) {
         if (bus) { const old = bus; old.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3); setTimeout(() => old.disconnect(), 3000); }
         playing = -1;
         nextTime = ctx.currentTime + 0.15;
