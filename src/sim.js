@@ -73,6 +73,7 @@
       this.blockade = null;                               // bandits' road block { x, y, strength }
       this.banditsActive = false;
       this.nextBandit = 0;
+      if (this.initWar) this.initWar();   // walls, raids and the army (war.js)
       this.refreshAccess();
       this.totalPop = 0;
       // For the detailed summary: totals, a month-by-month history and a timeline.
@@ -273,6 +274,14 @@
     canPlace(player, type, x, y) {
       const d = this.def(type);
       if (!d) return { ok: false, reason: 'Unknown building' };
+      // A wall on a road becomes a free gatehouse (your people pass, raiders don't).
+      if (type === 'wall' && this.isRoad(x, y)) {
+        const r = this.buildingAt(x, y);
+        if (this.isGate(r)) return { ok: false, reason: 'Already a gatehouse' };
+        if (this.bridge[this.idx(x, y)]) return { ok: false, reason: 'No gatehouse on a bridge' };
+        if (r.owner !== player && r.owner !== PUBLIC) return { ok: false, reason: 'Not your road' };
+        return { ok: true, gate: true };
+      }
       for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) {
         const tx = x + i, ty = y + j;
         if (!this.inside(tx, ty)) return { ok: false, reason: 'Off the map' };
@@ -414,6 +423,7 @@
       if (type === 'warehouse' || type === 'tradepost') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
       if (type === 'market') { b.fish = 0; b.fishTransit = 0; }
       if (type === 'house') { b.fishFood = 0; b.dry = 0; b.lacking = 0; }
+      if (type === 'fort_jav' || type === 'fort_cav') { b.soldiers = 0; b.coming = 0; b.legion = null; }
       if (type === 'smithery') { b.iron = 0; b.work = 0; b.made = { tools: 0, weapons: 0 }; }
       if (type === 'farm') b.tools = 0;
       if (type === 'wharf') b.boatPath = this.boatPath(b);
@@ -439,6 +449,12 @@
         }
         return check;
       }
+      if (check.gate) {
+        const r = this.buildingAt(x, y);
+        r.gate = player;
+        this.refreshAccess();
+        return { ok: true, building: r, gate: true };
+      }
       const b = this.addBuilding(type, player, x, y);
       b.risk = this.rnd() * 20; // so fires don't all start at once
       const st = this.players[player].stats;
@@ -454,6 +470,11 @@
       if (!b && this.inside(x, y) && this.terrainAt(x, y) === TREE) return this.clearTree(player, x, y);
       if (!b && this.inside(x, y) && this.terrainAt(x, y) === ROCK) return { ok: false, reason: 'Rocks cannot be cleared' };
       if (!b) return { ok: false, reason: 'Nothing here' };
+      // Clearing a gatehouse leaves the road.
+      if (this.isGate && this.isGate(b) && (b.gate === player || this.ally(b.gate, player))) {
+        b.gate = null; this.refreshAccess();
+        return { ok: true, building: b, gate: true };
+      }
       if (b.owner === PUBLIC) return { ok: false, reason: 'The main road stays' };
       if (b.owner !== player) {
         // Linked cities may clear each other's buildings inside the Senate auras.
@@ -517,6 +538,7 @@
         b.road = this.accessTiles(b).length > 0;
       }
       this.roadVersion = (this.roadVersion || 0) + 1;
+      if (this.refreshWalls) this.refreshWalls();
       this.refreshAura();
       this.refreshWater();
     }
@@ -1009,6 +1031,7 @@
         wk.px = wk.x; wk.py = wk.y;
         for (let m = 0; m < speed && this.walkers.has(wk.id); m++) this.moveWalker(wk, home);
       }
+      if (this.stepWar) this.stepWar();
     }
 
     moveWalker(wk, home) {
@@ -1062,7 +1085,7 @@
         return;
       } else if (wk.kind === 'caravan' && wk.leaving) {
         goals = [[wk.exitX, this.mainRoadY]];
-      } else if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan') {
+      } else if (wk.kind === 'migrant' || wk.kind === 'cart' || wk.kind === 'caravan' || wk.kind === 'recruit') {
         const t = this.buildings.get(wk.target);
         if (t) goals = this.accessTiles(t);
       } else if (home) goals = this.accessTiles(home);
@@ -1085,6 +1108,9 @@
             this.updateTotals();
           }
         }
+      } else if (wk.kind === 'recruit') {
+        if (failed) { const f = this.buildings.get(wk.target); if (f && f.soldiers !== undefined) { f.coming = Math.max(0, f.coming - wk.count); f.soldiers = Math.min(this.cfg.army.legion, f.soldiers + wk.count); } }
+        else this.recruitArrives(wk);
       } else if (wk.kind === 'firefighter') {
         const t = this.buildings.get(wk.target);
         if (failed || !t || !t.burning) { if (t && t.crew === wk.id) t.crew = 0; return; }
@@ -1283,6 +1309,7 @@
       this.refreshAccess();
       this.tickTrade();
       this.tickBandits();
+      if (this.tickWar) this.tickWar();
       for (const p of this.players) {
         const mine = [...this.buildings.values()].filter(b => b.owner === p.index);
         const houses = mine.filter(b => b.type === 'house');
@@ -1610,7 +1637,8 @@
         for (const b of houses) {
           if (!b.road || b.pop === 0) continue;
           p.taxIncome += b.pop * cfg.houseLevels[b.level].taxPerPerson * (p.tax / cfg.defaultTax) *
-            (b.aura ? 1 + this.def('senate').auraTax : 1);
+            (b.aura ? 1 + this.def('senate').auraTax : 1) *
+            (b.walled && p.walled ? 1 + (cfg.wallTax || 0) : 1);   // inside a closed wall ring round your Senate
         }
         p.wages = p.employed * cfg.wagePerWorker;
         p.port = (p.portMonth || 0) - (p.portBuys || 0);   // already paid as carts arrive / loads are bought
@@ -1858,6 +1886,7 @@
         for (const h of towns) d = Math.min(d, Math.hypot(b.x - (h.x + h.w / 2), b.y - (h.y + h.h / 2)));
         if (d < c.wildDistance) continue;
         if (senates.some(s => this.inAuraOf(s, b))) continue;
+        if (b.walled) continue;   // no blockades inside a closed wall ring
         if (!best || d < best.d || (d === best.d && this.roadUse[i] > best.use)) best = { x: b.x, y: b.y, d, use: this.roadUse[i] };
       }
       return best;

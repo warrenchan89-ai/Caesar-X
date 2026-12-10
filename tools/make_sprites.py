@@ -1448,6 +1448,241 @@ def blockade(i, j):
         tx, ty = R((fp[0], fp[1]-22)); d.polygon([(tx+1, ty), (tx+9, ty+3), (tx+5, ty+4), (tx+1, ty+6)], fill=hx('#1c1a1a'))
     return draw
 
+
+# ---------------------------------------------------------------- walls, raids and the army
+STW = {'L': hx('#d9cfb4'), 'R': hx('#b7ab8c')}
+def merlons(i0, j0, w, dd, z, along_i=True):
+    """Little battlement blocks along the top of a wall run."""
+    n = max(1, int(round((w if along_i else dd) / .22)))
+    for k in range(n):
+        if k % 2: continue
+        if along_i: wall_box(i0 + k * w / n, j0, w / n, dd, z, z + 3, 'stone', top='#e6dec8', band=False)
+        else: wall_box(i0, j0 + k * dd / n, w, dd / n, z, z + 3, 'stone', top='#e6dec8', band=False)
+
+def wall_piece(i, j, conn=(False, False, False, False)):
+    """Stone town wall; conn = joined to (back y-1, right x+1, front y+1, left x-1).
+    Drawn as one run along x and one along y, so the pieces join without seams."""
+    back, right, front, left = conn
+    T0, T1 = .32, .68; Z = 14
+    xrun = (i + (0 if left else T0), j+T0, (1 if right else T1) - (0 if left else T0), T1-T0) if (left or right or not (back or front)) else None
+    yback = (i+T0, j, T1-T0, T0) if back else None
+    yfront = (i+T0, j+T1, T1-T0, 1-T1) if front else None
+    ymid = (i+T0, j+T0, T1-T0, T1-T0) if (back or front) and not xrun else None
+    parts = [q for q in (yback, ymid, xrun, yfront) if q]
+    # join the y-run's back and front halves through the middle when there is no x-run
+    if back and front and not xrun: parts = [(i+T0, j, T1-T0, 1)]
+    elif ymid and back: parts = [(i+T0, j, T1-T0, T1)]
+    elif ymid and front: parts = [(i+T0, j+T0, T1-T0, 1-T0)]
+    for (a, b_, w_, dd) in parts: shadow_box(a, b_, w_, dd, Z)
+    def draw():
+        for (a, b_, w_, dd) in parts:
+            wall_box(a, b_, w_, dd, 0, Z, 'stone', top='#e6dec8', band=False)
+            # battlements: small blocks along the front edge of the top
+            along_i = w_ >= dd
+            n = max(2, int(round((w_ if along_i else dd) / .17)))
+            for k in range(0, n, 2):
+                if along_i: wall_box(a + k*w_/n, b_ + dd*.55, w_/n, dd*.45, Z, Z+3, 'stone', top='#efe8d4', band=False)
+                else: wall_box(a + w_*.55, b_ + k*dd/n, w_*.45, dd/n, Z, Z+3, 'stone', top='#efe8d4', band=False)
+    return draw
+
+def gatehouse(i, j, along_x=True):
+    """Two square towers either side of a road with an arch between them (the road runs through)."""
+    Z = 22
+    if along_x:   # road runs along x: towers at the back and front edges
+        towers = [(i+.2, j-.05, .6, .3), (i+.2, j+.75, .6, .3)]
+    else:
+        towers = [(i-.05, j+.2, .3, .6), (i+.75, j+.2, .3, .6)]
+    for (a, b, w_, dd) in towers: shadow_box(a, b, w_, dd, Z)
+    def draw():
+        a, b, w_, dd = towers[0]
+        wall_box(a, b, w_, dd, 0, Z, 'stone', top='#ece4cf', band=False)
+        merlons(a, b, w_, .1, Z, True)
+        # the arch beam over the road
+        if along_x: wall_box(i+.25, j+.2, .5, .6, 15, Z - 3, 'stone', top='#e6dec8', band=False); on_L(i+.3, i+.7, j+.8, 9, 15, hx('#3a2a20'))
+        else: wall_box(i+.2, j+.25, .6, .5, 15, Z - 3, 'stone', top='#e6dec8', band=False)
+        a, b, w_, dd = towers[1]
+        wall_box(a, b, w_, dd, 0, Z, 'stone', top='#ece4cf', band=False)
+        merlons(a, b, w_, .1, Z, True)
+        # red banner on the front tower
+        fp = P(a + w_ * .5, b + dd, Z)
+        ln(fp, (fp[0], fp[1]-8), hx('#3a2418'))
+        bx, by = R((fp[0], fp[1]-8)); d.rectangle([bx+1, by, bx+4, by+5], fill=hx('#b8322a')); d.point((bx+2, by+2), fill=hx('#e8b923'))
+    return draw
+
+def palisade(i0, j0, w, dd, z=10):
+    """A ring of sharpened wooden stakes round a w x dd yard (back and left runs, then front and right)."""
+    def run(a0, b0, a1, b1):
+        n = int(max(abs(a1-a0), abs(b1-b0)) / .12) + 1
+        for k in range(n):
+            t = k / max(n-1, 1)
+            u, v = a0 + (a1-a0)*t, b0 + (b1-b0)*t
+            p0, p1 = P(u, v, 0), P(u, v, z + (k % 2))
+            ln(p0, p1, hx('#7a5232')); ln((p0[0]+1, p0[1]), (p1[0]+1, p1[1]), hx('#5a3a22'))
+            px((p1[0], p1[1]-1), hx('#c9a26b'))
+    return run
+
+def barracks(i, j):
+    """3x3: long brick barracks with a red-tiled roof, a sandy drill yard, straw dummies and a weapons rack."""
+    shadow_box(i+.15, j+.15, 2.7, 1.2, 20)
+    def draw():
+        poly([P(i+.05, j+1.4), P(i+2.95, j+1.4), P(i+2.95, j+2.95), P(i+.05, j+2.95)], hx('#d8c08a'), hx('#a8915a'))
+        for _ in range(60):
+            p = P(i+.1+random.random()*2.8, j+1.45+random.random()*1.45); px(p, hx('#c4a870'))
+        wall_box(i+.15, j+.15, 2.7, 1.2, 0, 16, 'brick')
+        for k in range(5): on_L(i+.35+k*.5, i+.55+k*.5, j+1.35, 4, 11, hx('#2b1f22'))
+        gable_i(i+.1, j+.1, 2.8, 1.3, 16, 9, col=hx('#c0503a'), wall=BR)
+        # straw dummies
+        for a, b in ((i+.7, j+2.2), (i+1.4, j+2.5), (i+2.1, j+2.2)):
+            p = R(P(a, b)); d.line([p, (p[0], p[1]-12)], fill=hx('#5a3a22'))
+            d.line([(p[0]-3, p[1]-9), (p[0]+3, p[1]-9)], fill=hx('#5a3a22'))
+            d.ellipse([p[0]-3, p[1]-12, p[0]+3, p[1]-5], fill=hx('#d8b45a'), outline=hx('#8a6a2a'))
+            d.ellipse([p[0]-1, p[1]-15, p[0]+2, p[1]-12], fill=hx('#d8b45a'), outline=hx('#8a6a2a'))
+        # weapons rack with spears and shields
+        a = P(i+2.6, j+1.6); b = P(i+2.6, j+2.7)
+        ln((a[0], a[1]-9), (b[0], b[1]-9), hx('#5a3a22'))
+        for k in range(5):
+            q = lerp(a, b, k/4); ln(q, (q[0]+1, q[1]-14), hx('#cfd6da'))
+        for k in range(2):
+            q = lerp(a, b, .25 + k*.5); d.rectangle([q[0]-2, q[1]-8, q[0]+2, q[1]-2], fill=hx('#b8322a'), outline=hx('#e8b923'))
+        # red banner
+        fp = P(i+.25, j+1.5); ln(fp, (fp[0], fp[1]-30), hx('#3a2418'))
+        bx, by = R((fp[0], fp[1]-30)); d.rectangle([bx+1, by, bx+7, by+9], fill=hx('#b8322a'), outline=hx('#6a1a14'))
+        d.line([(bx+3, by+3), (bx+5, by+3)], fill=hx('#e8b923')); d.point((bx+4, by+5), fill=hx('#e8b923'))
+    return draw
+
+def fort(i, j, cav=False):
+    """3x3 legion fort: wooden palisade with corner towers. Javelins: red tents + javelin racks.
+    Cavalry: a long stable with horses looking out + a blue-and-white pennant."""
+    shadow_box(i+.1, j+.1, 2.8, 2.8, 10)
+    for a, b in ((i+.05, j+.05), (i+2.6, j+.05), (i+.05, j+2.6), (i+2.6, j+2.6)): shadow_box(a, b, .35, .35, 22)
+    def draw():
+        poly([P(i+.1, j+.1), P(i+2.9, j+.1), P(i+2.9, j+2.9), P(i+.1, j+2.9)], hx('#b9a06a'), hx('#8a744a'))
+        for _ in range(50): px(P(i+.2+random.random()*2.6, j+.2+random.random()*2.6), hx('#a68e58'))
+        run = palisade(i, j, 3, 3)
+        wall_box(i+.05, j+.05, .35, .35, 0, 22, 'wood', top='#8b5a3a')
+        wall_box(i+2.6, j+.05, .35, .35, 0, 22, 'wood', top='#8b5a3a')
+        run(i+.4, j+.15, i+2.6, j+.15); run(i+.15, j+.4, i+.15, j+2.6)
+        if cav:
+            wall_box(i+.5, j+.4, 2.0, .7, 0, 12, 'wood')
+            gable_i(i+.45, j+.35, 2.1, .8, 12, 6, col=hx('#a0703a'), wall=WD, thatch=True)
+            for k in range(4):
+                c = P(i+.75+k*.45, j+1.1, 6)
+                x, y = R(c); d.rectangle([x-2, y-3, x+2, y+3], fill=hx('#2b1f22'))
+                col = hx(['#9a5a30', '#3a2a20', '#c8a070', '#9a5a30'][k])
+                d.rectangle([x-1, y-5, x+1, y+1], fill=col, outline=hx('#2a1810')); d.point((x, y-6), fill=hx('#2a1810'))
+            # a hay pile and a water trough
+            h = R(P(i+1.0, j+2.0)); d.ellipse([h[0]-6, h[1]-6, h[0]+6, h[1]+1], fill=hx('#e0c050'), outline=hx('#a08020'))
+            wall_box(i+1.7, j+1.9, .7, .25, 0, 3, 'wood', top='#5a9ad0')
+        else:
+            for a, b in ((i+.6, j+.6), (i+1.4, j+.6), (i+.6, j+1.4), (i+1.4, j+1.4)):
+                c0 = P(a, b+.4); c1 = P(a+.6, b+.4); ap = P(a+.3, b+.2, 11)
+                poly([c0, c1, ap], hx('#c8452f'), hx('#7a1f14'))
+                poly([c1, P(a+.6, b), ap], hx('#a33424'), hx('#6a1a14'))
+                on_L(a+.25, a+.35, b+.4, 0, 5, hx('#3a1a14'))
+            a = P(i+2.3, j+1.0); b = P(i+2.3, j+2.3)
+            ln((a[0], a[1]-8), (b[0], b[1]-8), hx('#5a3a22'))
+            for k in range(6): q = lerp(a, b, k/5); ln((q[0], q[1]+1), (q[0]+2, q[1]-15), hx('#cfd6da'))
+        run(i+2.85, j+.4, i+2.85, j+2.6); run(i+.4, j+2.85, i+2.6, j+2.85)
+        on_L(i+1.25, i+1.75, j+2.95, 0, 8, hx('#3a2a20'))
+        wall_box(i+.05, j+2.6, .35, .35, 0, 22, 'wood', top='#8b5a3a')
+        wall_box(i+2.6, j+2.6, .35, .35, 0, 22, 'wood', top='#8b5a3a')
+        fp = P(i+1.5, j+1.5, 0); ln(fp, (fp[0], fp[1]-40), hx('#3a2418'))
+        bx, by = R((fp[0], fp[1]-40))
+        if cav:
+            d.polygon([(bx+1, by), (bx+14, by+3), (bx+1, by+7)], fill=hx('#3b7fc4'), outline=hx('#1f4a7a'))
+            d.line([(bx+2, by+3), (bx+10, by+3)], fill=hx('#f4f1ea'))
+        else:
+            d.line([(bx-4, by+1), (bx+4, by+1)], fill=hx('#3a2418'))
+            d.rectangle([bx-4, by+1, bx+4, by+11], fill=hx('#b8322a'), outline=hx('#6a1a14'))
+            d.polygon([(bx-2, by-3), (bx, by-6), (bx+2, by-3), (bx, by-1)], fill=hx('#e8b923'))
+            d.line([(bx-2, by+5), (bx+2, by+5)], fill=hx('#e8b923'))
+    return draw
+
+def raider(i, j, f=0, fight=False):
+    """Barbarian pikeman: fur vest, bare arms, blond braids, round wooden shield, long pike."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-1, y-1, x+4, y+1], fill=255)
+    def draw():
+        leg, back = hx('#4a3a2a'), hx('#6a5440')
+        if f % 2 == 0:
+            d.line([(x-1, y-2), (x-2, y)], fill=leg if f == 0 else back); d.line([(x+1, y-2), (x+2, y)], fill=back if f == 0 else leg)
+        else:
+            d.line([(x, y-2), (x, y)], fill=leg)
+        u = y - (f % 2)
+        d.rectangle([x-2, u-6, x+2, u-3], fill=hx('#7a5a3a')); d.point((x-1, u-5), fill=hx('#5a4028')); d.point((x+1, u-4), fill=hx('#9a7a52'))
+        d.rectangle([x-1, u-8, x+1, u-7], fill=hx('#e9b98f'))
+        d.line([(x-1, u-9), (x+1, u-9)], fill=hx('#e8c860')); d.point((x-2, u-7), fill=hx('#e8c860')); d.point((x-2, u-6), fill=hx('#e8c860'))
+        d.ellipse([x-6, u-7, x-2, u-2], fill=hx('#8a5a30'), outline=hx('#4a2e1c')); d.point((x-4, u-5), fill=hx('#c9a26b'))
+        if fight and f >= 2: d.line([(x+1, u-5), (x+11, u-6)], fill=hx('#6b4528')); d.point((x+11, u-6), fill=hx('#dfe6ea')); d.point((x+12, u-6), fill=hx('#dfe6ea'))
+        else: d.line([(x+2, u-3), (x+5, u-17)], fill=hx('#6b4528')); d.line([(x+5, u-17), (x+6, u-19)], fill=hx('#dfe6ea'))
+        d.point((x+2, u-4), fill=hx('#e9b98f'))
+    return draw
+
+def legionary(i, j, f=0, throw=False):
+    """Javelin soldier: red tunic, bronze helmet with red crest, tall red shield, javelin."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-1, y-1, x+4, y+1], fill=255)
+    def draw():
+        leg = hx('#3a2418')
+        if f % 2 == 0:
+            d.line([(x-1, y-2), (x-2, y)], fill=leg); d.line([(x+1, y-2), (x+2, y)], fill=leg)
+        else:
+            d.line([(x, y-2), (x, y)], fill=leg)
+        u = y - (f % 2)
+        d.rectangle([x-2, u-6, x+2, u-3], fill=hx('#b8322a')); d.line([(x-2, u-5), (x+2, u-5)], fill=hx('#c9a24a'))
+        d.rectangle([x-1, u-8, x+1, u-7], fill=hx('#e9b98f'))
+        d.rectangle([x-1, u-9, x+1, u-9], fill=hx('#c9a24a')); d.line([(x-1, u-10), (x+1, u-10)], fill=hx('#d8382a'))
+        d.rectangle([x-5, u-8, x-2, u-1], fill=hx('#b8322a'), outline=hx('#e8b923')); d.point((x-4, u-5), fill=hx('#e8b923'))
+        if throw:
+            arm = [(x+3, u-9), (x+4, u-8), (x+4, u-5), (x+3, u-6)][f]
+            d.point(arm, fill=hx('#e9b98f'))
+            if f < 2: d.line([(arm[0]-5, arm[1]+2), (arm[0]+6, arm[1]-3)], fill=hx('#cfd6da'))
+        else:
+            d.point((x+3, u-4), fill=hx('#e9b98f')); d.line([(x+3, u-2), (x+4, u-15)], fill=hx('#cfd6da'))
+    return draw
+
+def rider(i, j, f=0, fight=False):
+    """Cavalryman: brown horse, rider in red cloak with helmet and spear."""
+    x, y = R(P(i, j))
+    x -= 9
+    sd.polygon([(x+2, y), (x+20, y+2), (x+22, y-2), (x+6, y-4)], fill=255)
+    def draw():
+        up = (6, 13) if f % 2 == 0 else (7, 12)
+        for k in (6, 7, 12, 13):
+            lift = 2 if k in up else 0
+            d.line([(x+k + (lift if k > 9 else -lift), y-5), (x+k + (lift if k > 9 else -lift), y - lift)], fill=hx('#3a2214'))
+        yy = y - (f % 2)
+        d.rectangle([x+5, yy-10, x+14, yy-5], fill=hx('#7a4424'), outline=hx('#2a1810'))
+        d.polygon([(x+13, yy-9), (x+15, yy-15), (x+18, yy-15), (x+19, yy-12), (x+17, yy-12), (x+15, yy-8)], fill=hx('#7a4424'), outline=hx('#2a1810'))
+        d.line([(x+14, yy-15), (x+13, yy-10)], fill=hx('#1a1010')); d.point((x+17, yy-14), fill=hx('#1a1010'))
+        d.line([(x+5, yy-9), (x+3, yy-5 + (f % 2))], fill=hx('#1a1010'))
+        # saddle cloth and rider
+        d.rectangle([x+7, yy-11, x+11, yy-9], fill=hx('#b8322a'))
+        d.rectangle([x+8, yy-16, x+10, yy-11], fill=hx('#b8322a')); d.point((x+7, yy-12), fill=hx('#8f2620')); d.point((x+6, yy-11), fill=hx('#8f2620'))
+        d.rectangle([x+8, yy-18, x+10, yy-17], fill=hx('#e9b98f'))
+        d.rectangle([x+8, yy-19, x+10, yy-19], fill=hx('#c9a24a')); d.point((x+9, yy-20), fill=hx('#d8382a'))
+        d.ellipse([x+5, yy-16, x+8, yy-12], fill=hx('#3b7fc4'), outline=hx('#e8b923'))
+        if fight and f >= 2: d.line([(x+10, yy-14), (x+22, yy-10)], fill=hx('#cfd6da'))
+        else: d.line([(x+11, yy-12), (x+15, yy-26)], fill=hx('#cfd6da'))
+    return draw
+
+def rally_flag():
+    """A legion standard: pole, gold eagle and a red vexillum, on a little mound."""
+    def draw():
+        x, y = R(P(.5, .5))
+        d.ellipse([x-6, y-2, x+6, y+2], fill=hx('#8a7a50'), outline=hx('#5a4a2a'))
+        d.line([(x, y), (x, y-34)], fill=hx('#4a3020'))
+        d.line([(x-5, y-26), (x+5, y-26)], fill=hx('#4a3020'))
+        d.rectangle([x-5, y-26, x+5, y-14], fill=hx('#b8322a'), outline=hx('#6a1a14'))
+        d.line([(x-3, y-21), (x+3, y-21)], fill=hx('#e8b923')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#e8b923'))
+        for k in range(-4, 5, 2): d.point((x+k, y-13), fill=hx('#e8b923'))
+        d.polygon([(x-5, y-35), (x, y-32), (x+5, y-35), (x+2, y-38), (x-2, y-38)], fill=hx('#e8b923'), outline=hx('#8a6a10'))
+    return draw
+
+def ruined(i, j):
+    """Smoke-free wreck left by raiders is the normal rubble; this is a smashed fence for flavour (unused)."""
+    return lambda: None
+
 def render(maker, w=1, seed=1, flat=False):
     """Draw one sprite. Returns (PIL image at SCALE, anchor x, anchor y): the anchor is
     where the top corner of the footprint, P(0, 0), sits in the image."""
@@ -1512,6 +1747,23 @@ FIRE = {'tent': (tent, 1), 'hovel': (hovel, 1), 'house': (house, 1), 'farm': (fa
 for name, (mk, n) in FIRE.items():
     for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, n), n, seed=70+f)
 for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, seed=70+f)
+
+
+# walls, raids and the army
+for m in range(16): add('wall%d' % m, lambda i, j, m=m: wall_piece(i, j, bits(m)), seed=300+m)
+add('gate_x', lambda i, j: gatehouse(i, j, True)); add('gate_y', lambda i, j: gatehouse(i, j, False))
+add('barracks', barracks, 3, seed=5); add('fort_jav', lambda i, j: fort(i, j, False), 3, seed=6); add('fort_cav', lambda i, j: fort(i, j, True), 3, seed=7)
+for name, mk in (('barracks', barracks), ('fort_jav', lambda i, j: fort(i, j, False)), ('fort_cav', lambda i, j: fort(i, j, True))):
+    for f in range(2): add('%s_fire%d' % (name, f), with_fire(mk, 3), 3, seed=70+f)
+add('rally', rally_flag, flat=True)
+for f in range(4):
+    add('raider%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f))
+    add('raiderhit%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f, True))
+    add('legion%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f))
+    add('legionthrow%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f, True))
+    add('rider%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f))
+    add('riderhit%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f, True))
+    add('recruit%d' % f, lambda i, j, f=f: legionary(i+.5, j+.5, f))
 
 # walkers
 # walkers: 4 animation frames each (prefect0 .. prefect3 and so on)

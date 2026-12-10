@@ -39,12 +39,17 @@
   const isoC = (x, y, w = 1, h = 1) => iso(x + w / 2, y + h / 2);
 
   // Keys 1-8 pick TOOLS[0..7]; 9 and 0 step through their groups.
-  const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost', 'port'];
+  const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost', 'port',
+    'wall', 'barracks', 'fort_jav', 'fort_cav'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
-    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery', port: 'Port' };
+    quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery', port: 'Port',
+    wall: 'Wall', barracks: 'Barracks', fort_jav: 'Javelins', fort_cav: 'Cavalry' };
   // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery,
   // 0 = the one-of-a-kind buildings: Senate / trading post / the port.
   const GROUP4 = [TOOLS.indexOf('farm'), TOOLS.indexOf('wharf')];
+  // 6 = defence: prefecture / wall (on a road: gatehouse) / barracks / javelin fort / cavalry fort.
+  const GROUP6 = ['prefecture', 'wall', 'barracks', 'fort_jav', 'fort_cav'].map(t => TOOLS.indexOf(t));
+  const ARMY_TOOLS = ['wall', 'barracks', 'fort_jav', 'fort_cav'];
   const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery')];
   const GROUP0 = [TOOLS.indexOf('senate'), TOOLS.indexOf('tradepost'), TOOLS.indexOf('port')];
   const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
@@ -63,6 +68,7 @@
       up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
       prev: ['KeyQ'], next: ['KeyE'], build: ['Space'],
       jumpOther: ['KeyZ'], jumpSenate: ['KeyX'],   // tax is fixed: these keys jump the cursor
+      rally: ['KeyR'],                             // plant / take down your legions' rally flag
       tools: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'],
       group: ['Digit9'], senate: ['Digit0'],
     },
@@ -70,6 +76,7 @@
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
       prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter'],
       jumpOther: ['BracketLeft', 'NumpadSubtract'], jumpSenate: ['BracketRight', 'NumpadAdd'],
+      rally: ['Slash', 'Quote'],
       tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
       group: ['Numpad9'], senate: ['Numpad0', 'NumpadDecimal'],   // Numpad 0 = Senate / trade / port, like key 0 for player 1
     },
@@ -138,6 +145,7 @@
       this.harbourImg = this.harbourG = this.harbourLabel = this.shipImg = this.shipImgs = null;
       this.banditG = this.banditShow = this.lastFightSpots = null;
       this.fishG = this.flocks = null;
+      this.warG = this.wallG = this.scoutLabel = null; this.wallKey = ''; this.warImgs = new Map(); this.flagImgs = [];
       // Secret test mode (type CAESAR on the title screen) uses the old, easy fires.
       const cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
       this.sim = new Sim(cfg);
@@ -249,6 +257,7 @@
         const cur = this.cursors[i];
         const ti = c.tools.indexOf(code);
         if (ti === GROUP4[0] && GROUP4.includes(cur.tool)) cur.tool = GROUP4[(GROUP4.indexOf(cur.tool) + 1) % GROUP4.length];
+        else if (ti === GROUP6[0] && GROUP6.includes(cur.tool)) cur.tool = GROUP6[(GROUP6.indexOf(cur.tool) + 1) % GROUP6.length];
         else if (ti >= 0) cur.tool = ti;
         if (c.senate.includes(code)) cur.tool = GROUP0[(GROUP0.indexOf(cur.tool) + 1) % GROUP0.length];   // 0 again = trading post, then port
         if (c.group.includes(code)) {
@@ -259,6 +268,11 @@
         if (c.next.includes(code)) cur.tool = (cur.tool + 1) % TOOLS.length;
         if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
         if (c.jumpSenate.includes(code)) this.jumpTo(i, 'senate');
+        if (c.rally.includes(code)) {
+          const r = this.sim.setRally(i, cur.x, cur.y);
+          const has = this.sim.forts().some(f => f.owner === i);
+          this.float(i, !r.ok ? r.reason : r.removed ? 'Rally flag down: legions guard their forts' : has ? 'Rally flag: your legions march here' : 'Rally flag planted (build a fort, key 6)', r.ok ? '#fff' : '#ff8a7a');
+        }
         if (c.build.includes(code)) { cur.lastBuilt = null; this.useTool(i, true); }
         const dir = this.dirOf(c, code);
         if (dir) { this.moveCursor(i, dir[0], dir[1]); cur.nextMove = this.time.now + 200; }
@@ -319,7 +333,8 @@
         } else if (r.ok) this.float(i, 'Cleared', '#ddd');
       } else {
         r = this.sim.place(i, f.type, f.x, f.y);
-        if (r.ok) this.float(i, '-' + CFG.buildings[f.type].cost, COLORS.gold);
+        if (r.ok && r.gate) this.float(i, 'Gatehouse', '#fff');
+        else if (r.ok) this.float(i, '-' + CFG.buildings[f.type].cost, COLORS.gold);
       }
       if (r.ok) this.redrawBuildings();
       else if (loud || /^(Need|Ordered|Stone)/.test(r.reason || '')) this.float(i, r.reason, '#ff8a7a');
@@ -357,7 +372,7 @@
       if (this.midas && this.sim) this.sim.players.forEach(p => { p.money = Math.max(p.money, 99999); });
       if (this.mode === 'inspect') {
         this.handleHeldKeys(time);
-        this.drawWalkers(); this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
+        this.drawWalkers(); this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawWar(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
         return;
       }
       if (this.mode !== 'play') { this.drawWalkers(); return; }
@@ -376,7 +391,7 @@
         }
       }
       this.drawWalkers();
-      if (this.sim) { this.drawBoats(); this.drawPort(); this.drawBandits(); }
+      if (this.sim) { this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawWar(); }
       this.drawBirds(delta);
       this.drawCursors();
       this.updateHud();
@@ -447,6 +462,16 @@
         if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text, 5000, '#7a1410dd'); continue; }
         if (ev.kind === 'banditsactive') { this.toast(ev.text, 6000, '#7a1410dd'); continue; }
         if (ev.kind === 'heatwave') { this.floatAt(c.x, c.y - 70, 'HEAT WAVE!', '#ff9a3c', 22); this.toast(ev.text, 6000, '#a8431add'); continue; }
+        if (ev.kind === 'raidwarn') { this.toast(ev.text, 7000, '#7a1410dd'); continue; }
+        if (ev.kind === 'scout') { this.floatAt(c.x, c.y - 40, 'RAID COMING HERE', '#ff6a5a', 22); this.toast(ev.text, 7000, '#7a1410dd'); continue; }
+        if (ev.kind === 'raid') { this.floatAt(c.x, c.y - 40, 'RAIDERS!', '#ff6a5a', 24); this.toast(ev.text, 6000, '#7a1410dd'); continue; }
+        if (ev.kind === 'raidbeaten') { this.floatAt(c.x, c.y - 60, 'VICTORY!', COLORS.gold, 24); this.toast(ev.text, 4500, '#6a4a10dd'); continue; }
+        if (ev.kind === 'raidleft') { this.toast(ev.text, 3000); continue; }
+        if (ev.kind === 'legionout') { this.floatAt(c.x, c.y - 70, ev.text, '#ffd23f', 16); continue; }
+        if (ev.kind === 'legionlost') { this.floatAt(c.x, c.y - 70, ev.text, '#ff6a5a', 20); this.toast(CFG.players[ev.player].name + ': ' + ev.text, 4000, '#7a1410dd'); continue; }
+        if (ev.kind === 'recruits') { this.floatAt(c.x, c.y - 60, '+' + ev.count + ' soldiers', '#ffd23f', 16); continue; }
+        if (ev.kind === 'cartlost') { this.floatAt(c.x, c.y - 40, ev.text, '#ff6a5a', 16); continue; }
+        if (ev.kind === 'walled' || ev.kind === 'unwalled') { this.floatAt(c.x, c.y - 90, ev.text, ev.kind === 'walled' ? '#9be07a' : '#ffb347', 16); continue; }
         if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text, 4000); continue; }
         if (ev.kind === 'linked' || ev.kind === 'unlinked') {
           for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
@@ -569,6 +594,7 @@
       else if (b.type === 'rubble') return 'rubble' + Math.min(3, b.w);
       else if (b.type === 'well') return b.kind === 'luxury' ? 'fountain_lux' : b.kind === 'fountain' ? 'fountain' : 'well';
       else if (b.type === 'farm' && b.tools > 0) base = 'farm_tools';
+      else if (b.type === 'wall') return 'wall' + this.roadMask(b.x, b.y, n => n && (n.type === 'wall' || this.sim.isGate(n)));
       else base = b.type;
       if (b.burning) return (base === 'plot' ? 'tent' : base) + '_fire' + this.fireFrame;
       return base;
@@ -577,12 +603,19 @@
     redrawBuildings() {
       const sim = this.sim;
       // Roads: redraw only when the road network changed.
-      const roadKey = sim.roadVersion + ':' + sim.buildings.size + ':' + sim.pavedCount;
+      const roadKey = sim.roadVersion + ':' + sim.buildings.size + ':' + sim.pavedCount + ':' + [...sim.buildings.values()].filter(b => sim.isGate(b)).length;
       if (this.roadVersionDrawn !== roadKey) {
         this.roadVersionDrawn = roadKey;
         this.roadImages.forEach(r => r.destroy());
         this.roadImages = [];
         for (const b of sim.buildings.values()) {
+          // Gatehouses: two towers over the road, facing the way the road runs.
+          if (sim.isGate(b)) {
+            const along = this.roadMask(b.x, b.y, n => n && n.type === 'road') & 10;
+            const gi = this.w(this.add.image(0, 0, 'gate_x'));
+            this.place(gi, along ? 'gate_x' : 'gate_y', b.x, b.y).setDepth(depthAt(b.x, b.y) + 5);
+            this.roadImages.push(gi);
+          }
           if (b.type !== 'road' || b.main) continue;
           const img = this.w(this.add.image(0, 0, 'road0'));
           // Dirt track joined to its neighbours; pebbled paving inside the Senate aura.
@@ -934,7 +967,7 @@
 
     // The Senate aura: a circle on the ground (an oval on screen).
     auraPts(r, toScreen) {
-      const R = CFG.buildings.senate.auraRadius, cx = r.x + r.w / 2, cy = r.y + r.h / 2, pts = [];
+      const R = r.r || CFG.buildings.senate.auraRadius, cx = r.x + r.w / 2, cy = r.y + r.h / 2, pts = [];
       for (let k = 0; k < 64; k++) {
         const a = k / 64 * Math.PI * 2;
         pts.push(toScreen(cx + Math.cos(a) * R, cy + Math.sin(a) * R));
@@ -979,7 +1012,7 @@
           m.lineStyle(2, 0xe8b923, 1); m.strokeCircle(bx, by, 7);
           m.fillStyle(0xe8b923); m.fillTriangle(bx - 2, by - 4, bx - 2, by + 4, bx + 4, by);
         }
-        if (!b.road && b.type !== 'well' && b.type !== 'rubble') {
+        if (!b.road && !['well', 'rubble', 'wall', 'fort_jav', 'fort_cav'].includes(b.type)) {
           m.fillStyle(0xe02020); m.fillCircle(c.x, top - 14, 9);
           m.fillStyle(0xffffff); m.fillRect(c.x - 1.5, top - 20, 3, 8); m.fillRect(c.x - 1.5, top - 10, 3, 3);
         }
@@ -1004,6 +1037,123 @@
       }
     }
 
+
+    // ------------------------------------------------------------ walls and the army
+    // While a wall / barracks / fort tool is picked: shade what raiders can't reach (green),
+    // and outline each player's walled Senate. Redrawn only when the walls change.
+    drawWallArea(i) {
+      const sim = this.sim;
+      if (!this.wallG) this.wallG = this.w(this.add.graphics()).setDepth(4);
+      this.wallShownAt = this.time.now;
+      const key = sim.roadVersion + ':' + sim.buildings.size;
+      if (this.wallKey === key) { this.wallG.setVisible(true); return; }
+      this.wallKey = key;
+      const g = this.wallG;
+      g.clear();
+      g.fillStyle(0x7dff7d, 0.16);
+      const { WATER, TREE, ROCK } = Sim.TERRAIN;
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const k = sim.idx(x, y), t = sim.terrain[k];
+        if (sim.outside[k] || t === WATER || t === TREE || t === ROCK) continue;
+        const b = sim.buildingAt(x, y);
+        if (b && b.type === 'wall') continue;
+        this.fillTile(g, k);
+      }
+      g.setVisible(true);
+    }
+
+    // Raiders, legions, rally flags and the scouts' warning marker.
+    drawWar() {
+      const sim = this.sim;
+      if (!sim || !sim.raids) return;
+      if (this.wallG && this.time.now - (this.wallShownAt || 0) > 50) this.wallG.setVisible(false);
+      if (!this.warG) this.warG = this.w(this.add.graphics()).setDepth(900000);
+      const g = this.warG;
+      g.clear();
+      const now = this.time.now, k = Math.min(1, (this.game.loop.delta || 16) / 1000 * 3 * Math.max(1, this.speed));
+      const seen = new Set();
+      // One band of figures for a group (a raid or a legion) at tile (x, y).
+      const band = (id, n, x, y, kind, fighting, faceLeft, size) => {
+        seen.add(id);
+        let w = this.warImgs.get(id);
+        if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
+        const moving = Math.hypot(x - w.x, y - w.y) > 0.02;
+        w.x += (x - w.x) * k; w.y += (y - w.y) * k;
+        if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
+        while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
+        while (w.imgs.length > n) w.imgs.pop().destroy();
+        const cols = Math.ceil(Math.sqrt(n));
+        w.imgs.forEach((img, m) => {
+          const ox = (m % cols - (cols - 1) / 2) * 0.55, oy = (Math.floor(m / cols) - (cols - 1) / 2) * 0.55 + (m % 2) * 0.15;
+          const fx = w.x + ox, fy = w.y + oy;
+          const anim = (moving || fighting) && !this.paused;
+          const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
+          const key = (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
+          this.place(img, key, fx, fy);
+          img.setFlipX(faceLeft).setDepth(depthAt(fx, fy) + 7);
+        });
+        // strength bar
+        const c = isoC(w.x, w.y);
+        const top = c.top = c.y - 30 - cols * 8;
+        g.fillStyle(0x000000, 0.65); g.fillRect(c.x - 26, top, 52, 7);
+        g.fillStyle(kind === 'raider' ? 0xe0503a : 0xffd23f, 1); g.fillRect(c.x - 25, top + 1, 50 * Math.max(0, Math.min(1, n / Math.max(1, size))), 5);
+        return c;
+      };
+      for (const r of sim.raids) {
+        const n = Sim.figures(r.men);
+        if (!n) continue;
+        const near = sim.forts().map(f => f.legion).find(L => L && Math.hypot(L.x - r.x, L.y - r.y) < 4);
+        const fighting = r.melee || r.state === 'wreck' || (r.hit && sim.stepCount - r.hit < 4);
+        const w = this.warImgs.get('r' + r.id);
+        const left = near ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
+        band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size));
+      }
+      for (const f of sim.forts()) {
+        const L = f.legion;
+        if (!L) continue;
+        const kind = L.unit === 'cavalry' ? 'rider' : 'legion';
+        const raid = sim.raids.find(r => r.id === L.raid);
+        const fighting = !!(L.fighting && sim.stepCount - L.fighting < 4);
+        const w = this.warImgs.get('f' + f.id);
+        const left = raid ? raid.x < L.x : w ? L.x < w.x - 0.01 : false;
+        const c = band('f' + f.id, Sim.figures(f.soldiers), L.x, L.y, kind, fighting, left, Sim.figures(CFG.army.legion));
+        g.fillStyle(PCOL[f.owner], 1); g.fillCircle(c.x - 32, c.top + 3, 5);
+      }
+      for (const [id, w] of this.warImgs) if (!seen.has(id)) { w.imgs.forEach(i => i.destroy()); this.warImgs.delete(id); }
+      // Buildings being wrecked: a red damage bar and flying splinters.
+      for (const b of sim.buildings.values()) {
+        if (!b.raided || sim.stepCount - b.raided > 6 || b.hp == null) continue;
+        const c = isoC(b.x, b.y, b.w, b.h), top = c.y - 50 - 14 * b.h;
+        g.fillStyle(0x000000, 0.7); g.fillRect(c.x - 31, top, 62, 9);
+        g.fillStyle(0xe0503a, 1); g.fillRect(c.x - 30, top + 1, 60 * Math.max(0, b.hp) / CFG.raids.wreckHP, 7);
+        for (let m = 0; m < 5; m++) {
+          const a = now / 90 + m * 1.3, rr = (now / 6 + m * 37) % 30;
+          g.fillStyle(m % 2 ? 0x8b5a3a : 0xffd23f, 1); g.fillRect(c.x + Math.cos(a) * rr, c.y - 10 + Math.sin(a) * rr * 0.5 - rr * 0.6, 3, 3);
+        }
+      }
+      // Rally flags, with a player-coloured ring and the legion's sight circle.
+      sim.players.forEach((p, i) => {
+        let img = this.flagImgs[i];
+        if (!p.rally) { if (img) img.setVisible(false); return; }
+        if (!img) img = this.flagImgs[i] = this.w(this.add.image(0, 0, 'rally'));
+        this.place(img, 'rally', p.rally.x, p.rally.y).setVisible(true).setDepth(depthAt(p.rally.x, p.rally.y) + 6);
+        const c = isoC(p.rally.x, p.rally.y);
+        g.lineStyle(3, PCOL[i], 0.9); g.strokeEllipse(c.x, c.y, 34, 16);
+        g.lineStyle(1.5, PCOL[i], 0.35); g.strokePoints(this.auraPts({ x: p.rally.x, y: p.rally.y, w: 1, h: 1, r: CFG.army.sight }, iso), true);
+      });
+      // Scouts' warning: a big pulsing red ring and arrow where the next raid will walk in.
+      const sc = sim.scout;
+      if (sc) {
+        const c = isoC(sc.x, sc.y), pulse = 0.5 + 0.5 * Math.sin(now / 200);
+        g.lineStyle(6, 0xff3a2a, 0.5 + 0.5 * pulse); g.strokeCircle(c.x, c.y, 50 + 14 * pulse);
+        g.lineStyle(3, 0xffffff, 0.7); g.strokeCircle(c.x, c.y, 34);
+        if (!this.scoutLabel) this.scoutLabel = this.w(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: '#7a1410', fontStyle: 'bold' }).setOrigin(0.5, 1).setPadding(8, 3, 8, 3).setDepth(900003));
+        const left = Math.max(0, sc.month - sim.month);
+        this.scoutLabel.setText('RAID IN ' + left + (left === 1 ? ' MONTH' : ' MONTHS')).setPosition(c.x, c.y - 70).setVisible(true);
+      } else if (this.scoutLabel) this.scoutLabel.setVisible(false);
+    }
+
+
     // Walkers glide between road tiles.
     drawWalkers() {
       const t = Math.min(1, this.sim.stepClock / CFG.walkerStepSeconds);
@@ -1024,7 +1174,7 @@
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        const key = kind + (!still && (face === 'u' || face === 'd') ? face : '') + frame;
+        const key = kind + (!still && kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         // Slow walkers (people on foot) spread one tile over several steps.
@@ -1045,7 +1195,7 @@
         this.place(img, key, x, y);
         img.y -= hop;
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX((wk.facing || 'r') === 'l');
+        img.setFlipX(kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -1077,6 +1227,13 @@
         const reach = this.reachFor(i, f);
         // Ground-level preview: well square, gold-dotted supply roads, walker roads.
         if (f.type === 'senate') this.drawAura(rg, f, col, 0.16, 0.9);
+        if (ARMY_TOOLS.includes(f.type)) this.drawWallArea(i);
+        if (f.type === 'fort_jav' || f.type === 'fort_cav') {
+          // Sight: raiders coming this close to the fort (or the rally flag) get attacked.
+          const fl = this.sim.players[i].rally, R = CFG.army.sight;
+          const c0 = fl ? { x: fl.x + 0.5, y: fl.y + 0.5 } : { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+          this.drawAura(rg, { x: c0.x - 0.5, y: c0.y - 0.5, w: 1, h: 1, r: R }, col, 0.08, 0.7);
+        }
         if (f.type === 'well') {
           // Every existing well's water area (light blue) so the gaps show, then the new one.
           for (const w of this.sim.buildings.values()) {
@@ -1131,7 +1288,8 @@
           g.lineBetween(c.x - 14, c.y - 9, c.x + 14, c.y + 9); g.lineBetween(c.x + 14, c.y - 9, c.x - 14, c.y + 9);
         } else {
           const ok = this.sim.canPlace(i, f.type, f.x, f.y).ok;
-          const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road10' : f.type;
+          const onRoad = f.type === 'wall' && this.sim.isRoad(f.x, f.y);
+          const key = f.type === 'house' ? 'tent' : f.type === 'road' ? 'road10' : f.type === 'wall' ? (onRoad ? 'gate_x' : 'wall0') : f.type;
           this.place(ghost, key, f.x, f.y).setVisible(true).setTint(ok ? 0xb0ffb0 : 0xff8080)
             .setDepth(depthAt(f.x + f.w - 1, f.y + f.h - 1) + 8);
           g.fillStyle(ok ? 0x7dff7d : 0xff4d4d, 0.25);
@@ -1227,7 +1385,7 @@
       g.clear();
       for (const b of this.sim.buildings.values()) {
         if (b.main) continue;
-        const col = b.type === 'road' ? 0xe0c890 : b.owner >= 0 ? PCOL[b.owner] : 0xffffff;
+        const col = b.type === 'road' ? (this.sim.isGate(b) ? 0xf4f1ea : 0xe0c890) : b.type === 'wall' ? 0xf4f1ea : b.owner >= 0 ? PCOL[b.owner] : 0xffffff;
         g.fillStyle(col, 1); g.lineStyle(1.2, col, 1);
         const pts = [this.miniPt(b.x, b.y), this.miniPt(b.x + b.w, b.y), this.miniPt(b.x + b.w, b.y + b.h), this.miniPt(b.x, b.y + b.h)];
         g.strokePoints(pts, true);   // a thin edge so even one house shows up
@@ -1256,6 +1414,40 @@
         const p = this.miniPt(hb.x + 1.5, hb.y + 1.5), r = 4 + 2 * Math.sin(this.time.now / 300);
         g.lineStyle(2, 0xffd23f, 1); g.strokeCircle(p.x, p.y, r + 2);
         g.fillStyle(0x1d3a5a, 1); g.fillCircle(p.x, p.y, 3);
+      }
+      // Raids (red) and legions (gold) on the minimap; the scouts' warning as a big pulsing arrow.
+      if (this.sim && this.sim.raids) {
+        const t = this.time.now;
+        for (const r of this.sim.raids) {
+          const p = this.miniPt(r.x + 0.5, r.y + 0.5), on = Math.floor(t / 250) % 2;
+          g.fillStyle(on ? 0xff2a1a : 0x7a1410, 1); g.fillCircle(p.x, p.y, 4.5);
+          g.lineStyle(1.5, 0xffffff, 1); g.strokeCircle(p.x, p.y, 4.5);
+        }
+        for (const f of this.sim.forts()) {
+          const L = f.legion; if (!L) continue;
+          const p = this.miniPt(L.x + 0.5, L.y + 0.5);
+          g.fillStyle(0xffd23f, 1); g.fillRect(p.x - 3, p.y - 3, 6, 6); g.lineStyle(1, PCOL[f.owner], 1); g.strokeRect(p.x - 3, p.y - 3, 6, 6);
+        }
+        this.sim.players.forEach((pl, i) => {
+          if (!pl.rally) return;
+          const p = this.miniPt(pl.rally.x + 0.5, pl.rally.y + 0.5);
+          g.lineStyle(1.5, PCOL[i], 1); g.lineBetween(p.x, p.y, p.x, p.y - 9);
+          g.fillStyle(0xb8322a, 1); g.fillRect(p.x, p.y - 9, 5, 4);
+        });
+        const sc = this.sim.scout;
+        if (sc) {
+          const p = this.miniPt(sc.x + 0.5, sc.y + 0.5), M = this.mini;
+          const px = Math.max(M.x0 + 4, Math.min(M.x0 + M.mw - 4, p.x)), py = Math.max(M.y0 + 4, Math.min(M.y0 + M.mh - 4, p.y));
+          const pulse = 0.5 + 0.5 * Math.sin(t / 180);
+          g.lineStyle(3, 0xff2a1a, 1); g.strokeCircle(px, py, 8 + 6 * pulse);
+          g.fillStyle(0xff2a1a, 1); g.fillCircle(px, py, 4);
+          // an arrow pointing in from the edge toward the map's middle
+          const cx = M.x0 + M.mw / 2, cy = M.y0 + M.mh / 2, a = Math.atan2(cy - py, cx - px);
+          const ax = px + Math.cos(a) * (18 + 4 * pulse), ay = py + Math.sin(a) * (18 + 4 * pulse);
+          g.fillStyle(0xff2a1a, 1);
+          g.fillTriangle(ax + Math.cos(a) * 9, ay + Math.sin(a) * 9, ax + Math.cos(a + 2.4) * 7, ay + Math.sin(a + 2.4) * 7, ax + Math.cos(a - 2.4) * 7, ay + Math.sin(a - 2.4) * 7);
+          g.lineStyle(3, 0xff2a1a, 1); g.lineBetween(px, py, ax, ay);
+        }
       }
       this.cursors.forEach((c, i) => {
         const p = this.miniPt(c.x + 0.5, c.y + 0.5);
@@ -1309,8 +1501,8 @@
       this.makeMinimap();
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
-        'P1: WASD move · Q/E or 0-9 tool · Space build (hold: drag) · Z to P2 · X to Senate     ' +
-        'P2: arrows · ,/. or Num0-9 tool · Enter build · [ to P1 · ] to Senate     ' +
+        'P1: WASD · Q/E 0-9 tool · Space build (hold: drag) · Z to P2 · X Senate · R flag     ' +
+        'P2: arrows · ,/. Num0-9 · Enter build · [ to P1 · ] Senate · / flag     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -1402,7 +1594,8 @@
         // Goods: a ticker sliding left, so it reads left to right.
         const goods = 'Food ' + Math.floor(p.food) + '  ·  Fish ' + Math.round(p.fishShare * 100) + '%' +
           (p.trade > 0 ? '  ·  Trade +' + p.trade.toFixed(1) : '') + (p.port ? '  ·  Port ' + (p.port > 0 ? '+' : '') + Math.round(p.port) : '') +
-          '  ·  Stone ' + Math.floor(p.stone) + '  ·  Iron ' + Math.floor(p.iron) + '  ·  Tools ' + Math.floor(p.tools) + '  ·  Arms ' + Math.floor(p.weapons) + '        ';
+          '  ·  Stone ' + Math.floor(p.stone) + '  ·  Iron ' + Math.floor(p.iron) + '  ·  Tools ' + Math.floor(p.tools) + '  ·  Arms ' + Math.floor(p.weapons) +
+          '  ·  Soldiers ' + Math.round(sim.forts().filter(f => f.owner === i).reduce((t, f) => t + f.soldiers, 0)) + '        ';
         P.goods.setText(goods);
         const one = P.goods.width;
         P.goods.setText(goods + goods);
@@ -1412,7 +1605,7 @@
         P.tools.forEach((t, k) => {
           // Slot 4 shows farm or wharf, slot 9 whichever of quarry / mine / smithery is picked,
           // slot 10 (key 0) the Senate or the trading post.
-          const group = k === 3 ? GROUP4 : k === 8 ? GROUP9 : k === 9 ? GROUP0 : null;
+          const group = k === 3 ? GROUP4 : k === 5 ? GROUP6 : k === 8 ? GROUP9 : k === 9 ? GROUP0 : null;
           const inGroup = !!group && group.includes(cur.tool);
           const type = inGroup ? TOOLS[cur.tool] : group ? TOOLS[group[0]] : TOOLS[k];
           const sel = inGroup || (!group && k === cur.tool);
@@ -1455,11 +1648,14 @@
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       if (this.testMode) status.push('Test mode');
       if (this.midas) status.push('Endless money');
+      if (sim.raids && sim.raids.length) status.unshift(sim.raids.length > 1 ? sim.raids.length + ' RAIDS!' : 'RAIDERS ATTACKING!');
+      else if (sim.raidsActive) status.push('Next raid ~' + Math.max(0, sim.nextRaid - sim.month) + ' months' + (sim.scout ? ' from the ' + sim.scout.side.toUpperCase() : ''));
+      sim.players.forEach((pl, k) => { if (pl.walled) status.push('P' + (k + 1) + ' WALLED'); });
       if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
       else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
       this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
-      this.center.status.setColor(fires || sim.brokeMonths > 0 ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
+      this.center.status.setColor(fires || sim.brokeMonths > 0 || (sim.raids && sim.raids.length) ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
     }
 
     // Set a one-line text, cutting it short with … so it stays inside its panel.
@@ -1497,6 +1693,10 @@
           tradepost: 'Trading post: within ' + CFG.buildings.tradepost.warehouseRange + ' road tiles of your warehouse. Earns money once both cities have one',
           quarry: 'Quarry: must touch grey rocks. Works only within 5 road tiles of your warehouse (stone goes only there)',
           mine: 'Iron mine: must stand on rusty ore. Works only within 5 road tiles of your warehouse (iron goes only there)',
+          wall: 'Wall: ' + CFG.buildings.wall.cost + ' + ' + CFG.buildings.wall.stone + ' stone a tile; on a road = free gatehouse. Green = raiders can\'t reach (forest, rock, water count). Ring your Senate: safe + ' + Math.round(CFG.wallTax * 100) + '% tax',
+          barracks: 'Barracks: needs a road. Turns warehouse weapons into soldiers (1 each), who march to your forts',
+          fort_jav: 'Javelin fort: no road needed. Holds a legion of ' + CFG.army.legion + ': slow, throws from afar, pikes hurt it less. R / slash = rally flag',
+          fort_cav: 'Cavalry fort: no road needed. Fast legion, hurt more by pikes; its scouts mark where the next raid comes in',
           warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
           smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
@@ -1512,7 +1712,15 @@
       const noRoad = b.road ? '' : '  -  NOT JOINED TO MAIN ROAD!';
       const fire = b.burning ? '  -  ON FIRE!' : b.risk > 0 ? '  ·  fire risk ' + Math.round(b.risk) + '%' : '';
       if (b.type === 'rubble') return 'Rubble' + whose + ' - burnt down. Use Clear to remove it';
+      if (this.sim.isGate(b)) return 'Gatehouse (' + CFG.players[b.gate].name + ') - your people and carts pass, raiders do not. Clear removes the gate, keeps the road';
       if (b.type === 'road') return 'Road' + whose + noRoad;
+      if (b.type === 'wall') return 'Wall' + whose + (this.sim.players[b.owner].walled ? '  ·  your Senate is WALLED IN (safe from raids, +' + Math.round(CFG.wallTax * 100) + '% tax)' : '  ·  ring round your Senate not closed yet');
+      if (b.type === 'fort_jav' || b.type === 'fort_cav') {
+        const L = b.legion, raid = L && this.sim.raids.find(r => r.id === L.raid);
+        const fl = this.sim.players[b.owner].rally;
+        return CFG.buildings[b.type].name + whose + '  ·  soldiers ' + Math.round(b.soldiers) + '/' + CFG.army.legion + (b.coming ? ' (+' + b.coming + ' coming)' : '') +
+          '  ·  ' + (raid ? 'FIGHTING RAIDERS' : L ? (fl ? 'guarding the rally flag' : 'marching home') : b.soldiers < CFG.army.minSoldiers ? 'needs ' + CFG.army.minSoldiers + ' soldiers to march (barracks + weapons)' : fl ? 'off to the rally flag' : 'guarding the fort') + fire;
+      }
       if (b.type === 'house') {
         const L = CFG.houseLevels[b.level];
         let need;
@@ -1550,7 +1758,10 @@
         const t = CFG.portTrade;
         extra = '  ·  ships buy ' + Object.keys(t.sell).map(g => g + ' ' + t.sell[g]).join(', ') + '  ·  sell stone ' + t.buy.stone + ', iron ' + t.buy.iron + '  ·  both cities may use it';
       }
-      if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' : '';
+      if (b.type === 'senate') extra = b.road ? '  ·  aura: +tax, +mood, instant house levels, +50% farms/quarries/mines' + (b.walled ? '  ·  WALLED IN' : '') : '';
+      if (b.type === 'barracks') extra = b.noFort ? '  ·  NO FORT WITH ROOM (key 6: javelin / cavalry fort)' : b.noWeapons ? '  ·  NO WEAPONS IN YOUR WAREHOUSES (smithery)' : '  ·  training soldiers';
+      if (['farm', 'warehouse', 'prefecture'].includes(b.type) && this.sim.raidsActive) extra += b.walled ? '  ·  walled: safe from raids' : '';
+      if (b.raided && this.sim.stepCount - b.raided < 8) extra += '  ·  UNDER ATTACK!';
       if (b.aura) extra += '  ·  in Senate aura';
       const workers = d.workers ? '  ·  workers ' + Math.round(b.workers) + '/' + d.workers +
         (b.road && !b.burning && b.staff < 0.99 ? ' (SHORT OF WORKERS)' : '') : '';
@@ -1647,11 +1858,17 @@
         '               cart spare goods to it to sell. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
         'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
         '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
+        'WALLS      Key 6 again (6 cycles prefecture, wall, barracks, javelin fort, cavalry fort). Walls cost stone; on a road a wall is a free\n' +
+        '               gatehouse. Forest, rock and water count as wall. Close a ring round your Senate: safe from raids, +' + Math.round(CFG.wallTax * 100) + '% tax inside.\n\n' +
+        'RAIDS       At ' + CFG.raids.startPop + ' people (or the first Senate) barbarians are sighted; ' + CFG.raids.warnMonths + ' months later pikemen raid farms, warehouses\n' +
+        '               and prefectures outside walls. Prefects slow them. A Barracks (road) turns weapons into soldiers for your forts (no road).\n' +
+        '               Javelins: slow, throw from afar, hurt less. Cavalry: fast, hurt more; their scouts mark where the next raid comes in.\n' +
+        '               Legions guard their fort - or your rally flag (P1 R, P2 /) - and attack raiders within ' + CFG.army.sight + ' tiles.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
-        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z jump to the other player · X jump to your Senate\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + jump to your Senate\n' +
+        'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z jump to the other player · X jump to your Senate · R rally flag\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + jump to your Senate · / rally flag\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
@@ -1809,19 +2026,20 @@
           ['Weapons made', i => st(i).made.weapons], ['Taxes collected', i => st(i).earned.tax], ['Trade + food sold', i => st(i).earned.trade],
           ['Port sales', i => st(i).earned.port], ['Wages paid', i => st(i).earned.wages], ['Buildings built', i => st(i).built],
           ['Roads laid', i => st(i).roads], ['Lost to fire', i => st(i).burnt],
+          ['Soldiers trained', i => st(i).trained || 0], ['Lost to raiders', i => st(i).raided || 0],
         ];
         const x0 = 110, y0 = 160;
         g.fillStyle(0x15120f, 0.92); g.fillRect(x0 - 30, y0 - 20, 1100, 470);
         k = this.sumText(k, x0 + 230, y0, CFG.players[0].name, { ox: 0.5, color: PHEX[0], size: 17 });
         k = this.sumText(k, x0 + 360, y0, CFG.players[1].name, { ox: 0.5, color: PHEX[1], size: 17 });
         rows.forEach(([label, f], r) => {
-          const y = y0 + 30 + r * 27;
-          if (r % 2 === 0) { g.fillStyle(0xffffff, 0.04); g.fillRect(x0 - 10, y - 3, 450, 25); }
+          const y = y0 + 30 + r * 24;
+          if (r % 2 === 0) { g.fillStyle(0xffffff, 0.04); g.fillRect(x0 - 10, y - 3, 450, 23); }
           k = this.sumText(k, x0, y, label, { color: COLORS.dim });
           k = this.sumText(k, x0 + 230, y, String(Math.round(f(0))), { ox: 0.5 });
           k = this.sumText(k, x0 + 360, y, String(Math.round(f(1))), { ox: 0.5 });
         });
-        k = this.sumText(k, x0, y0 + 30 + rows.length * 27 + 8, 'Bandits driven off: ' + (sim.banditsBeaten || 0) + '   ·   Months played: ' + sim.month, { color: COLORS.gold });
+        k = this.sumText(k, x0, y0 + 30 + rows.length * 24 + 8, 'Bandits driven off: ' + (sim.banditsBeaten || 0) + '   ·   Raids beaten: ' + (sim.raidsBeaten || 0) + '   ·   Months played: ' + sim.month, { color: COLORS.gold });
         // Timeline on the right.
         const tx = 640, tl = sim.timeline || [];
         k = this.sumText(k, tx, y0, 'Timeline', { color: COLORS.gold, size: 17 });
