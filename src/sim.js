@@ -308,11 +308,13 @@
         this.events.push({ kind: this.linked ? 'linked' : 'unlinked', player: -1, x: 0, y: 0,
           text: this.linked ? 'The two cities are LINKED: shared prefects, water, markets and goods' : 'The cities are no longer linked' });
       }
+      // Linked cities: either Senate's aura counts for every building.
+      const auraFor = b => this.linked ? [sa, sb].filter(s => s && s !== b) : [senates.get(b.owner)].filter(s => s && s !== b);
       for (const b of this.buildings.values()) {
-        const s = senates.get(b.owner);
-        b.aura = !!s && s !== b && b.type !== 'road' && this.inAuraOf(s, b);
+        const inside = auraFor(b).some(s => this.inAuraOf(s, b));
+        b.aura = inside && b.type !== 'road';
         // Roads inside the aura are paved like the main road (looks only).
-        if (b.type === 'road' && !b.main) { b.paved = !!s && this.inAuraOf(s, b); if (b.paved) paved++; }
+        if (b.type === 'road' && !b.main) { b.paved = inside; if (b.paved) paved++; }
       }
       this.pavedCount = paved;
     }
@@ -441,8 +443,8 @@
     // owner's Senate aura it becomes a luxury fountain (reaches further still).
     wellKind(r, owner) {
       const d = this.def('well');
-      const s = this.senateOf(owner);
-      if (s && s.road && !s.burning && this.inAuraOf(s, r)) return { kind: 'luxury', radius: d.luxuryRadius };
+      const ss = this.linked ? [this.senateOf(0), this.senateOf(1)] : [this.senateOf(owner)];
+      if (ss.some(s => s && s.road && !s.burning && this.inAuraOf(s, r))) return { kind: 'luxury', radius: d.luxuryRadius };
       const n = d.waterNear;
       for (let y = r.y - n; y < r.y + r.h + n; y++) for (let x = r.x - n; x < r.x + r.w + n; x++) {
         if (this.inside(x, y) && this.terrainAt(x, y) === WATER && !this.bridge[this.idx(x, y)]) return { kind: 'fountain', radius: d.fountainRadius };

@@ -829,6 +829,10 @@ test('linked cities: Senate auras touch -> shared water, prefects, markets and g
   assert.ok(sim.goodsFor(1, 'stone') > sim.players[1].stone, 'stone from both cities');
   assert.ok(sim.demolish(0, 31, y - 1).ok, 'linked: may clear inside the auras');
   assert.ok(!sim.demolish(0, 20 + 2 * R - 2, y + 1).ok, 'but never the other Senate');
+  // Linked: a Player 0 house in Player 1's aura gets the aura too.
+  sim.place(0, 'house', 20 + 2 * R + 2, y - 1);
+  sim.refreshAccess();
+  assert.ok(sim.buildingAt(20 + 2 * R + 2, y - 1).aura, 'either Senate counts when linked');
 });
 
 test('one trading post each; a trader rides the main road to both posts and sells them food', () => {
