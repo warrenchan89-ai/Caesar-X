@@ -193,6 +193,28 @@
     lp.connect(ng); ng.connect(bus); noise(t, 0.25, lp);
   }
 
+  // Cymbal crash: long bright shimmer.
+  function cymbal(t, vol = 0.07) {
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5000;
+    const g = ctx.createGain(); env(g, t, 0.003, vol, 0, 2.2);
+    hp.connect(g); g.connect(bus);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+    n.connect(hp); n.start(t); n.stop(t + 2.4);
+  }
+
+  // Choir: "ah" voices - detuned saws through two vowel formants, slow swell.
+  function choir(t, notes, len, vol = 0.05) {
+    const g = ctx.createGain(); env(g, t, len * 0.3, vol, len * 0.85, len * 0.3);
+    g.connect(bus);
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 750; f1.Q.value = 4;
+    const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1150; f2.Q.value = 5;
+    f1.connect(g); f2.connect(g);
+    for (const m of notes) for (const d of [0.995, 1, 1.006]) {
+      const o = osc('sawtooth', freq(m) * d, t, t + len * 1.2, f1, 0.6);
+      o.connect(f2);
+    }
+  }
+
   // ---------------------------------------------------------- the tracks
   // A phrase = 4 bars of 4 beats. mel = [[semitones above the key note, beats], ...]
   // (null = rest). chords = one per bar: [root in semitones, 'maj' | 'min'].
@@ -253,7 +275,7 @@
     },
     // 2. Imperial: D mixolydian march, brass fanfare, snare and timpani.
     {
-      name: 'Imperial', bpm: 92, key: 62,
+      name: 'Imperial', bpm: 80, key: 62,
       phrases: [
         { mel: [[0, .75], [0, .25], [7, 1], [7, .75], [9, .25], [7, 1], [12, 1.5], [10, .5], [9, 1], [7, 1], [5, .75], [5, .25], [9, 1], [7, .75], [5, .25], [4, 1], [2, 2], [0, 2]],
           chords: [[0, 'maj'], [5, 'maj'], [5, 'maj'], [7, 'maj']] },
@@ -265,21 +287,33 @@
           chords: [[0, 'maj'], [-3, 'min'], [-2, 'maj'], [0, 'maj']] },
       ],
       play(t, ph, bar, chord, B, pass) {
-        const [r, q] = chord, root = this.key + r;
-        strings(t, TRIAD[q].map(n => root - 12 + n), 4 * B, 0.04);
-        // Low brass on the beat: root, fifth.
-        [0, 1, 2, 3].forEach(b => brass(t + b * B, root - 24 + (b % 2 ? 7 : 0), B * 0.7, 0.07));
-        // Timpani on 1 and 3, a roll into the last bar of the phrase.
-        timpani(t, this.key - 24 + (r === 7 ? 7 : 0)); timpani(t + 2 * B, this.key - 17, 0.3);
-        if (bar === 3) for (let k = 0; k < 8; k++) timpani(t + 3 * B + k * B / 8, this.key - 24, 0.08 + k * 0.02);
+        const [r, q] = chord, root = this.key + r, tri = TRIAD[q].map(n => root - 12 + n);
+        // Full strings (low octave too) and a choir on the big phrases.
+        strings(t, [root - 24, ...tri, root], 4 * B, 0.045);
+        if (ph >= 1) choir(t, tri.map(n => n + 12), 4 * B, ph === 2 ? 0.06 : 0.04);
+        // Low brass on the beat: root, fifth - heavier on 1.
+        [0, 1, 2, 3].forEach(b => brass(t + b * B, root - 24 + (b % 2 ? 7 : 0), B * 0.75, b === 0 ? 0.1 : 0.07));
+        // Big timpani on 1 and 3, a long roll into the end of each phrase.
+        timpani(t, this.key - 24 + (r === 7 ? 7 : 0), 0.55); timpani(t + 2 * B, this.key - 17, 0.4);
+        if (bar === 3) for (let k = 0; k < 16; k++) timpani(t + 2 * B + k * B / 8, this.key - 24, 0.06 + k * 0.02);
+        // Cymbal crash at the start of each phrase.
+        if (bar === 0) cymbal(t, ph === 2 ? 0.09 : 0.06);
         // Marching snare (16ths): x..x x.x. x..x xxxx
         const pat = [1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1];
         pat.forEach((on, k) => { if (on) snare(t + k * B / 4, k % 4 === 0 ? 0.12 : 0.07); });
       },
-      lead(t, midi, len) {
-        brass(t, midi, len, 0.11);
-        brass(t, midi - 12, len, 0.05);
-        if (len >= 2) brass(t, midi + 4 - (midi % 12 === 10 ? 0 : 0), len, 0.04);
+      // A brass section: trumpets on the tune, horns an octave down, and a
+      // harmony line on the nearest chord note below the tune.
+      lead(t, midi, len, ph, pass, chord) {
+        brass(t, midi, len, 0.12);
+        brass(t, midi - 12, len, 0.07);
+        if (chord) {
+          const [r, q] = chord, tones = [];
+          for (let o = -2; o <= 2; o++) for (const n of TRIAD[q]) tones.push(this.key + r + n + 12 * o);
+          const below = tones.filter(n => n <= midi - 3).sort((a, b) => b - a)[0];
+          if (below) brass(t, below, len, 0.07);
+        }
+        if (len >= 2) brass(t, midi + 12, len, 0.03);   // a high trumpet on long notes
       },
     },
   ];
@@ -295,7 +329,7 @@
     ph.chords.forEach((c, bar) => tr.play(t0 + bar * 4 * B, phrase, bar, c, B, pass));
     let beat = 0;
     for (const [n, len] of ph.mel) {
-      if (n !== null) tr.lead(t0 + beat * B, tr.key + n, len * B, phrase, pass);
+      if (n !== null) tr.lead(t0 + beat * B, tr.key + n, len * B, phrase, pass, ph.chords[Math.min(3, Math.floor(beat / 4))]);
       beat += len;
     }
     phrase = (phrase + 1) % tr.phrases.length;
