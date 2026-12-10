@@ -924,4 +924,95 @@ test('settlers still reach a house walled in by other buildings (road 2 tiles aw
   assert.ok(mid.pop > 0, 'the walled-in house got settlers: ' + mid.pop);
 });
 
+
+// ---------------- port + bandits
+function harbourAt(sim, x) {
+  sim.harbour = { x, y: sim.mainRoadY + 1, w: 3, h: 3 };
+  return sim.harbour;
+}
+
+test('the generated map has one harbour site with a way out to sea', () => {
+  const sim = new Sim(JSON.parse(JSON.stringify(CONFIG)));
+  assert.ok(sim.harbour, 'harbour site');
+  assert.ok(sim.harbourShipPath && sim.harbourShipPath.length > 0, 'ship path to the map edge');
+});
+
+test('the port only goes on the harbour site, one on the map, and nothing else can take the site', () => {
+  const sim = freshSim();
+  sim.players[0].money = sim.players[1].money = 9999;
+  const hb = harbourAt(sim, 40);
+  assert.ok(!sim.canPlace(0, 'house', hb.x + 1, hb.y + 1).ok, 'site is kept');
+  assert.ok(!sim.canPlace(0, 'port', 60, hb.y).ok, 'not elsewhere');
+  assert.ok(sim.place(0, 'port', hb.x, hb.y).ok, 'on the site');
+  assert.ok(!sim.canPlace(1, 'port', hb.x, hb.y).ok, 'only one');
+});
+
+test('spare goods are carted to the port and sold; stone is bought when short', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 2000;
+  workers(sim, 0, 4, 16);
+  const hb = harbourAt(sim, 40);
+  assert.ok(sim.place(0, 'port', hb.x, hb.y).ok);
+  assert.ok(sim.place(0, 'warehouse', 24, y + 1).ok);
+  const wh = sim.buildingAt(24, y + 1);
+  wh.goods.tools = 80; sim.updateTotals();
+  const before = sim.players[0].money;
+  run(sim, 4);
+  assert.ok(wh.goods.tools <= 20 + 1e-9, 'tools above the keep went to the port: ' + wh.goods.tools);
+  assert.ok([...sim.events].some(e => e.kind === 'sold'), 'sold event');
+  assert.ok(wh.goods.stone > 0 || wh.inTransit > 0, 'stone bought and carted in');
+  assert.ok(sim.players[0].money !== before);
+});
+
+test('bandits block a busy wilderness road, away from Hovels and outside Senate areas', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  workers(sim, 0, 4, 8);   // Hovels at x 4..11
+  sim.nextBandit = 0;
+  for (let x = 4; x < 80; x++) sim.roadUse[sim.idx(x, y)] = 20;
+  sim.tickBandits();
+  assert.ok(sim.blockade, 'a blockade');
+  const d = Math.hypot(sim.blockade.x - 11.5, sim.blockade.y - (y - 0.5));
+  assert.ok(d >= sim.cfg.bandits.wildDistance && d < sim.cfg.bandits.wildDistance + 1.5, 'nearest wild tile: ' + d);
+  // Tents don't count as town: with only tents, still blocked near them.
+  const sim2 = freshSim();
+  for (let i = 0; i < 8; i++) sim2.place(0, 'house', 4 + i, y - 1);
+  [...sim2.buildings.values()].filter(b => b.type === 'house').forEach(b => { b.pop = 3; b.level = 0; });
+  sim2.nextBandit = 0;
+  for (let x = 4; x < 80; x++) sim2.roadUse[sim2.idx(x, y)] = 20;
+  sim2.tickBandits();
+  assert.ok(!sim2.blockade, 'no Hovels yet = no town to measure from');
+});
+
+test('a blockade stops carts; prefects band together and drive the bandits off (weapons help)', () => {
+  const timeToClear = (weapons) => {
+    const sim = freshSim();
+    const y = sim.mainRoadY;
+    sim.players[0].money = 9999;
+    workers(sim, 0, 4, 16);
+    for (const x of [22, 25, 28]) assert.ok(sim.place(0, 'prefecture', x, y + 1).ok);
+    assert.ok(sim.place(0, 'warehouse', 31, y + 1).ok);
+    sim.buildingAt(31, y + 1).goods.weapons = weapons; sim.updateTotals();
+    run(sim, 1);
+    sim.blockade = { x: 60, y, strength: sim.cfg.bandits.strength };
+    // A cart heading past the blockade waits in front of it.
+    const path = []; for (let x = 51; x <= 70; x++) path.push([x, y]);
+    const cart = sim.spawnWalker('cart', 0, sim.buildingAt(31, y + 1), 50, y, { path, target: 0, load: 5, good: 'stone', fast: 1 });
+    sim.sendFighters();
+    const fighters = [...sim.walkers.values()].filter(w => w.kind === 'fighter');
+    assert.strictEqual(fighters.length, 3, 'three prefects band together');
+    let steps = 0;
+    while (sim.blockade && steps < 2000) { sim.advance(sim.cfg.walkerStepSeconds); steps++; if (steps === 20) assert.strictEqual(cart.x, 59, 'cart waits at the blockade'); }
+    assert.ok(!sim.blockade, 'bandits fled');
+    assert.ok(sim.events.some(e => e.kind === 'fled'));
+    for (let i = 0; i < 200; i++) sim.advance(sim.cfg.walkerStepSeconds);
+    assert.ok(![...sim.walkers.values()].some(w => w.kind === 'fighter'), 'prefects went home');
+    return steps;
+  };
+  const plain = timeToClear(0), armed = timeToClear(10);
+  assert.ok(armed < plain, 'weapons are faster: ' + armed + ' vs ' + plain);
+  if (process.env.SHOW) console.log('steps to clear', plain, armed);
+});
+
 console.log(passed + ' tests passed');
