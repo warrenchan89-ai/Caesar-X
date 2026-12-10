@@ -65,10 +65,10 @@
     },
     {
       up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'],
-      prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter', 'Numpad0'],
+      prev: ['Comma', 'NumpadDivide'], next: ['Period', 'NumpadMultiply'], build: ['Enter', 'NumpadEnter'],
       taxDown: ['BracketLeft', 'NumpadSubtract'], taxUp: ['BracketRight', 'NumpadAdd'],
       tools: ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad8'],
-      group: ['Numpad9'], senate: ['NumpadDecimal'],
+      group: ['Numpad9'], senate: ['Numpad0', 'NumpadDecimal'],   // Numpad 0 = Senate / trade / port, like key 0 for player 1
     },
   ];
 
@@ -139,7 +139,8 @@
       this.peakMood = this.sim.players.map(p => p.mood);
       this.reachCache = [null, null];
       this.linkCache = [null, null];
-      this.cursors = CFG.players.map(p => ({ x: p.startX, y: p.startY, tool: TOOLS.indexOf('house'), nextMove: 0, lastBuilt: null }));
+      const st = this.sim.cursorStarts || CFG.players.map(p => ({ x: p.startX, y: p.startY }));
+      this.cursors = CFG.players.map((p, i) => ({ x: st[i].x, y: st[i].y, tool: TOOLS.indexOf('house'), nextMove: 0, lastBuilt: null }));
       this.sprites = new Map();     // building id -> image
       this.walkerSprites = new Map(); // walker id -> image
       this.bayImages = new Map();     // warehouse id -> goods images in its bays
@@ -307,7 +308,7 @@
         if (r.ok) this.float(i, '-' + CFG.buildings[f.type].cost, COLORS.gold);
       }
       if (r.ok) this.redrawBuildings();
-      else if (loud || (r.reason || '').startsWith('Need')) this.float(i, r.reason, '#ff8a7a');
+      else if (loud || /^(Need|Ordered|Stone)/.test(r.reason || '')) this.float(i, r.reason, '#ff8a7a');
     }
 
     changeTax(i, delta) {
@@ -408,8 +409,10 @@
         if (ev.kind === 'saved') { this.floatAt(c.x, c.y - 70, ev.text, '#7cc4f0'); continue; }
         if (ev.kind === 'sold') { this.floatAt(c.x, c.y - 80, '+' + ev.count, COLORS.gold, 18); continue; }
         if (ev.kind === 'bought') { this.floatAt(c.x, c.y - 80, ev.text, '#e4ddd0', 14); continue; }
-        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text); continue; }
-        if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text); continue; }
+        if (ev.kind === 'blockade') { this.floatAt(c.x, c.y - 60, 'BANDITS!', '#ff6a5a', 20); this.toast(ev.text, 5000, '#7a1410dd'); continue; }
+        if (ev.kind === 'banditsactive') { this.toast(ev.text, 6000, '#7a1410dd'); continue; }
+        if (ev.kind === 'heatwave') { this.floatAt(c.x, c.y - 70, 'HEAT WAVE!', '#ff9a3c', 22); this.toast(ev.text, 6000, '#a8431add'); continue; }
+        if (ev.kind === 'fled') { this.floatAt(c.x, c.y - 60, 'Bandits fled!', COLORS.gold, 20); this.toast(ev.text, 4000); continue; }
         if (ev.kind === 'linked' || ev.kind === 'unlinked') {
           for (let k = 0; k < 2; k++) { const s = this.sim.senateOf(k); if (s) { const sc = isoC(s.x, s.y, s.w, s.h); this.floatAt(sc.x, sc.y - 90, ev.text, '#ffd23f', 16); } }
           continue;
@@ -654,10 +657,29 @@
       const sim = this.sim, hb = sim.harbour;
       if (!hb) return;
       const port = [...sim.buildings.values()].find(b => b.type === 'port');
+      if (!this.harbourG) {
+        this.harbourG = this.w(this.add.graphics()).setDepth(800001);
+        const c = isoC(hb.x, hb.y, hb.w, hb.h);
+        this.harbourLabel = this.w(this.add.text(c.x, c.y - 70, '\u2693 PORT SITE', {
+          fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffe08a', backgroundColor: '#1d3a5acc',
+        }).setOrigin(0.5, 1).setPadding(8, 3, 8, 3).setDepth(800002));
+      }
+      const g = this.harbourG;
+      g.clear();
       if (!port) {
         if (!this.harbourImg) this.harbourImg = this.w(this.add.image(0, 0, 'harbour'));
         this.place(this.harbourImg, 'harbour', hb.x, hb.y).setDepth(depthAt(hb.x + 2, hb.y + 2) + 4).setVisible(true);
-      } else if (this.harbourImg) this.harbourImg.setVisible(false);
+        // A pulsing gold outline of the whole 3x3 site, a label and a pointer, so it is easy to spot.
+        const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 300);
+        g.fillStyle(0xffd23f, 0.12 + 0.12 * pulse); g.fillPoints(this.diamondPts(hb.x, hb.y, hb.w, hb.h), true);
+        g.lineStyle(4 + 2 * pulse, 0xffd23f, 0.6 + 0.4 * pulse); g.strokePoints(this.diamondPts(hb.x, hb.y, hb.w, hb.h), true);
+        const c = isoC(hb.x, hb.y, hb.w, hb.h), bob = 6 * pulse;
+        this.harbourLabel.setVisible(true).setY(c.y - 70 - bob);
+        g.fillStyle(0xffe08a, 1); g.fillTriangle(c.x - 10, c.y - 66 - bob, c.x + 10, c.y - 66 - bob, c.x, c.y - 50 - bob);
+      } else {
+        if (this.harbourImg) this.harbourImg.setVisible(false);
+        this.harbourLabel.setVisible(false);
+      }
       if (!this.shipImg) this.shipImg = this.w(this.add.image(0, 0, 'ship0')).setVisible(false);
       const path = sim.harbourShipPath, img = this.sprites.get(port ? port.id : -1);
       const working = port && port.road && !port.burning && port.staff > 0 && path && path.length > 1;
@@ -880,6 +902,15 @@
         // Ground-level preview: well square, gold-dotted supply roads, walker roads.
         if (f.type === 'senate') this.drawAura(rg, f, col, 0.16, 0.9);
         if (f.type === 'well') {
+          // Every existing well's water area (light blue) so the gaps show, then the new one.
+          for (const w of this.sim.buildings.values()) {
+            if (w.type !== 'well' || w.burning) continue;
+            const wr = w.radius || d.radius;
+            rg.fillStyle(0x4fb3ff, 0.13);
+            rg.fillPoints(this.diamondPts(w.x - wr, w.y - wr, w.w + 2 * wr, w.h + 2 * wr), true);
+            rg.lineStyle(1.5, 0x4fb3ff, 0.55);
+            rg.strokePoints(this.diamondPts(w.x - wr, w.y - wr, w.w + 2 * wr, w.h + 2 * wr), true);
+          }
           const r = reach && reach.radius || d.radius;
           rg.fillStyle(col, 0.22);
           rg.fillPoints(this.diamondPts(f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r), true);
@@ -1043,6 +1074,13 @@
         if (this.split) { box(this.cameras.main, PCOL[0]); box(this.camB, PCOL[1]); }
         else box(this.cameras.main, 0xffffff);
       }
+      // The port site, until the port is built: a pulsing gold ring on the minimap.
+      const hb = this.sim && this.sim.harbour;
+      if (hb && ![...this.sim.buildings.values()].some(b => b.type === 'port')) {
+        const p = this.miniPt(hb.x + 1.5, hb.y + 1.5), r = 4 + 2 * Math.sin(this.time.now / 300);
+        g.lineStyle(2, 0xffd23f, 1); g.strokeCircle(p.x, p.y, r + 2);
+        g.fillStyle(0x1d3a5a, 1); g.fillCircle(p.x, p.y, 3);
+      }
       this.cursors.forEach((c, i) => {
         const p = this.miniPt(c.x + 0.5, c.y + 0.5);
         g.fillStyle(0x000000); g.fillCircle(p.x, p.y, 4.5);
@@ -1096,7 +1134,7 @@
 
       txt(WIDTH / 2, TOP + VIEW_H + 7,
         'P1: WASD move · Q/E or 0-9 tool · Space build (hold to drag) · Z/X tax     ' +
-        'P2: arrows move · ,/. or Num1-9 / Num. tool · Enter/Num0 build · [ ] tax     ' +
+        'P2: arrows move · ,/. or Num0-9 tool · Enter build · [ ] tax     ' +
         'Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music', 12, COLORS.dim, 0.5);
     }
 
@@ -1169,7 +1207,7 @@
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
-        P.money.setText((this.midas ? '\u221e' : Math.floor(p.money)) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
+        P.money.setText((this.midas ? '\u221e' : Math.floor(p.money)) + ' denarii (' + sign + p.income.toFixed(1) + ')');
         P.money.setColor(p.money < 0 ? '#ff6b5e' : COLORS.gold);
         P.people.setText('People ' + p.pop);
         const happy = p.mood >= CFG.moodToArrive;
@@ -1224,7 +1262,7 @@
         this.fitText(P.info, price + homeNote + this.describe(i), 440);
       });
       this.center.month.setText('Month ' + sim.month + '   ·   ' + this.clock(this.playSeconds));
-      this.center.pop.setText('Population ' + sim.totalPop + ' / ' + CFG.winPopulation);
+      this.center.pop.setText('Population ' + sim.totalPop + (sim.endless ? '  (goal reached!)' : ' / ' + CFG.winPopulation));
       const g = this.progressG;
       g.clear();
       g.fillStyle(0x3a332b); g.fillRoundedRect(490, 62, 300, 14, 6);
@@ -1287,7 +1325,7 @@
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
           smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
           senate: 'Senate: one each, never moves. Gold circle = bonus area. Needs a road',
-          port: 'Port: one on the whole map, only on the harbour site (anchor sign). Both cities sell spare goods there and buy stone/iron',
+          port: 'Port: one on the whole map, only on the harbour site (anchor sign). Both cities sell spare goods there; it orders stone when a build is short',
         };
         return soil + hints[tool];
       }
@@ -1304,8 +1342,9 @@
         let need;
         if (!b.road) need = 'needs a road joined to the main road';
         else if (!b.water) need = 'NO WATER: build a well or settlers won\'t come' + (b.pop ? ' (people are leaving)' : '');
-        else if (!b.fed) need = 'needs grain (market by road) to grow';
-        else if (!b.hasFish) need = 'needs fish (wharf + market) to grow';
+        else if (!b.fed && !b.hasFish) need = 'needs grain or fish (market by road) to grow';
+        else if (!b.fed) need = 'needs grain too (farm + market) to grow';
+        else if (!b.hasFish) need = 'needs fish too (wharf + market) to grow';
         else if (!b.aura) need = 'a villa needs your Senate aura';
         else need = 'top level!';
         const mkt = b.marketDist != null ? ' (market ' + b.marketDist + ' tiles)' : b.road ? ' (no market in reach)' : '';
@@ -1408,7 +1447,7 @@
         'ROADS     The stone main road crosses the map. Settlers walk in along it.\n' +
         '               Your roads must join it, or nothing on them works (pink road = not joined).\n\n' +
         'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+ - but only with water.\n' +
-        '               Tent = road + well · Hovel = + grain · House = + fish · Villa = + inside your Senate aura.\n' +
+        '               Tent = road + well · Hovel = + grain or fish · House = + grain and fish · Villa = + inside your Senate aura.\n' +
         '               Wells near a river or lake are fountains (reach 3), in the Senate aura luxury fountains (4).\n' +
         '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
@@ -1425,15 +1464,15 @@
         '               selling food your markets can fetch. Both posts = money, more the further apart. If both Senate areas touch, LINKED:\n' +
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
-        'PORT        Key 0 three times: one port on the map, only on the harbour site (anchor sign). Either city' + "'" + 's warehouses\n' +
-        '               cart spare grain, fish, tools and weapons to it to sell, and ships bring stone and iron when you run short.\n\n' +
-        'BANDITS   Now and then bandits block a busy road out in the wild (far from Hovels, outside Senate areas). Carts and\n' +
-        '               traders stop. Prefects from both cities band together to fight - weapons in a warehouse make them hit twice as hard.\n\n' +
+        'PORT        Key 0 three times: one port on the map, only on the harbour site (gold PORT SITE marker). Either city' + "'" + 's warehouses\n' +
+        '               cart spare goods to it to sell. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
+        'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
+        '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
         'GOODS     Quarries (touching grey rocks) and iron mines (on rusty ore) cart to your nearest warehouse.\n' +
         '               A smithery turns iron into tools (farms +50%) and weapons. Warehouses keep spare food too.\n' +
         '               Key 8 is the warehouse. Key 9 picks quarry, mine or smithery (press again for the next).\n\n' +
         'PLAYER 1   W A S D move · Q/E or 0-9 pick · Space build · Z/X tax\n' +
-        'PLAYER 2   Arrows move the same way · , . or Numpad 1-9 and . pick · Enter or Numpad 0 build · [ ] or Numpad - + tax\n' +
+        'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ ] or Numpad - + tax\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
       this.statCols.forEach(t => t.setText(''));
@@ -1482,6 +1521,7 @@
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'end') return [
+        ...(this.sim.state === 'won' ? [{ label: 'Keep playing', act: () => this.keepPlaying() }] : []),
         { label: 'Inspect the map', act: () => this.inspect() },
         { label: 'Play again', act: () => this.restart() },
         { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
@@ -1504,7 +1544,8 @@
 
     drawMenu() {
       const items = this.menuItems();
-      const y0 = this.mode === 'end' ? 560 : 250;
+      const y0 = this.mode === 'end' ? 430 : 250;
+      const step = this.mode === 'end' ? 48 : 56;
       this.menuTexts.forEach(t => t.setText(''));
       let row = 0;
       if (this.confirming) {
@@ -1514,7 +1555,7 @@
       items.forEach((it, k) => {
         const sel = k === this.menuSel;
         this.menuTexts[row + k].setText(sel ? '▶  ' + it.label + '  ◀' : it.label)
-          .setY(y0 + (row + k) * 56).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
+          .setY(y0 + (row + k) * step).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
       });
     }
 
@@ -1525,15 +1566,24 @@
       this.toast('Music ' + (on ? 'on' : 'off') + '  (M)');
     }
 
-    toast(msg) {
-      this.toastText.setText(msg).setVisible(true).setAlpha(1);
+    // A message across the top of the play area (both players see it). Warnings stay longer, in red.
+    toast(msg, hold = 1200, bg = '#000000aa') {
+      this.toastText.setText(msg).setVisible(true).setAlpha(1).setBackgroundColor(bg);
       this.tweens.killTweensOf(this.toastText);
-      this.tweens.add({ targets: this.toastText, alpha: 0, delay: 1200, duration: 500, onComplete: () => this.toastText.setVisible(false) });
+      this.tweens.add({ targets: this.toastText, alpha: 0, delay: hold, duration: 500, onComplete: () => this.toastText.setVisible(false) });
     }
 
     restart() { this.newGame(); this.startPlay(); }
 
     // After the game ends: hide the end screen and let both players look round the city.
+    // After a win: carry on building the same cities (no more victory screens).
+    keepPlaying() {
+      this.sim.state = 'playing';
+      this.sim.endless = true;
+      this.startPlay();
+      this.toast('Playing on - your cities keep growing', 3000);
+    }
+
     inspect() {
       this.mode = 'inspect';
       this.overlay.setVisible(false);

@@ -28,6 +28,8 @@ window.CONFIG = {
     fishShoals: 12,    // fish shoals in the river and lakes (fishing boats sail out to them)
     rockOutcrops: 5,   // grey rock outcrops on each side of the river (quarries are built beside them)
     orePatches: 3,     // rusty iron ore patches on each side of the river (mines are built on them)
+    ironFarmPatches: 2, // small fertile patches near each iron region, so a mining town can feed itself
+    ironFarmDist: 9,   // ...about this many tiles from the middle of the iron
     resourceKeepOut: 14, // rock and ore stay at least this many tiles from each player's start
   },
 
@@ -39,11 +41,13 @@ window.CONFIG = {
   walkerStepSeconds: 0.25, // walkers move one road tile this often
 
   // ---------------- WIN AND LOSE ----------------
-  winPopulation: 1500,      // both cities added together
+  winPopulation: 2500,      // both cities added together
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
-  startMoney: 500,          // denarii each player starts with
+  wellsShared: true,        // any well waters both cities' houses (from the start)
+  startGap: 5,              // both players' cursors start side by side, this many tiles either side of the bridge
+  startMoney: 1000,         // denarii each player starts with
   defaultTax: 8,            // tax rate % at the start
   minTax: 0,
   maxTax: 20,
@@ -74,6 +78,7 @@ window.CONFIG = {
     buy: { stone: 4, iron: 5 },          // denarii you pay for each unit
     buyBelow: { stone: 20, iron: 10 },   // ...bought when your warehouses hold less than this (iron only if you have a smithery)
     buyLoad: 20,                         // units per purchase (at most one of each a month)
+    autoBuy: ['iron'],                   // bought by itself when short; stone is only ordered when you try to build without enough
     cartLoad: 30, cartsPerMonth: 3,      // carts of spare goods to the port
     shipEveryMonths: 3,                  // a merchant ship sails in this often (for looks)
   },
@@ -84,7 +89,8 @@ window.CONFIG = {
   //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
   bandits: {
-    firstMonth: 18,        // no bandits before this month
+    startPop: 1500,        // no bandits until both cities together have this many people
+    firstDelay: 3,         // ...then the first blockade comes this many months later
     everyMonths: 10,       // on average this many months between blockades
     wildDistance: 12,      // tiles from the nearest Hovel-or-better house
     minUse: 6,             // a road must carry at least this much traffic (cart steps, fading) to be worth blocking
@@ -118,7 +124,7 @@ window.CONFIG = {
                   shoalNear: 8 },   // full catch when a fish shoal is within this many water tiles; less the further the boat sails
     market:     { name: 'Market',     cost: 40, w: 2, h: 2, workers: 8,  fireRate: 3,
                   serveRange: 20,                   // families walk up to this many road tiles to their nearest market
-                  cartLoad: 10, linkRange: 40,     // linkRange = max road tiles to pass food to another market
+                  cartLoad: 10, linkRange: 40, fetchRange: 999,   // linkRange = max road tiles to pass food to another market; fetchRange = how far a hungry market fetches from any warehouse
                   chainCartLoad: 30,               // most food one market-to-market cart carries (smallest is cartLoad)
                   chainCartsPerMonth: 3 },         // most carts a market sends to other markets each month
     tradepost:  { name: 'Trading post', cost: 60, w: 2, h: 2, workers: 4, fireRate: 2, onePerPlayer: true,
@@ -139,7 +145,7 @@ window.CONFIG = {
                   makes: 'iron', perMonth: 4, cartLoad: 4, cartRange: 5, warehouseRange: 5,
                   needsOre: true },                 // must stand on rusty iron ore ground
     warehouse:  { name: 'Warehouse',  cost: 50, w: 3, h: 3, workers: 4, fireRate: 2,
-                  capacity: 800,                    // most goods it holds (grain, fish, stone, iron, tools, weapons)
+                  capacity: 4000,                   // most goods it holds (grain, fish, stone, iron, tools, weapons)
                   shareLoad: 30, shareCarts: 6,     // warehouses cart goods to each other (no distance limit): this much per cart, this many carts a month
                   shareSpeed: 4,                    // warehouse-to-warehouse carts move this many road tiles per step (other carts 1, or 2 in the Senate aura)
                   foodMonths: 3,                    // a warehouse near a market aims to hold this many months of food for the houses that market feeds
