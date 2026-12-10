@@ -175,13 +175,20 @@
         if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
         // Typing CAESAR turns the secret test mode (easy fires) on or off.
         if (/^Key[A-Z]$/.test(code)) {
-          this.typed = ((this.typed || '') + code[3]).slice(-6);
-          if (this.typed === 'CAESAR') {
+          this.typed = ((this.typed || '') + code[3]).slice(-8);
+          if (this.typed.endsWith('CAESAR')) {
             this.typed = '';
             this.testMode = !this.testMode;
             this.newGame();
             this.showOverlay('title');
             this.toast(this.testMode ? 'Secret test mode ON: easy fires' : 'Test mode off');
+          }
+          // Typing GOLD gives both players endless money (on or off).
+          if (this.typed.endsWith('GOLD')) {
+            this.typed = '';
+            this.midas = !this.midas;
+            this.showOverlay('title');
+            this.toast(this.midas ? 'GOLD cheat ON: endless money' : 'Endless money off');
           }
         }
         return;
@@ -311,6 +318,7 @@
     // ------------------------------------------------------------ loop
     update(time, delta) {
       this.updateCamera(delta);
+      if (this.midas && this.sim) this.sim.players.forEach(p => { p.money = Math.max(p.money, 99999); });
       if (this.mode === 'inspect') {
         this.handleHeldKeys(time);
         this.drawWalkers(); this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
@@ -1161,7 +1169,7 @@
       sim.players.forEach((p, i) => {
         const P = this.panels[i];
         const sign = p.income >= 0 ? '+' : '';
-        P.money.setText(Math.floor(p.money) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
+        P.money.setText((this.midas ? '\u221e' : Math.floor(p.money)) + ' denarii (' + sign + p.income.toFixed(1) + ')  Tax ' + p.tax + '%');
         P.money.setColor(p.money < 0 ? '#ff6b5e' : COLORS.gold);
         P.people.setText('People ' + p.pop);
         const happy = p.mood >= CFG.moodToArrive;
@@ -1232,6 +1240,7 @@
       if (fires) status.push(fires + ' fire' + (fires > 1 ? 's' : '') + ' burning!');
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       if (this.testMode) status.push('Test mode');
+      if (this.midas) status.push('Endless money');
       if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
       else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
@@ -1433,7 +1442,7 @@
       if (kind === 'title') {
         this.ovSub.setY(110);
         this.ovTitle.setText('CAESAR X');
-        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : ''));
+        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : ''));
         this.fitHowTo(howTo, 150);
         this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
       } else if (kind === 'help') {
