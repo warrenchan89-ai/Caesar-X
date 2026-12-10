@@ -23,7 +23,7 @@
   const Sim = typeof module !== 'undefined' ? require('./sim.js') : window.Sim;
   const { WATER, TREE, ROCK } = Sim.TERRAIN;
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  const TARGETS = ['farm', 'warehouse', 'prefecture'];
+  const TARGETS = ['farm', 'warehouse', 'prefecture', 'wharf', 'senate'];
   const FORTS = ['fort_jav', 'fort_cav'];
   const SIDES = ['west', 'east', 'north', 'south'];
   const P = Sim.prototype;
@@ -137,6 +137,17 @@
     // Cavalry scouts see the next raid coming.
     const scouts = this.forts().some(f => f.type === 'fort_cav' && f.soldiers >= 1 && !f.burning);
     const left = this.nextRaid - this.month;
+    // Without scouts: a warning (no direction) some months ahead, then a last reminder.
+    if (!scouts && !this.warned && left <= c.scoutMonths && left > c.finalWarnMonths) {
+      this.warned = true;
+      this.events.push({ kind: 'raidsoon', player: -1, x: 0, y: 0, text: 'Raiders expected in about ' + left + ' months (a cavalry fort' + "'" + 's scouts would show where)' });
+    }
+    if (!this.finalWarned && left <= c.finalWarnMonths && left > 0) {
+      this.finalWarned = true;
+      const sc = this.scout;
+      this.events.push({ kind: 'raidsoon', player: -1, x: sc ? sc.x : 0, y: sc ? sc.y : 0, located: !!sc,
+        text: 'RAID IN ' + left + ' MONTHS' + (sc ? ' from the ' + sc.side.toUpperCase() : '') + ' - get your legions ready' });
+    }
     if (scouts && !this.scouted && left <= c.scoutMonths && left > 0) {
       this.scouted = true;
       const at = this.raidEntry(this.raidSide);
@@ -148,7 +159,7 @@
       this.spawnRaid(this.raidSide);
       this.nextRaid = this.month + Math.max(2, Math.round(c.everyMonths * (0.8 + 0.4 * this.rnd())));
       this.raidSide = null;
-      this.scouted = false;
+      this.scouted = this.warned = this.finalWarned = false;
     }
   };
 
@@ -181,7 +192,7 @@
         const path = from.length ? this.landPath(from[0][0], from[0][1], f) : null;
         if (path && path.length) {
           f.coming += n;
-          this.spawnWalker('recruit', bk.owner, bk, from[0][0], from[0][1], { path, target: f.id, count: n, offroad: true });
+          this.spawnWalker('recruit', bk.owner, bk, from[0][0], from[0][1], { path, target: f.id, count: n, offroad: true, unit: this.def(f.type).unit });
         } else f.soldiers += n;
       }
     }
@@ -274,7 +285,8 @@
     if (r.state === 'wreck') {
       const b = this.buildings.get(r.target);
       if (!b || !TARGETS.includes(b.type) || b.walled) { r.state = 'go'; r.target = 0; r.path = null; return; }
-      b.hp = (b.hp == null ? c.wreckHP : b.hp) - r.men * c.wreckRate;
+      if (b.hp == null) b.hp = b.maxHp = c.wreckHP * (this.def(b.type).wreckFactor || 1);   // the Senate takes longer
+      b.hp -= r.men * c.wreckRate;
       b.raided = this.stepCount;
       if (b.hp <= 0) {
         r.wrecked++;
@@ -419,10 +431,8 @@
     if (!L.path) L.acc = 0;
   };
 
-  P.fortTile = function (f) {
-    const t = this.accessTiles(f);
-    return t.length ? t[0] : [f.x + 1, f.y + f.h];
-  };
+  // The legion's place at home: the middle of the drill square in front of the fort.
+  P.fortTile = function (f) { return [f.x + 1, f.y + Math.min(f.h - 2, 4)]; };
 
   // Every few steps legions in reach land their blows, and raiders hit back
   // at any legion right beside them (pikes hurt cavalry more than javelins).

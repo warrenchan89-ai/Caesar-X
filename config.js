@@ -113,8 +113,8 @@ window.CONFIG = {
   wallTax: 0.1,            // houses inside a closed ring round your Senate pay 10% more tax
   raids: {
     startPop: 2000,        // a warning comes when both cities together reach this many people, or a Senate is built (whichever is first)...
-    warnMonths: 6,         // ...and the first raid comes this many months later
-    everyMonths: 6,        // then about this many months between raids
+    warnMonths: 20,        // ...and the first raid comes this many months later (1 month = 3 seconds)
+    everyMonths: 24,       // then about this many months between raids (20% either way)
     size: 24,              // pikemen in the first raid...
     growth: 3,             // ...and this many more in each raid after it
     maxSize: 48,           // (a full legion can still beat the biggest raid)
@@ -126,7 +126,8 @@ window.CONFIG = {
     chargeRange: 3,        // they charge a legion that comes this close
     hit: 0.06,             // each man (or soldier) in reach knocks out this many enemies per fight
     fightEverySteps: 2,
-    scoutMonths: 3,        // a cavalry fort's scouts tell you this many months ahead where the next raid comes from
+    scoutMonths: 10,       // a cavalry fort's scouts tell you this many months ahead where the next raid comes from (without one: just a warning)
+    finalWarnMonths: 3,    // a last reminder banner this many months before each raid
   },
   army: {
     legion: 48,            // soldiers in a full legion (one legion per fort)
@@ -192,8 +193,8 @@ window.CONFIG = {
     // Walls and the army (key 6 cycles Prefecture / Wall / Barracks / Javelin fort / Cavalry fort).
     wall:       { name: 'Wall',       cost: 4, stone: 2, w: 1, h: 1 },   // on a road it becomes a free gatehouse
     barracks:   { name: 'Barracks',   cost: 150, w: 3, h: 3, workers: 10, fireRate: 1 },
-    fort_jav:   { name: 'Javelin fort', cost: 150, w: 3, h: 3, fireRate: 1, unit: 'javelin' },
-    fort_cav:   { name: 'Cavalry fort', cost: 200, w: 3, h: 3, fireRate: 1, unit: 'cavalry' },
+    fort_jav:   { name: 'Javelin fort', cost: 150, w: 3, h: 6, unit: 'javelin' },   // fort + its drill square in front; no road needed, never burns
+    fort_cav:   { name: 'Cavalry fort', cost: 200, w: 3, h: 6, unit: 'cavalry' },
 
     // The port: only ONE on the map, on the harbour site (deep water, marked with an anchor).
     // Whoever builds it first owns it, but both players' warehouses cart spare goods to it to sell.
@@ -201,8 +202,10 @@ window.CONFIG = {
 
     // The Senate (one per player) fixes your city centre. Buildings inside its
     // aura (a circle auraRadius tiles round it) get bonuses. stone = stone it costs.
-    senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, workers: 10, fireRate: 1, onePerPlayer: true,
+    senate:     { name: 'Senate',     cost: 300, stone: 40, w: 3, h: 3, onePerPlayer: true,   // needs no road or workers, never burns
+                  wreckFactor: 3,     // raiders take 3x as long to wreck it as a farm
                   auraRadius: 10,
+                  walledAuraFactor: 2, // inside a closed wall ring the aura reaches twice as far
                   popShare: 0.5,      // can only be built where at least this share of your people live inside its aura
                   auraMood: 10,       // + mood, scaled by the share of your people living in the aura
                   auraTax: 0.2,       // houses in the aura pay 20% more tax

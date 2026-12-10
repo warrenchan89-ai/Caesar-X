@@ -274,6 +274,15 @@
     canPlace(player, type, x, y) {
       const d = this.def(type);
       if (!d) return { ok: false, reason: 'Unknown building' };
+      // A road built onto your wall turns that wall into a gatehouse (only the road is paid).
+      if (type === 'road' && this.inside(x, y)) {
+        const wl = this.buildingAt(x, y);
+        if (wl && wl.type === 'wall') {
+          if (!this.ally(wl.owner, player)) return { ok: false, reason: 'Not your wall' };
+          if (this.players[player].money < d.cost) return { ok: false, reason: 'Need ' + d.cost + ' denarii' };
+          return { ok: true, wallToGate: wl };
+        }
+      }
       // A wall on a road becomes a free gatehouse (your people pass, raiders don't).
       if (type === 'wall' && this.isRoad(x, y)) {
         const r = this.buildingAt(x, y);
@@ -371,19 +380,25 @@
 
     // Is a rectangle inside a Senate's aura? (its middle within auraRadius of the Senate's middle)
     inAuraOf(s, r) {
-      const R = this.def('senate').auraRadius;
+      const R = this.auraRadius(s);
       return Math.hypot(r.x + r.w / 2 - (s.x + s.w / 2), r.y + r.h / 2 - (s.y + s.h / 2)) <= R;
+    }
+
+    // A Senate inside a closed wall ring reaches twice as far.
+    auraRadius(s) {
+      const d = this.def('senate');
+      return d.auraRadius * (s && s.type === 'senate' && s.walled ? (d.walledAuraFactor || 1) : 1);
     }
 
     // Mark every building that sits inside its owner's working Senate aura.
     refreshAura() {
       const senates = new Map();
       let paved = 0;
-      for (const b of this.buildings.values()) if (b.type === 'senate' && b.road && !b.burning) senates.set(b.owner, b);
+      for (const b of this.buildings.values()) if (b.type === 'senate' && !b.burning) senates.set(b.owner, b);   // the Senate needs no road
       // Linked when the two working Senates' auras touch.
-      const sa = senates.get(0), sb = senates.get(1), R = this.def('senate').auraRadius;
+      const sa = senates.get(0), sb = senates.get(1);
       const wasLinked = this.linked;
-      this.linked = !!(sa && sb && Math.hypot(sa.x + sa.w / 2 - sb.x - sb.w / 2, sa.y + sa.h / 2 - sb.y - sb.h / 2) <= 2 * R);
+      this.linked = !!(sa && sb && Math.hypot(sa.x + sa.w / 2 - sb.x - sb.w / 2, sa.y + sa.h / 2 - sb.y - sb.h / 2) <= this.auraRadius(sa) + this.auraRadius(sb));
       if (this.linked !== !!wasLinked && wasLinked !== undefined) {
         this.events.push({ kind: this.linked ? 'linked' : 'unlinked', player: -1, x: 0, y: 0,
           text: this.linked ? 'The two cities are LINKED: shared prefects, water, markets and goods' : 'The cities are no longer linked' });
@@ -448,6 +463,16 @@
           if (n < 0) return { ok: false, reason: 'Stone is on its way from the port (' + (-n) + ')' };
         }
         return check;
+      }
+      if (check.wallToGate) {
+        const wl = check.wallToGate;
+        this.removeBuilding(wl);
+        const r = this.addBuilding('road', player, x, y);
+        r.gate = wl.owner;
+        this.players[player].money -= this.def('road').cost;
+        if (this.players[player].stats) this.players[player].stats.roads++;
+        this.refreshAccess();
+        return { ok: true, building: r, gate: true };
       }
       if (check.gate) {
         const r = this.buildingAt(x, y);
@@ -1876,7 +1901,7 @@
       const c = this.cfg.bandits;
       const towns = [...this.buildings.values()].filter(b => b.type === 'house' && b.level >= 1 && b.pop > 0);
       if (!towns.length) return null;
-      const senates = [...this.buildings.values()].filter(b => b.type === 'senate' && b.road && !b.burning);
+      const senates = [...this.buildings.values()].filter(b => b.type === 'senate' && !b.burning);
       let best = null;
       for (const b of this.buildings.values()) {
         if (b.type !== 'road' || !b.road) continue;
