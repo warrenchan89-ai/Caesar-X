@@ -9,6 +9,7 @@ const sandbox = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'config.js'), 'utf8'), sandbox);
 const CONFIG = sandbox.window.CONFIG;
 const Sim = require('../src/sim.js');
+require('../src/war.js');
 const { GRASS, FERTILE, TREE, ROCK, ORE } = Sim.TERRAIN;
 
 // Most tests are about other rules, so they use the easy test-mode fires.
@@ -1127,5 +1128,177 @@ test('a Hovel needs grain OR fish; a House needs both', () => {
   h.fishFood = 100; h.food = 0;
   sim.tickMonth();
   assert.strictEqual(h.level, 1, 'fish alone makes a Hovel');
+});
+
+// ---------------- walls, raids and the army ----------------
+function stockpile(sim, p, x, y, goods) {
+  const w = sim.addBuilding('warehouse', p, x, y);
+  Object.assign(w.goods, goods);
+  sim.refreshAccess(); sim.updateTotals();
+  return w;
+}
+// A square wall ring with corners (x0,y0)-(x1,y1); skip = tiles left open.
+function ring(sim, p, x0, y0, x1, y1, skip = []) {
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    if (x !== x0 && x !== x1 && y !== y0 && y !== y1) continue;
+    if (skip.some(([a, b]) => a === x && b === y)) continue;
+    const r = sim.place(p, 'wall', x, y);
+    assert.ok(r.ok, 'wall at ' + x + ',' + y + ': ' + r.reason);
+  }
+}
+
+test('walls: a closed ring (gatehouse on the road) keeps the Senate safe and adds tax; a gap opens it', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 99999;
+  stockpile(sim, 0, 60, y + 20, { stone: 1000 });
+  const s = sim.addBuilding('senate', 0, 20, y - 5);
+  sim.refreshAccess();
+  assert.strictEqual(sim.players[0].walled, false);
+  const stone = sim.players[0].stone;
+  ring(sim, 0, 15, y - 10, 30, y + 6);
+  assert.ok(sim.isGate(sim.buildingAt(15, y)) && sim.isGate(sim.buildingAt(30, y)), 'walls on the main road are gatehouses');
+  assert.ok(sim.players[0].stone < stone, 'walls cost stone');
+  assert.ok(s.walled && sim.players[0].walled, 'closed ring');
+  // tax bonus for a walled house
+  const h = sim.addBuilding('house', 0, 22, y - 1); h.pop = 5; h.road = true;
+  const h2 = sim.addBuilding('house', 0, 40, y - 1); h2.pop = 5;
+  sim.refreshAccess();
+  assert.ok(h.walled && !h2.walled);
+  // clear one wall tile: ring open
+  assert.ok(sim.demolish(0, 20, y - 10).ok);
+  assert.ok(!sim.players[0].walled && !s.walled, 'gap = open ring');
+  // clearing a gatehouse leaves the road
+  assert.ok(sim.demolish(0, 15, y).ok);
+  assert.ok(sim.isRoad(15, y) && !sim.isGate(sim.buildingAt(15, y)));
+});
+
+test('raids: warned at a Senate, then raiders wreck farms outside walls but not inside, and leave', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 99999;
+  stockpile(sim, 0, 120, y + 20, { stone: 1000 });
+  fertile(sim, 10, y + 3, 3, 3); assert.ok(sim.place(0, 'farm', 10, y + 3).ok);
+  fertile(sim, 40, y + 3, 3, 3); assert.ok(sim.place(0, 'farm', 40, y + 3).ok);
+  ring(sim, 0, 37, y + 1, 45, y + 8);
+  const outside = sim.buildingAt(10, y + 3), inside = sim.buildingAt(40, y + 3);
+  assert.ok(inside.walled && !outside.walled);
+  sim.tickWar();
+  assert.ok(!sim.raidsActive, 'no raids yet');
+  sim.addBuilding('senate', 0, 60, y - 5); sim.refreshAccess();
+  sim.events = [];
+  sim.tickWar();
+  assert.ok(sim.raidsActive && sim.events.some(e => e.kind === 'raidwarn'));
+  sim.nextRaid = sim.month;   // skip the wait
+  sim.tickWar();
+  assert.strictEqual(sim.raids.length, 1);
+  assert.strictEqual(sim.raids[0].men, CONFIG.raids.size);
+  for (let i = 0; i < 2000 && sim.raids.length; i++) sim.stepWalkers();
+  assert.strictEqual(sim.buildingAt(10, y + 3).type, 'rubble', 'outside farm wrecked');
+  assert.strictEqual(sim.buildingAt(40, y + 3).type, 'farm', 'walled farm safe');
+  assert.strictEqual(sim.raids.length, 0, 'raiders left');
+});
+
+test('cavalry scouts mark where the next raid will arrive, and it comes there', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  fertile(sim, 20, y + 3, 3, 3); sim.place(0, 'farm', 20, y + 3);
+  const f = sim.addBuilding('fort_cav', 0, 60, y + 3); f.soldiers = 10;
+  sim.refreshAccess();
+  sim.raidsActive = true; sim.nextRaid = sim.month + 2; sim.raidSide = 'west';
+  sim.events = [];
+  sim.tickWar();
+  assert.ok(sim.scout && sim.scout.x === 0, 'scout mark on the west edge');
+  assert.ok(sim.events.some(e => e.kind === 'scout' && /WEST/.test(e.text)));
+  const mark = [sim.scout.x, sim.scout.y];
+  sim.month = sim.nextRaid; sim.tickWar();
+  assert.deepStrictEqual([sim.raids[0].x, sim.raids[0].y], mark);
+  assert.strictEqual(sim.scout, null);
+});
+
+test('raids also warn at ' + CONFIG.raids.startPop + ' people', () => {
+  const sim = freshSim();
+  sim.totalPop = CONFIG.raids.startPop - 1; sim.tickWar();
+  assert.ok(!sim.raidsActive);
+  sim.totalPop = CONFIG.raids.startPop; sim.tickWar();
+  assert.ok(sim.raidsActive && sim.nextRaid === sim.month + CONFIG.raids.warnMonths);
+});
+
+test('barracks (on a road) turn warehouse weapons into soldiers who march to the fort (no road needed)', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  stockpile(sim, 0, 30, y + 1, { weapons: 20 });
+  const bk = sim.addBuilding('barracks', 0, 10, y + 1);
+  const f = sim.addBuilding('fort_jav', 0, 20, y + 12);
+  sim.refreshAccess();
+  assert.ok(!f.road, 'fort off the road');
+  bk.staff = 1;
+  sim.trainSoldiers();
+  assert.strictEqual(sim.players[0].weapons, 20 - CONFIG.army.trainPerMonth);
+  assert.ok(f.coming === CONFIG.army.trainPerMonth);
+  assert.ok([...sim.walkers.values()].some(w => w.kind === 'recruit' && w.offroad), 'recruits on foot');
+  for (let i = 0; i < 400 && f.soldiers === 0; i++) sim.stepWalkers();
+  assert.strictEqual(f.soldiers, CONFIG.army.trainPerMonth);
+  bk.staff = 1; sim.trainSoldiers();
+  assert.strictEqual(sim.players[0].weapons, 20 - 2 * CONFIG.army.trainPerMonth, 'one weapon per soldier');
+});
+
+function legionVsRaid(type) {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  fertile(sim, 20, y + 3, 3, 3); sim.place(0, 'farm', 20, y + 3);
+  const f = sim.addBuilding(type, 0, 26, y + 3);
+  f.soldiers = CONFIG.army.legion;
+  sim.refreshAccess();
+  sim.raidsActive = true;
+  const r = sim.spawnRaid('west');
+  let steps = 0;
+  for (; steps < 3000 && sim.raids.length; steps++) sim.stepWalkers();
+  return { sim, f, r, steps };
+}
+
+test('a full legion beats a raid; javelins lose fewer soldiers than cavalry', () => {
+  const jav = legionVsRaid('fort_jav'), cav = legionVsRaid('fort_cav');
+  for (const t of [jav, cav]) {
+    assert.ok(t.r.beaten, 'raid beaten');
+    assert.ok(t.f.soldiers > 0, 'legion survives');
+    assert.strictEqual(t.sim.buildingAt(20, t.sim.mainRoadY + 3).type, 'farm', 'farm saved');
+  }
+  assert.ok(jav.f.soldiers > cav.f.soldiers, 'javelins ' + jav.f.soldiers.toFixed(1) + ' vs cavalry ' + cav.f.soldiers.toFixed(1));
+  assert.ok(jav.sim.timeline.some(e => /Legion beat raid/.test(e.text)));
+});
+
+test('rally flag: legions march to it and guard; a raid far from the post is ignored', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const f = sim.addBuilding('fort_cav', 0, 20, y + 3);
+  f.soldiers = 30;
+  sim.refreshAccess();
+  assert.ok(sim.setRally(0, 50, y + 10).ok);
+  for (let i = 0; i < 200; i++) sim.stepWalkers();
+  assert.ok(f.legion && f.legion.x === 50 && f.legion.y === y + 10, 'at the flag');
+  // a raid far away (beyond sight) is left alone
+  sim.raids.push({ id: 99, x: 150, y: 5, men: 10, size: 10, state: 'leave', path: null, acc: 0, wrecked: 0, t: 0 });
+  for (let i = 0; i < 20; i++) sim.stepLegion(f);
+  assert.strictEqual(f.legion.raid, 0);
+  // one inside its sight is attacked
+  sim.raids[0].x = 55; sim.raids[0].y = y + 12;
+  sim.stepLegion(f);
+  assert.strictEqual(f.legion.raid, 99);
+  // same spot again takes the flag down; the legion goes home
+  sim.raids.length = 0;
+  assert.ok(sim.setRally(0, 50, y + 10).removed);
+  for (let i = 0; i < 400 && f.legion; i++) sim.stepWalkers();
+  assert.strictEqual(f.legion, null, 'back in the fort');
+});
+
+test('raiders cannot get through a gatehouse; settlers and carts still use the road', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  sim.players[0].money = 99999;
+  stockpile(sim, 0, 120, y + 20, { stone: 1000 });
+  ring(sim, 0, 5, y - 5, 15, y + 5);
+  assert.ok(!sim.raiderOpen(5, y) && sim.isRoad(5, y) && sim.passable(5, y));
+  assert.ok(!sim.outside[sim.idx(10, y)]);
 });
 console.log(passed + ' tests passed');

@@ -107,6 +107,37 @@ window.CONFIG = {
     shown: 4,              // thieves drawn at a blockade (looks only)
   },
 
+  // ---------------- WALLS, RAIDS AND THE ARMY ----------------
+  //  Raiders walk in from the map edge. Walls (key 6 group), gatehouses (a wall placed on a
+  //  road), forest, rock and water stop them. Anything they can't reach is safe.
+  wallTax: 0.1,            // houses inside a closed ring round your Senate pay 10% more tax
+  raids: {
+    startPop: 2000,        // a warning comes when both cities together reach this many people, or a Senate is built (whichever is first)...
+    warnMonths: 6,         // ...and the first raid comes this many months later
+    everyMonths: 6,        // then about this many months between raids
+    size: 24,              // pikemen in the first raid...
+    growth: 3,             // ...and this many more in each raid after it
+    maxSize: 48,           // (a full legion can still beat the biggest raid)
+    speed: 0.75,           // tiles per step (a bit faster than people walking)
+    prefectSlow: 0.5, slowRange: 2,   // a prefect within slowRange tiles halves their speed (prefects can't kill them)
+    wreckHP: 100,          // how much wrecking a farm, warehouse or prefecture takes...
+    wreckRate: 0.3,        // ...each pikeman does this much per step
+    wreckMax: 4,           // they leave the map after wrecking this many buildings
+    chargeRange: 3,        // they charge a legion that comes this close
+    hit: 0.06,             // each man (or soldier) in reach knocks out this many enemies per fight
+    fightEverySteps: 2,
+    scoutMonths: 3,        // a cavalry fort's scouts tell you this many months ahead where the next raid comes from
+  },
+  army: {
+    legion: 48,            // soldiers in a full legion (one legion per fort)
+    trainPerMonth: 8,      // soldiers a fully staffed Barracks trains each month (one weapon each, from your warehouses)
+    minSoldiers: 6,        // a legion marches out only with at least this many soldiers
+    sight: 15,             // a legion attacks raiders that come within this many tiles of it or of its post (rally flag, or its fort)
+    chaseFactor: 1.5,      // ...and gives up the chase once they are sight x this from the post
+    javelin: { speed: 0.5, range: 3, attack: 1, hurt: 0.5 },     // slow, throws from 3 tiles away, pikes hurt them half as much
+    cavalry: { speed: 1.5, range: 1, attack: 1.3, hurt: 1.2 },   // fast, hits hard up close, but pikes hurt them more
+  },
+
   // ---------------- BUILDINGS ----------------
   //  cost    = denarii to place it
   //  w, h    = size in tiles
@@ -157,6 +188,12 @@ window.CONFIG = {
     smithery:   { name: 'Smithery',   cost: 80, w: 2, h: 2, workers: 10, fireRate: 3,
                   crafts: true, perMonth: 2,        // iron turned into tools (until every farm has a set) or weapons
                   cartLoad: 2, cartRange: 10, warehouseRange: 10 }, // must be within 10 road tiles of a warehouse: iron comes from it, tools and weapons go to it
+
+    // Walls and the army (key 6 cycles Prefecture / Wall / Barracks / Javelin fort / Cavalry fort).
+    wall:       { name: 'Wall',       cost: 4, stone: 2, w: 1, h: 1 },   // on a road it becomes a free gatehouse
+    barracks:   { name: 'Barracks',   cost: 150, w: 3, h: 3, workers: 10, fireRate: 1 },
+    fort_jav:   { name: 'Javelin fort', cost: 150, w: 3, h: 3, fireRate: 1, unit: 'javelin' },
+    fort_cav:   { name: 'Cavalry fort', cost: 200, w: 3, h: 3, fireRate: 1, unit: 'cavalry' },
 
     // The port: only ONE on the map, on the harbour site (deep water, marked with an anchor).
     // Whoever builds it first owns it, but both players' warehouses cart spare goods to it to sell.
