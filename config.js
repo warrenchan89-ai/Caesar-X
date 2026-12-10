@@ -43,7 +43,7 @@ window.CONFIG = {
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
-  startMoney: 500,          // denarii each player starts with
+  startMoney: 1000,         // denarii each player starts with
   defaultTax: 8,            // tax rate % at the start
   minTax: 0,
   maxTax: 20,
