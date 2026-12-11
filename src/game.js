@@ -169,6 +169,9 @@
       this.reachG = this.w(this.add.graphics()).setDepth(4);
       this.markG = this.w(this.add.graphics()).setDepth(900000);
       this.topG = this.w(this.add.graphics()).setDepth(900001);
+      // Every-well water areas, one set per player, so each shows only in that player's own view.
+      this.wellG = [0, 1].map(() => this.w(this.add.graphics()).setDepth(4));
+      this.wellTop = [0, 1].map(() => this.w(this.add.graphics()).setDepth(900001));
       this.ghosts = [0, 1].map(() => this.w(this.add.image(0, 0, 'tent')).setAlpha(0.6).setVisible(false).setDepth(800000));
       this.cursorTags = [0, 1].map(i => this.w(this.add.text(0, 0, 'P' + (i + 1), {
         fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: PHEX[i],
@@ -266,6 +269,8 @@
         }
         if (c.prev.includes(code)) cur.tool = (cur.tool + TOOLS.length - 1) % TOOLS.length;
         if (c.next.includes(code)) cur.tool = (cur.tool + 1) % TOOLS.length;
+        // The start-of-game House tool doesn't count: well areas show only once a player picks a tool.
+        if (ti >= 0 || c.senate.includes(code) || c.group.includes(code) || c.prev.includes(code) || c.next.includes(code)) cur.picked = true;
         if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
         if (c.jumpSenate.includes(code)) this.jumpTo(i, 'alert');
         if (c.rally.includes(code)) {
@@ -1276,6 +1281,10 @@
     drawCursors() {
       const g = this.topG, rg = this.reachG;
       g.clear(); rg.clear();
+      this.wellG.forEach(x => x.clear()); this.wellTop.forEach(x => x.clear());
+      // Split screen: P1's well areas only in P1's half, P2's only in P2's half.
+      const hide = [this.split ? this.camB.id : 0, this.split ? this.cameras.main.id : 0];
+      [0, 1].forEach(i => { this.wellG[i].cameraFilter = hide[i]; this.wellTop[i].cameraFilter = hide[i]; });
       if (this.mode === 'title') return;
       this.cursors.forEach((cur, i) => {
         const f = this.footprint(i);
@@ -1292,7 +1301,7 @@
           this.drawAura(rg, { x: c0.x - 0.5, y: c0.y - 0.5, w: 1, h: 1, r: R }, col, 0.08, 0.7);
         }
         // Well tool and House tool: every existing well's water area (light blue) so the gaps show.
-        if (f.type === 'well' || f.type === 'house') this.drawWellAreas(rg, g);
+        if ((f.type === 'well' || f.type === 'house') && cur.picked) this.drawWellAreas(this.wellG[i], this.wellTop[i]);
         if (f.type === 'well') {
           const r = reach && reach.radius || d.radius;
           this.drawArea(rg, g, f.x - r, f.y - r, f.w + 2 * r, f.h + 2 * r, col, 0.22);
