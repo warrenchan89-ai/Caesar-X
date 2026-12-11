@@ -1749,7 +1749,8 @@
 
       // 9. Win or lose (both players share the result).
       this.recordHistory();
-      if (!this.endless && this.totalPop >= cfg.winPopulation) {
+      // With the great invasion on, the game is won by beating the invaders (see war.js).
+      if (!this.endless && !cfg.invasion && this.totalPop >= cfg.winPopulation) {
         this.state = 'won';   // endless = playing on after winning
         this.timeline.push({ month: this.month, player: -1, text: 'Goal reached: ' + this.totalPop + ' people' });
       }
@@ -1990,6 +1991,17 @@
       }
     }
 
+    // The bandits flee (beaten by prefects or a legion): prefects at the blockade cheer.
+    clearBlockade(owner, text) {
+      const bl = this.blockade;
+      if (!bl) return;
+      this.blockade = null;
+      this.banditsBeaten = (this.banditsBeaten || 0) + 1;
+      this.timeline.push({ month: this.month, player: -1, text: (/legion/i.test(text) ? 'Legion' : 'Prefects') + ' drove off bandits (' + this.banditsBeaten + ')' });
+      this.events.push({ kind: 'fled', player: owner, x: bl.x, y: bl.y, text });
+      for (const f of this.walkers.values()) if (f.kind === 'fighter' && f.stage === 'fight') { f.stage = 'cheer'; f.t = 0; }
+    }
+
     // A fighter at the blockade: every few steps the band lands blows; when the
     // strength is gone the bandits flee, the prefects cheer and tear it down, then go home.
     tickFighter(wk, home) {
@@ -2000,13 +2012,7 @@
         if (wk.t % c.fightEverySteps === 0) {
           bl.strength -= c.blow * (wk.armed ? c.weaponBonus : 1);
           bl.hit = this.stepCount;
-          if (bl.strength <= 0) {
-            this.blockade = null;
-            this.banditsBeaten = (this.banditsBeaten || 0) + 1;
-            this.timeline.push({ month: this.month, player: -1, text: 'Prefects drove off bandits (' + this.banditsBeaten + ')' });
-            this.events.push({ kind: 'fled', player: wk.owner, x: bl.x, y: bl.y, text: 'The prefects drove the bandits off! The road is open' });
-            for (const f of this.walkers.values()) if (f.kind === 'fighter' && f.stage === 'fight') { f.stage = 'cheer'; f.t = 0; }
-          }
+          if (bl.strength <= 0) this.clearBlockade(wk.owner, 'The prefects drove the bandits off! The road is open');
         }
         return;
       }
