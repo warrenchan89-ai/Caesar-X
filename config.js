@@ -90,6 +90,23 @@ window.CONFIG = {
   //  (at least wildDistance tiles from any Hovel or better, outside Senate areas), at the
   //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
+  // The great invasion: the end of the game. Beat the invaders (or let Rome's army do it) to win.
+  invasion: {
+    startPop: 2000,        // both cities together: a great army is sighted...
+    warnMonths: 6,         // ...and arrives this many months later
+    men: 2000,             // invaders
+    speed: 0.5,            // tiles per step (slow, it is huge)
+    front: 150,            // only this many fight at once (so it can, in theory, be beaten)
+    wreckPerStep: 12,      // damage to a building per step (100 = a small building)
+    rescueAfter: 8,        // buildings wrecked before the Roman army comes
+    rescueMonths: 12,      // ...or after this many months if they can't reach anything
+    rescueMen: 3000,       // the Roman army (always wins)
+    rescueSpeed: 1.2,
+    rescueAttack: 1.5,
+    fleeAt: 0.3,           // invaders run away once down to this share
+    fleeSpeed: 1.2,
+  },
+
   bandits: {
     startPop: 1500,        // no bandits until both cities together have this many people
     firstDelay: 3,         // ...then the first blockade comes this many months later
@@ -130,7 +147,8 @@ window.CONFIG = {
     finalWarnMonths: 3,    // a last reminder banner this many months before each raid
   },
   army: {
-    legion: 48,            // soldiers in a full legion (one legion per fort)
+    legion: 96,            // soldiers in a full legion (one legion per fort)
+    banditHit: 0.1,        // blockade strength a soldier takes off per fight
     trainPerMonth: 8,      // soldiers a fully staffed Barracks trains each month (one weapon each, from your warehouses)
     minSoldiers: 6,        // a legion marches out only with at least this many soldiers
     sight: 15,             // a legion attacks raiders that come within this many tiles of it or of its post (rally flag, or its fort)
@@ -239,6 +257,7 @@ window.CONFIG = {
     saves: false,          // true = a prefect with water saves the building
   },
   // Secret test mode (type CAESAR on the title screen): the old, easy fires.
+  rainFireFactor: 0.25,   // RAIN cheat: fires start 4x less often
   testModeFire: { burnMonths: 3, riskFactor: 1, prefectCut: 0, crewRange: 40, saves: true },
 
   music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off

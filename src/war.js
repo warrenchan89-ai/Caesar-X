@@ -40,6 +40,18 @@
     this.scout = null;
     this.raidsBeaten = 0;
     this.nextRaidId = 1;
+    this.invasionAt = 0;        // month the great invasion arrives (0 = not announced yet)
+    this.invasion = null;       // the invading army (also in this.raids)
+    this.rescue = null;         // the friendly Roman army that comes to help
+    this.invasionDone = false;
+  };
+
+  // What a band will wreck: raids go for farms, warehouses, prefectures, wharfs and the Senate;
+  // the great invasion wrecks any building outside the walls.
+  P.raidWants = function (r, b) {
+    if (!b || b.walled) return false;
+    if (r && r.invasion) return b.owner >= 0 && !['road', 'wall', 'rubble'].includes(b.type);
+    return TARGETS.includes(b.type);
   };
 
   P.isGate = function (b) { return !!b && b.type === 'road' && b.gate != null && b.gate >= 0; };
@@ -124,6 +136,8 @@
     const c = this.cfg.raids;
     if (!c || !this.raids) return;
     this.trainSoldiers();
+    this.tickInvasion();
+    if (this.invasion) return;   // the great invasion is here: no ordinary raids any more
     if (!this.raidsActive) {
       const senate = [...this.buildings.values()].some(b => b.type === 'senate');
       if (this.totalPop < c.startPop && !senate) return;
@@ -172,9 +186,9 @@
     for (const bk of this.buildings.values()) {
       if (bk.type !== 'barracks' || !bk.road || bk.burning || !(bk.staff > 0)) continue;
       const forts = this.forts().filter(f => f.owner === bk.owner && !f.burning)
-        .map(f => ({ f, room: a.legion - f.soldiers - f.coming }))
+        .map(f => ({ f, room: a.legion - f.soldiers - (f.reserve || 0) - f.coming }))
         .filter(o => o.room > 0)
-        .sort((u, v) => u.f.soldiers + u.f.coming - (v.f.soldiers + v.f.coming));
+        .sort((u, v) => u.f.soldiers + (u.f.reserve || 0) + u.f.coming - (v.f.soldiers + (v.f.reserve || 0) + v.f.coming));
       if (!forts.length) { bk.noFort = true; continue; }
       bk.noFort = false;
       let can = Math.floor(a.trainPerMonth * bk.staff * (bk.aura ? 1.5 : 1));
@@ -193,7 +207,7 @@
         if (path && path.length) {
           f.coming += n;
           this.spawnWalker('recruit', bk.owner, bk, from[0][0], from[0][1], { path, target: f.id, count: n, offroad: true, unit: this.def(f.type).unit });
-        } else f.soldiers += n;
+        } else if (f.legion) f.reserve = (f.reserve || 0) + n; else f.soldiers += n;
       }
     }
   };
@@ -203,13 +217,15 @@
     const f = this.buildings.get(wk.target);
     if (!f || !FORTS.includes(f.type)) return;
     f.coming = Math.max(0, f.coming - wk.count);
-    f.soldiers = Math.min(this.cfg.army.legion, f.soldiers + wk.count);
+    // The legion is out with its standard: new soldiers wait at the fort until it comes home.
+    if (f.legion) f.reserve = Math.min(this.cfg.army.legion, (f.reserve || 0) + wk.count);
+    else f.soldiers = Math.min(this.cfg.army.legion, f.soldiers + wk.count);
     this.events.push({ kind: 'recruits', player: f.owner, x: f.x, y: f.y, count: wk.count });
   };
 
   // A new raid walks in at the chosen side, at the edge tile nearest the things it wants to wreck.
-  P.raidEntry = function (side) {
-    const targets = [...this.buildings.values()].filter(b => TARGETS.includes(b.type) && !b.walled);
+  P.raidEntry = function (side, invasion) {
+    const targets = [...this.buildings.values()].filter(b => this.raidWants(invasion ? { invasion: true } : null, b));
     if (!targets.length) return null;
     const cx = targets.reduce((t, b) => t + b.x, 0) / targets.length, cy = targets.reduce((t, b) => t + b.y, 0) / targets.length;
     const edge = [];
@@ -245,10 +261,16 @@
     if (!this.raids) return;
     for (const r of this.raids) this.stepRaid(r);
     for (const f of this.forts()) this.stepLegion(f);
+    if (this.rescue) this.stepRescue();
     this.fight();
     const before = this.raids.length;
     for (const r of this.raids) {
       if (r.men > 0.5 || r.beaten) continue;
+      if (r.invasion) {
+        r.beaten = true;
+        this.winInvasion(this.rescue ? 'The Roman army destroyed the invaders!' : 'YOUR LEGIONS DESTROYED THE INVADERS!', r);
+        continue;
+      }
       r.beaten = true;
       this.raidsBeaten++;
       const who = this.forts().filter(f => f.legion && f.legion.raid === r.id).map(f => f.owner);
@@ -257,6 +279,7 @@
       this.timeline.push({ month: this.month, player: owner, text: 'Legion beat raid ' + this.raidsBeaten });
       this.events.push({ kind: 'raidbeaten', player: owner, x: r.x, y: r.y, text: 'VICTORY! The legion destroyed the raiders' });
     }
+    if (this.rescue && this.rescue.done && (!this.invasion || this.invasion.gone || this.invasion.beaten)) this.rescue = null;
     this.raids = this.raids.filter(r => !r.beaten && !r.gone);
     if (this.raids.length < before) for (const f of this.forts()) if (f.legion && !this.raids.some(r => r.id === f.legion.raid)) f.legion.raid = 0;
   };
@@ -267,8 +290,9 @@
     // A legion right beside them: they stand and fight (see fight()).
     const near = this.forts().map(f => f.legion).filter(l => l && l.men > 0);
     const melee = near.find(l => cheb(l.x, l.y, r.x, r.y) <= 1);
-    r.melee = !!melee;
-    if (melee) return;
+    r.melee = !!melee && !r.fleeing;
+    if (r.melee) return;
+    if (r.invasion && !r.fleeing && this.rescue && cheb(this.rescue.x, this.rescue.y, r.x, r.y) <= 1) { r.melee = true; return; }
     // Carts and traders caught by the raiders are lost.
     for (const wk of [...this.walkers.values()]) {
       if ((wk.kind === 'cart' || wk.kind === 'caravan') && cheb(wk.x, wk.y, r.x, r.y) <= 1) {
@@ -284,31 +308,32 @@
     // Wrecking a building.
     if (r.state === 'wreck') {
       const b = this.buildings.get(r.target);
-      if (!b || !TARGETS.includes(b.type) || b.walled) { r.state = 'go'; r.target = 0; r.path = null; return; }
+      if (!this.raidWants(r, b)) { r.state = 'go'; r.target = 0; r.path = null; return; }
       if (b.hp == null) b.hp = b.maxHp = c.wreckHP * (this.def(b.type).wreckFactor || 1);   // the Senate takes longer
-      b.hp -= r.men * c.wreckRate;
+      b.hp -= r.invasion ? this.cfg.invasion.wreckPerStep : r.men * c.wreckRate;
       b.raided = this.stepCount;
       if (b.hp <= 0) {
         r.wrecked++;
         const st = this.players[b.owner] && this.players[b.owner].stats;
         if (st) st.raided = (st.raided || 0) + 1;
-        this.burnDown(b, 'Raiders wrecked a ' + (this.def(b.type).name || b.type).toLowerCase());
+        this.burnDown(b, (r.invasion ? 'Invaders' : 'Raiders') + ' wrecked a ' + (this.def(b.type).name || b.type).toLowerCase());
         if (st) st.burnt--;   // counted as raided, not burnt
-        r.state = r.wrecked >= c.wreckMax ? 'leave' : 'go';
+        r.state = !r.invasion && r.wrecked >= c.wreckMax ? 'leave' : 'go';
+        if (r.invasion && r.wrecked >= this.cfg.invasion.rescueAfter) this.sendRescue();
         r.target = 0; r.path = null;
       }
       return;
     }
     // A javelin legion nearby: they charge it.
     const close = near.find(l => cheb(l.x, l.y, r.x, r.y) <= c.chargeRange);
-    if (close && r.state !== 'leave') {
+    if (close && r.state !== 'leave' && !r.fleeing) {
       r.charging = true;
       r.path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y) || this.armyOpen(x, y), (x, y) => cheb(x, y, close.x, close.y) <= 1, 400);
     } else if (r.charging) { r.charging = false; r.path = null; }
     if (!r.path) this.planRaid(r);
     if (!r.path) return;
     // Prefects nearby get in their way.
-    let speed = c.speed;
+    let speed = r.speed || c.speed;
     const slowed = [...this.walkers.values()].some(w => (w.kind === 'prefect' || w.kind === 'firefighter' || w.kind === 'fighter') && cheb(w.x, w.y, r.x, r.y) <= c.slowRange);
     if (slowed) speed *= c.prefectSlow;
     r.slowed = slowed;
@@ -322,7 +347,7 @@
       if (r.path.length === 0) {
         r.path = null;
         if (r.charging) break;
-        if (r.state === 'leave') { r.gone = true; this.events.push({ kind: 'raidleft', player: -1, x: r.x, y: r.y, text: 'The raiders left the map' }); }
+        if (r.state === 'leave') { r.gone = true; if (!r.invasion) this.events.push({ kind: 'raidleft', player: -1, x: r.x, y: r.y, text: 'The raiders left the map' }); }
         else if (r.target) r.state = 'wreck';
         break;
       }
@@ -332,15 +357,15 @@
   // Pick the nearest farm, warehouse or prefecture they can reach; or head off the map.
   P.planRaid = function (r) {
     const c = this.cfg.raids;
-    if (r.state === 'go' && r.wrecked < c.wreckMax) {
+    if (r.state === 'go' && (r.invasion || r.wrecked < c.wreckMax)) {
       let found = null;
       const path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y), (x, y) => {
         for (const [dx, dy] of DIRS) {
           const b = this.buildingAt(x + dx, y + dy);
-          if (b && TARGETS.includes(b.type) && !b.walled) { found = b; return true; }
+          if (this.raidWants(r, b)) { found = b; return true; }
         }
         const b = this.buildingAt(x, y);
-        if (b && TARGETS.includes(b.type) && !b.walled) { found = b; return true; }
+        if (this.raidWants(r, b)) { found = b; return true; }
         return false;
       });
       if (path && found) {
@@ -349,6 +374,10 @@
         r.path = path;
         return;
       }
+    }
+    if (r.invasion && !r.fleeing) {
+      // Nothing left in reach (all walled in): they camp where they are; help comes in time.
+      r.path = null; r.state = 'go'; r.target = 0; return;
     }
     r.state = 'leave'; r.target = 0;
     r.path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y), (x, y) => x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1);
@@ -362,6 +391,8 @@
   P.stepLegion = function (f) {
     const a = this.cfg.army, u = this.unitOf(f);
     if (f.burning) return;
+    // Home (inside the fort): soldiers who waited there join the legion.
+    if (!f.legion && f.reserve) { f.soldiers = Math.min(a.legion, f.soldiers + f.reserve); f.reserve = 0; }
     const flag = this.players[f.owner].rally;
     const post = flag ? [flag.x, flag.y] : this.fortTile(f);
     let L = f.legion;
@@ -372,10 +403,11 @@
       if (f.soldiers < a.minSoldiers) return;
       const home = this.fortTile(f);
       const spot = seen(home[0], home[1]);
-      if (!flag && !spot) return;
+      const bl = this.blockade && Math.hypot(this.blockade.x - home[0], this.blockade.y - home[1]) <= a.sight;
+      if (!flag && !spot && !bl) return;
       L = f.legion = { x: home[0], y: home[1], raid: 0, path: null, acc: 0, t: 0, owner: f.owner, unit: this.def(f.type).unit, state: 'march' };
       this.events.push({ kind: 'legionout', player: f.owner, x: f.x, y: f.y,
-        text: this.def(f.type).name.replace(' fort', '') + (spot ? ' legion attacks the raiders!' : ' legion marches to the flag') });
+        text: this.def(f.type).name.replace(' fort', '') + (spot ? ' legion attacks the raiders!' : !flag ? ' legion marches on the bandits!' : ' legion marches to the flag') });
     }
     L.men = f.soldiers;
     L.t++;
@@ -395,8 +427,26 @@
       this.moveLegion(L, u.speed);
       return;
     }
-    // Nothing to fight: back to the post (the flag, or into the fort).
+    // Bandits blocking a road near the post or the legion: march over and fight them.
+    const bl = this.blockade;
     L.raid = 0; L.inRange = false;
+    if (bl && (Math.hypot(bl.x - L.x, bl.y - L.y) <= a.sight || Math.hypot(bl.x - post[0], bl.y - post[1]) <= a.sight)) {
+      L.state = 'bandits';
+      if (cheb(L.x, L.y, bl.x, bl.y) <= 1) {
+        L.path = null;
+        if (this.stepCount % (this.cfg.bandits.fightEverySteps || 6) === 0) {
+          bl.strength -= f.soldiers * a.banditHit;
+          bl.hit = this.stepCount; L.fighting = this.stepCount; bl.legion = this.stepCount;
+          if (bl.strength <= 0) this.clearBlockade(f.owner, 'The legion crushed the bandits! The road is open');
+        }
+        return;
+      }
+      if (!L.path || L.goal !== 'b' + bl.x + ',' + bl.y || L.t % 6 === 0) {
+        L.goal = 'b' + bl.x + ',' + bl.y;
+        L.path = this.searchPath(L.x, L.y, (x, y) => this.armyOpen(x, y), (x, y) => cheb(x, y, bl.x, bl.y) <= 1);
+      }
+      if (L.path) { this.moveLegion(L, u.speed); return; }
+    }
     if (L.x === post[0] && L.y === post[1]) {
       L.state = 'guard'; L.path = null;
       if (!flag) f.legion = null;   // home: back inside the fort
@@ -414,6 +464,9 @@
   P.setRally = function (player, x, y) {
     const p = this.players[player];
     if (p.rally && p.rally.x === x && p.rally.y === y) { p.rally = null; return { ok: true, removed: true }; }
+    // On one of your forts (or its drill square): every standard goes home to its fort.
+    const fort = this.forts().find(f => f.owner === player && x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h);
+    if (fort) { const had = !!p.rally; p.rally = null; return { ok: true, removed: true, home: true, had }; }
     if (!this.armyOpen(x, y)) return { ok: false, reason: 'Legions cannot stand there' };
     p.rally = { x, y };
     return { ok: true };
@@ -451,10 +504,23 @@
         L.fighting = this.stepCount;
         if (d <= 1) melee.push(f);
       }
+      const R = this.rescue;
+      if (r.invasion && R && !R.done && cheb(R.x, R.y, r.x, r.y) <= 1) {
+        // The Roman army: far stronger, and it always wins.
+        hurt += R.men * c.hit * this.cfg.invasion.rescueAttack;
+        R.men = Math.max(R.size * 0.6, R.men - Math.min(r.men, this.cfg.invasion.front) * c.hit * 0.5);
+        R.fighting = this.stepCount;
+      }
       if (!hurt && !melee.length) continue;
       r.hit = this.stepCount;
-      const blow = r.men * c.hit;
+      const blow = (r.invasion ? Math.min(r.men, this.cfg.invasion.front) : r.men) * c.hit;
       r.men = Math.max(0, r.men - hurt);
+      if (r.invasion && !r.fleeing && R && R.fighting === this.stepCount && r.men > 0.5 && r.men < r.size * this.cfg.invasion.fleeAt) {
+        // Beaten by the Roman army: the survivors run for the map edge.
+        r.fleeing = true; r.state = 'leave'; r.melee = false; r.path = null; r.speed = this.cfg.invasion.fleeSpeed; r.target = 0;
+        this.planRaid(r);
+        this.winInvasion('The invaders FLEE! Rome is saved', r);
+      }
       for (const f of melee) {
         f.soldiers = Math.max(0, f.soldiers - blow * this.unitOf(f).hurt / melee.length);
         const st = this.players[f.owner].stats;
@@ -465,6 +531,87 @@
         }
       }
     }
+  };
+
+  // ------------------------------------------------ the great invasion (the end of the game)
+  // At invasion.startPop people a huge army is sighted; months later it marches in and
+  // wrecks any building outside the walls. Legions can fight it (in theory it can be beaten).
+  // Once it has wrecked rescueAfter buildings (or camped long enough) a stronger Roman army
+  // marches in, beats it, and it flees. Beating the invaders (either way) wins the game.
+  P.tickInvasion = function () {
+    const v = this.cfg.invasion;
+    if (!v || this.invasionDone) return;
+    if (!this.invasionAt) {
+      if (this.totalPop < v.startPop) return;
+      this.invasionAt = this.month + v.warnMonths;
+      this.invasionSide = SIDES[Math.floor(this.rnd() * SIDES.length)];
+      this.scout = null;
+      this.timeline.push({ month: this.month, player: -1, text: 'A great army is coming' });
+      this.events.push({ kind: 'invasionwarn', player: -1, x: 0, y: 0,
+        text: 'A GREAT ARMY of ' + v.men.toLocaleString() + ' invaders marches on you! It arrives in about ' + v.warnMonths + ' months' });
+      return;
+    }
+    const left = this.invasionAt - this.month;
+    if (!this.invasion && left > 0) {
+      const scouts = this.forts().some(f => f.type === 'fort_cav' && f.soldiers >= 1 && !f.burning);
+      if (scouts && !this.scout) {
+        const at = this.raidEntry(this.invasionSide, true);
+        if (at) {
+          this.scout = { side: this.invasionSide, x: at[0], y: at[1], month: this.invasionAt };
+          this.events.push({ kind: 'scout', player: -1, x: at[0], y: at[1], side: this.invasionSide,
+            text: 'SCOUTS: the great army will come from the ' + this.invasionSide.toUpperCase() + ' in ' + left + (left === 1 ? ' month' : ' months') });
+        }
+      }
+      return;
+    }
+    if (!this.invasion) {
+      const sc = this.scout;
+      this.scout = null;
+      const at = (sc && this.outside[this.idx(sc.x, sc.y)] ? [sc.x, sc.y] : null) || this.raidEntry(this.invasionSide, true) ||
+        (this.invasionSide === 'east' ? [this.w - 1, this.mainRoadY] : [0, this.mainRoadY]);
+      const r = { id: this.nextRaidId++, x: at[0], y: at[1], men: v.men, size: v.men, side: this.invasionSide, state: 'go', target: 0, path: null,
+        acc: 0, wrecked: 0, t: 0, invasion: true, speed: v.speed, month: this.month };
+      this.invasion = r;
+      this.raids.push(r);
+      this.timeline.push({ month: this.month, player: -1, text: 'INVASION: ' + v.men + ' invaders from the ' + this.invasionSide });
+      this.events.push({ kind: 'invasion', player: this.nearestOwner(r.x, r.y), x: r.x, y: r.y, side: this.invasionSide,
+        text: 'INVASION! ' + v.men.toLocaleString() + ' invaders attack from the ' + this.invasionSide.toUpperCase() });
+      return;
+    }
+    // They camped behind walls with nothing to wreck: help comes anyway.
+    if (!this.rescue && this.month - this.invasion.month >= v.rescueMonths) this.sendRescue();
+  };
+
+  // The friendly Roman army marches in from the map edge nearest the invaders.
+  P.sendRescue = function () {
+    const v = this.cfg.invasion, r = this.invasion;
+    if (this.rescue || !r || r.beaten || r.gone) return;
+    const path = this.searchPath(r.x, r.y, (x, y) => this.armyOpen(x, y), (x, y) => (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1) && cheb(x, y, r.x, r.y) > 6);
+    const at = path && path.length ? path[path.length - 1] : (r.x < this.w / 2 ? [0, this.mainRoadY] : [this.w - 1, this.mainRoadY]);
+    this.rescue = { x: at[0], y: at[1], men: v.rescueMen, size: v.rescueMen, path: null, acc: 0, t: 0 };
+    this.timeline.push({ month: this.month, player: -1, text: 'The Roman army arrives' });
+    this.events.push({ kind: 'rescue', player: -1, x: at[0], y: at[1], text: 'THE ROMAN ARMY ARRIVES! ' + v.rescueMen.toLocaleString() + ' legionaries march on the invaders' });
+  };
+
+  P.stepRescue = function () {
+    const R = this.rescue, r = this.invasion, v = this.cfg.invasion;
+    R.t++;
+    if (!r || r.beaten || r.gone || r.fleeing) {
+      R.done = true;
+      return;
+    }
+    if (cheb(R.x, R.y, r.x, r.y) <= 1) { R.path = null; return; }   // fighting: see fight()
+    if (!R.path || R.t % 6 === 0) R.path = this.searchPath(R.x, R.y, (x, y) => this.armyOpen(x, y) || this.raiderOpen(x, y), (x, y) => cheb(x, y, r.x, r.y) <= 1);
+    if (!R.path) { R.x = r.x + (r.x > 0 ? -1 : 1); R.y = r.y; return; }   // can't find a way: they get there anyway
+    this.moveLegion(R, v.rescueSpeed);
+  };
+
+  P.winInvasion = function (text, r) {
+    if (this.invasionDone) return;
+    this.invasionDone = true;
+    this.timeline.push({ month: this.month, player: -1, text: 'The invaders are beaten' });
+    this.events.push({ kind: 'invasionbeaten', player: -1, x: r.x, y: r.y, text });
+    if (!this.endless) this.state = 'won';
   };
 
   // Soldiers drawn for a band of n men (looks only).
