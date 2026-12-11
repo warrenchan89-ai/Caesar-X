@@ -147,7 +147,9 @@
       this.fishG = this.flocks = null;
       this.warG = this.wallG = this.scoutLabel = null; this.wallKey = ''; this.warImgs = new Map(); this.flagImgs = [];
       // Secret test mode (type CAESAR on the title screen) uses the old, easy fires.
-      const cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
+      let cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
+      // RAIN cheat (title screen): fires start less often (they still destroy what they hit).
+      if (this.rain) cfg = Object.assign({}, cfg, { fire: Object.assign({}, cfg.fire, { riskFactor: (cfg.fire.riskFactor || 1) * CFG.rainFireFactor }) });
       this.sim = new Sim(cfg);
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
@@ -208,6 +210,14 @@
             this.midas = !this.midas;
             this.showOverlay('title');
             this.toast(this.midas ? 'GOLD cheat ON: endless money' : 'Endless money off');
+          }
+          // Typing RAIN: low fire risk (on or off).
+          if (this.typed.endsWith('RAIN')) {
+            this.typed = '';
+            this.rain = !this.rain;
+            this.newGame();
+            this.showOverlay('title');
+            this.toast(this.rain ? 'RAIN cheat ON: low fire risk' : 'Low fire risk off');
           }
         }
         return;
@@ -1774,6 +1784,7 @@
       if (sim.brokeMonths > 0) status.push('Both in debt! ' + (CFG.brokeMonthsToLose - sim.brokeMonths) + ' months to ruin');
       if (this.testMode) status.push('Test mode');
       if (this.midas) status.push('Endless money');
+      if (this.rain) status.push('Low fire risk');
       if (sim.raids && sim.raids.length) status.unshift(sim.raids.length > 1 ? sim.raids.length + ' RAIDS!' : 'RAIDERS ATTACKING!');
       else if (sim.raidsActive) status.push('Next raid ~' + Math.max(0, sim.nextRaid - sim.month) + ' months' + (sim.scout ? ' from the ' + sim.scout.side.toUpperCase() : ''));
       sim.players.forEach((pl, k) => { if (pl.walled) status.push('P' + (k + 1) + ' WALLED'); });
@@ -2003,7 +2014,7 @@
       if (kind === 'title') {
         this.ovSub.setY(110);
         this.ovTitle.setText('CAESAR X');
-        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : ''));
+        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : '') + (this.rain ? '   [RAIN: low fire risk]' : ''));
         this.fitHowTo(howTo, 150);
         this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
       } else if (kind === 'help') {

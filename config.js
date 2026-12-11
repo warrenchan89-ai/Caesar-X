@@ -239,6 +239,7 @@ window.CONFIG = {
     saves: false,          // true = a prefect with water saves the building
   },
   // Secret test mode (type CAESAR on the title screen): the old, easy fires.
+  rainFireFactor: 0.25,   // RAIN cheat: fires start 4x less often
   testModeFire: { burnMonths: 3, riskFactor: 1, prefectCut: 0, crewRange: 40, saves: true },
 
   music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off
