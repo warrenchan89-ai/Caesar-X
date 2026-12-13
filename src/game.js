@@ -40,21 +40,25 @@
 
   // Keys 1-8 pick TOOLS[0..7]; 9 and 0 step through their groups.
   const TOOLS = ['clear', 'road', 'house', 'farm', 'market', 'prefecture', 'well', 'warehouse', 'quarry', 'senate', 'wharf', 'smithery', 'mine', 'tradepost', 'port',
-    'wall', 'barracks', 'fort_jav', 'fort_cav'];
+    'wall', 'barracks', 'fort_jav', 'fort_cav', 'fort_sco'];
   const SHORT = { house: 'House', road: 'Road', farm: 'Farm', market: 'Market', prefecture: 'Prefect', well: 'Well', clear: 'Clear', tradepost: 'Trade',
     quarry: 'Quarry', mine: 'Mine', warehouse: 'Store', senate: 'Senate', wharf: 'Wharf', smithery: 'Smithery', port: 'Port',
-    wall: 'Wall', barracks: 'Barracks', fort_jav: 'Javelins', fort_cav: 'Cavalry' };
+    wall: 'Wall', barracks: 'Barracks', fort_jav: 'Javelins', fort_cav: 'Cavalry', fort_sco: 'Scorpions' };
   // Pressing a key again steps through its group: 4 = farm / wharf, 9 = quarry / mine / smithery,
   // 0 = the one-of-a-kind buildings: Senate / trading post / the port.
   const GROUP4 = [TOOLS.indexOf('farm'), TOOLS.indexOf('wharf')];
   // 6 = defence: prefecture / wall (on a road: gatehouse) / barracks / javelin fort / cavalry fort.
-  const GROUP6 = ['prefecture', 'wall', 'barracks', 'fort_jav', 'fort_cav'].map(t => TOOLS.indexOf(t));
-  const ARMY_TOOLS = ['wall', 'barracks', 'fort_jav', 'fort_cav'];
+  const GROUP6 = ['prefecture', 'wall', 'barracks', 'fort_jav', 'fort_cav', 'fort_sco'].map(t => TOOLS.indexOf(t));
+  const ARMY_TOOLS = ['wall', 'barracks', 'fort_jav', 'fort_cav', 'fort_sco'];
+  const FORT_TYPES = ['fort_jav', 'fort_cav', 'fort_sco'];
+  const ROMAN_NUM = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   const GROUP9 = [TOOLS.indexOf('quarry'), TOOLS.indexOf('mine'), TOOLS.indexOf('smithery')];
   const GROUP0 = [TOOLS.indexOf('senate'), TOOLS.indexOf('tradepost'), TOOLS.indexOf('port')];
   const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
   const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
   const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
+  // Pictures for the build bar.
+  const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
   // Detailed summary: one graph page per thing, after the totals + timeline page.
   const SUMMARY_PAGES = [['people', 'People'], ['money', 'Denarii'], ['grain', 'Grain stored'], ['fish', 'Fish stored'],
@@ -84,7 +88,25 @@
 
   const color = hex => Phaser.Display.Color.HexStringToColor(hex).color;
   const PCOL = CFG.players.map(p => color(p.color));
-  const GOAL_POP = CFG.invasion ? CFG.invasion.startPop : CFG.winPopulation;   // the population that brings the end
+  // The population that brings the end: the invasion (full game) or the win (tutorial).
+  const goalOf = cfg => cfg.invasion ? cfg.invasion.startPop : cfg.winPopulation;
+  // Tutorial map: one step at a time. done(sim) says when a step is finished (either player counts).
+  const own = (sim, type, ok) => [...sim.buildings.values()].some(b => b.type === type && b.owner >= 0 && !b.main && (!ok || ok(b)));
+  const TUTORIAL = [
+    ['Build a road off the main road (key 2, hold Space to drag)', s => own(s, 'road')],
+    ['Mark a house plot beside your road (key 3). Settlers come and pitch tents', s => own(s, 'house')],
+    ['Tents need water: build a well close by (key 7)', s => own(s, 'well')],
+    ['Grow grain: a farm on the fertile land (key 4)', s => own(s, 'farm')],
+    ['A market (key 5) brings the farm\'s grain to houses near it by road', s => own(s, 'market')],
+    ['Fires start as towns grow: a prefecture (key 6) sends out prefects', s => own(s, 'prefecture')],
+    ['Wait for a tent with water and grain to grow into a Hovel (II)', s => own(s, 'house', b => b.level >= 1)],
+    ['Build a warehouse (key 8) for spare food and goods', s => own(s, 'warehouse')],
+    ['Fish: a wharf on the shore (key 4 twice). Houses (III) need grain AND fish', s => own(s, 'wharf')],
+    ['Stone: a quarry touching grey rocks (key 9), near your warehouse', s => own(s, 'quarry')],
+    ['Build your Senate (key 0) in the middle of your town: it boosts everything near it', s => own(s, 'senate')],
+    ['Trade: a trading post (key 0 twice) near your warehouse. Earns once both cities have one', s => own(s, 'tradepost')],
+    ['Optional: the port (key 0 three times) at the gold PORT SITE sells spare goods', s => own(s, 'port') || s.totalPop >= 1200],
+  ];
   const LEGION_PER = 6;   // soldiers per figure drawn in a legion (16 figures = a full 96)
   const PHEX = CFG.players.map(p => p.color);
   const COLORS = { bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e', reach: 0xfff3a0 };
@@ -152,7 +174,14 @@
       let cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
       // RAIN cheat (title screen): fires start less often (they still destroy what they hit).
       if (this.rain) cfg = Object.assign({}, cfg, { fire: Object.assign({}, cfg.fire, { riskFactor: (cfg.fire.riskFactor || 1) * CFG.rainFireFactor }) });
+      // Map 1 (title screen): the tutorial. No walls, army, bandits, raids or invasion; win at 1,500.
+      if (this.mapKind === 'tutorial') {
+        const T = CFG.tutorial;
+        cfg = Object.assign({}, cfg, { tutorialMap: true, invasion: null, winPopulation: T.winPopulation, noBuild: T.noBuild,
+          raids: Object.assign({}, CFG.raids, { off: true }), bandits: Object.assign({}, CFG.bandits, { off: true }) });
+      }
       this.sim = new Sim(cfg);
+      this.tutStep = 0;
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
       this.peakMood = this.sim.players.map(p => p.mood);
@@ -196,6 +225,14 @@
 
       if (this.mode === 'title') {
         if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
+        // 1 = tutorial map, 2 = the full game.
+        const pickMap = ['Digit1', 'Numpad1'].includes(code) ? 'tutorial' : ['Digit2', 'Numpad2'].includes(code) ? 'full' : null;
+        if (pickMap && pickMap !== (this.mapKind || 'full')) {
+          this.mapKind = pickMap;
+          this.newGame();
+          this.showOverlay('title');
+          return;
+        }
         // Typing CAESAR turns the secret test mode (easy fires) on or off.
         if (/^Key[A-Z]$/.test(code)) {
           this.typed = ((this.typed || '') + code[3]).slice(-8);
@@ -281,6 +318,10 @@
         }
         if (c.prev.includes(code)) cur.tool = (cur.tool + TOOLS.length - 1) % TOOLS.length;
         if (c.next.includes(code)) cur.tool = (cur.tool + 1) % TOOLS.length;
+        // Tutorial: skip the buildings this map doesn't have.
+        const nb = this.sim.cfg.noBuild || [];
+        for (let n = 0; n < TOOLS.length && nb.includes(TOOLS[cur.tool]); n++)
+          cur.tool = GROUP6.includes(cur.tool) ? GROUP6[0] : (cur.tool + (c.prev.includes(code) ? TOOLS.length - 1 : 1)) % TOOLS.length;
         // The start-of-game House tool doesn't count: well areas show only once a player picks a tool.
         if (ti >= 0 || c.senate.includes(code) || c.group.includes(code) || c.prev.includes(code) || c.next.includes(code)) cur.picked = true;
         if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
@@ -288,7 +329,7 @@
         if (c.rally.includes(code)) {
           const r = this.sim.setRally(i, cur.x, cur.y);
           const has = this.sim.forts().some(f => f.owner === i);
-          this.float(i, !r.ok ? r.reason : r.home ? 'Standards home: every legion returns to its fort' : r.removed ? 'Rally flag down: legions guard their forts' : has ? 'Rally flag: your legions march here' : 'Rally flag planted (build a fort, key 6)', r.ok ? '#fff' : '#ff8a7a');
+          this.float(i, !r.ok ? r.reason : r.home ? 'Standards home: every legion returns to its fort' : r.removed ? 'Legion ' + ROMAN_NUM[r.n] + ' standard down: back to its fort' : 'Legion ' + ROMAN_NUM[r.n] + ' (' + SHORT[r.fort.type] + ') marches here - R again for the next', r.ok ? '#fff' : '#ff8a7a');
         }
         if (c.build.includes(code)) { cur.lastBuilt = null; this.useTool(i, true); }
         const dir = this.dirOf(c, code);
@@ -487,7 +528,7 @@
     }
 
     playEvents() {
-      const ALERT = { invasion: 'INVASION', rescue: 'Roman army', fire: 'Fire', blockade: 'Bandits', raid: 'RAID', scout: 'Scouts', foodlow: 'Food low', legionlost: 'Legion lost', heatwave: 'Heat wave', cartlost: 'Cart lost' };
+      const ALERT = { invasion: 'INVASION', rescue: 'Roman army', rescuecoming: 'Roman army', fire: 'Fire', blockade: 'Bandits', raid: 'RAID', scout: 'Scouts', foodlow: 'Food low', legionlost: 'Legion lost', heatwave: 'Heat wave', cartlost: 'Cart lost' };
       for (const ev of this.sim.events.splice(0)) {
         const c = isoC(ev.x, ev.y);
         if (ALERT[ev.kind] && !(ev.kind === 'fire' && /destroyed|wrecked/i.test(ev.text || '') && !/Raiders|Invaders/.test(ev.text || ''))) this.noteAlert(ev, ev.kind === 'fire' && /Raiders|Invaders/.test(ev.text || '') ? 'Raid damage' : ALERT[ev.kind]);
@@ -502,7 +543,9 @@
         if (ev.kind === 'heatwave') { this.floatAt(c.x, c.y - 70, 'HEAT WAVE!', '#ff9a3c', 22); this.toast(ev.text, 6000, '#a8431add'); continue; }
         if (ev.kind === 'invasionwarn') { this.toast(ev.text, 12000, '#7a1410ee', 'raidicon'); continue; }
         if (ev.kind === 'invasion') { this.floatAt(c.x, c.y - 40, 'INVASION!', '#ff6a5a', 30); this.toast(ev.text + '  (X / ])', 12000, '#7a1410ee', 'raidicon'); continue; }
-        if (ev.kind === 'rescue') { this.floatAt(c.x, c.y - 40, 'ROME IS HERE!', COLORS.gold, 28); this.toast(ev.text + '  (X / ])', 10000, '#6a4a10ee'); continue; }
+        if (ev.kind === 'rescuecoming') { this.floatAt(c.x, c.y - 40, "ROME'S ARMY COMES HERE", COLORS.gold, 24); this.toast(ev.text + '  (X / ])', 12000, '#6a4a10ee', 'eagleicon'); continue; }
+        if (ev.kind === 'invasionfled') { this.floatAt(c.x, c.y - 60, 'CARTHAGE FLEES!', COLORS.gold, 30); this.toast(ev.text, 8000, '#6a4a10ee', 'eagleicon'); continue; }
+        if (ev.kind === 'rescue') { this.floatAt(c.x, c.y - 40, 'ROME IS HERE!', COLORS.gold, 28); this.toast(ev.text + '  (X / ])', 10000, '#6a4a10ee', 'eagleicon'); continue; }
         if (ev.kind === 'invasionbeaten') { this.floatAt(c.x, c.y - 60, 'VICTORY!', COLORS.gold, 30); this.toast(ev.text, 6000, '#6a4a10ee'); continue; }
         if (ev.kind === 'raidwarn') { this.toast(ev.text, 10000, '#7a1410ee', 'raidicon'); continue; }
         if (ev.kind === 'raidsoon') { this.toast(ev.text + (ev.located ? '  (X / ])' : ''), 10000, '#7a1410ee', 'raidicon'); continue; }
@@ -678,7 +721,7 @@
         const key = this.artFor(b);
         if (img.texture.key !== key || img.x === 0) this.place(img, key, b.x, b.y);
         // Forts: depth from the fort block at the back, so the legion on the drill square in front shows.
-        const fort = b.type === 'fort_jav' || b.type === 'fort_cav';
+        const fort = FORT_TYPES.includes(b.type);
         img.setDepth(fort ? depthAt(b.x + b.w - 1, b.y + 2) + 5 : depthAt(b.x + b.w - 1, b.y + b.h - 1) + 5);
         if (b.type === 'warehouse') this.drawBays(b, img.depth);
       }
@@ -1078,7 +1121,7 @@
           m.lineStyle(2, 0xe8b923, 1); m.strokeCircle(bx, by, 7);
           m.fillStyle(0xe8b923); m.fillTriangle(bx - 2, by - 4, bx - 2, by + 4, bx + 4, by);
         }
-        if (!b.road && !['well', 'rubble', 'wall', 'fort_jav', 'fort_cav', 'senate'].includes(b.type)) {
+        if (!b.road && !['well', 'rubble', 'wall', 'fort_jav', 'fort_cav', 'fort_sco', 'senate'].includes(b.type)) {
           m.fillStyle(0xe02020); m.fillCircle(c.x, top - 14, 9);
           m.fillStyle(0xffffff); m.fillRect(c.x - 1.5, top - 20, 3, 8); m.fillRect(c.x - 1.5, top - 10, 3, 3);
         }
@@ -1139,7 +1182,7 @@
       const now = this.time.now, k = Math.min(1, (this.game.loop.delta || 16) / 1000 * 3 * Math.max(1, this.speed));
       const seen = new Set();
       // One band of figures for a group (a raid or a legion) at tile (x, y).
-      const band = (id, n, x, y, kind, fighting, faceLeft, size, form) => {
+      const band = (id, n, x, y, kind, fighting, faceLeft, size, form, cheering) => {
         seen.add(id);
         let w = this.warImgs.get(id);
         if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
@@ -1149,12 +1192,12 @@
         while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
         while (w.imgs.length > n) w.imgs.pop().destroy();
         // Legions keep a 4-wide formation (like on their drill square); raiders a loose mob.
-        const cols = form ? (form.cols || 4) : Math.ceil(Math.sqrt(n)), rows = form ? Math.ceil(Math.max(n, 16) / (form.cols || 4)) : cols;
+        const cols = form ? (form.cols || 4) : Math.ceil(Math.sqrt(n)), rows = form ? Math.ceil(Math.max(n, size || 16) / (form.cols || 4)) : cols;
         const sx = form ? form.sx : 0.55, sy = form ? form.sy : 0.55;
         w.imgs.forEach((img, m) => {
           const ox = (m % cols - (cols - 1) / 2) * sx, oy = (Math.floor(m / cols) - (rows - 1) / 2) * sy + (form ? 0 : (m % 2) * 0.15);
           const fx = w.x + ox, fy = w.y + oy;
-          const anim = (moving || fighting) && !this.paused;
+          const anim = (moving || fighting || cheering) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
           const key = (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
           this.place(img, key, fx, fy);
@@ -1164,46 +1207,57 @@
         const c = isoC(w.x, w.y);
         const top = c.top = c.y - 30 - cols * 8;
         g.fillStyle(0x000000, 0.65); g.fillRect(c.x - 26, top, 52, 7);
-        g.fillStyle(kind === 'raider' ? 0xe0503a : 0xffd23f, 1); g.fillRect(c.x - 25, top + 1, 50 * Math.max(0, Math.min(1, n / Math.max(1, size))), 5);
+        g.fillStyle(kind === 'raider' || kind === 'carth' || kind === 'elephant' ? 0xe0503a : 0xffd23f, 1); g.fillRect(c.x - 25, top + 1, 50 * Math.max(0, Math.min(1, n / Math.max(1, size))), 5);
         return c;
       };
       for (const r of sim.raids) {
-        const n = r.invasion ? Sim.figures(r.men, r.size / 48, 48) : Sim.figures(r.men);
+        const n = r.invasion ? Sim.figures(r.men, r.size / 16, 16) : Sim.figures(r.men);
         if (!n) continue;
         const near = sim.forts().map(f => f.legion).find(L => L && Math.hypot(L.x - r.x, L.y - r.y) < 4);
-        const fighting = r.melee || r.state === 'wreck' || (r.hit && sim.stepCount - r.hit < 4);
+        const fighting = !r.fleeing && (r.melee || r.state === 'wreck' || (r.hit && sim.stepCount - r.hit < 4));
         const w = this.warImgs.get('r' + r.id);
-        const left = near ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
-        band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, r.invasion ? 48 : Sim.figures(r.size));
+        const left = near && !r.fleeing ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
+        if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size)); continue; }
+        // A Carthaginian column: spearmen in a block, war elephants out in front.
+        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, { sx: 0.5, sy: 0.45, cols: 4 });
+        const el = Math.ceil((r.elephants || 0) * r.men / r.size);
+        if (el > 0) band('e' + r.id, el, r.x + (left ? -1.6 : 1.6), r.y + 0.3, 'elephant', fighting, left, r.elephants, { sx: 1.4, sy: 1.2, cols: 2 });
+      }
+      // Rome's army: legionary cohorts and scorpion batteries; they cheer when Carthage flees.
+      if (sim.rescue) for (const B of sim.rescue.bands) {
+        if (B.men <= 0.5) continue;
+        const sco = B.kind === 'scorpion';
+        const cheering = !!sim.rescue.cheerUntil;
+        const tgt = sim.raids.find(r => r.id === B.target);
+        const fighting = !cheering && !!(B.fighting && sim.stepCount - B.fighting < 4);
+        const n = sco ? Sim.figures(B.men, B.size / 3, 3) : Sim.figures(B.men, B.size / 16, 16);
+        const kind = cheering && !sco ? 'legioncheer' : sco ? 'scorpion' : 'roman';
+        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3 } : { sx: 0.5, sy: 0.45, cols: 4 }, cheering);
+        g.fillStyle(0xffd23f, 1); g.fillCircle(c.x - 32, c.top + 3, 5);
       }
       for (const f of sim.forts()) {
         const L = f.legion;
-        const cav = CFG.buildings[f.type].unit === 'cavalry';
-        const form = cav ? { sx: 0.72, sy: 0.6 } : { sx: 0.55, sy: 0.5 };
+        const unit = CFG.buildings[f.type].unit, cav = unit === 'cavalry', sco = unit === 'scorpion';
+        const form = sco ? { sx: 1.4, sy: 1.1, cols: 2 } : cav ? { sx: 0.72, sy: 0.6 } : { sx: 0.55, sy: 0.5 };
+        const per = sco ? LEGION_PER * 4 : LEGION_PER, most = sco ? 4 : 16;
+        const ukind = sco ? 'scorpion' : cav ? 'rider' : 'legion';
         if (!L) {
           // At home: lined up in ranks on the drill square, one figure per 3 soldiers, so you can count them.
-          const n = Sim.figures(f.soldiers, LEGION_PER, 16);
+          const n = Sim.figures(f.soldiers, per, most);
           if (!n) continue;
           const [hx, hy] = sim.fortTile(f);
-          band('f' + f.id, n, hx, hy, cav ? 'rider' : 'legion', false, false, 16, form);
+          band('f' + f.id, n, hx, hy, ukind, false, false, most, form);
           continue;
         }
         // Standard out: new soldiers wait on the drill square until it comes home.
-        if (f.reserve) { const [hx, hy] = sim.fortTile(f); band('fr' + f.id, Sim.figures(f.reserve, LEGION_PER, 16), hx, hy, cav ? 'rider' : 'legion', false, false, 16, form); }
-        const kind = L.unit === 'cavalry' ? 'rider' : 'legion';
+        if (f.reserve) { const [hx, hy] = sim.fortTile(f); band('fr' + f.id, Sim.figures(f.reserve, per, most), hx, hy, ukind, false, false, most, form); }
+        const kind = ukind;
         const raid = sim.raids.find(r => r.id === L.raid);
         const fighting = !!(L.fighting && sim.stepCount - L.fighting < 4);
         const w = this.warImgs.get('f' + f.id);
         const left = raid ? raid.x < L.x : w ? L.x < w.x - 0.01 : false;
-        const c = band('f' + f.id, Sim.figures(f.soldiers, LEGION_PER, 16), L.x, L.y, kind, fighting, left, 16, form);
+        const c = band('f' + f.id, Sim.figures(f.soldiers, per, most), L.x, L.y, kind, fighting, left, most, form);
         g.fillStyle(PCOL[f.owner], 1); g.fillCircle(c.x - 32, c.top + 3, 5);
-      }
-      // The Roman rescue army: a big gold-barred block of legionaries.
-      if (sim.rescue && !sim.rescue.done) {
-        const R = sim.rescue, inv = sim.invasion;
-        const fighting = !!(R.fighting && sim.stepCount - R.fighting < 4);
-        const c = band('rescue', Sim.figures(R.men, R.size / 40, 40), R.x, R.y, 'legion', fighting, inv ? inv.x < R.x : false, 40, { sx: 0.5, sy: 0.45, cols: 8 });
-        g.fillStyle(0xffd23f, 1); g.fillCircle(c.x - 32, c.top + 3, 5);
       }
       for (const [id, w] of this.warImgs) if (!seen.has(id)) { w.imgs.forEach(i => i.destroy()); this.warImgs.delete(id); }
       // Buildings being wrecked: a red damage bar and flying splinters.
@@ -1217,16 +1271,21 @@
           g.fillStyle(m % 2 ? 0x8b5a3a : 0xffd23f, 1); g.fillRect(c.x + Math.cos(a) * rr, c.y - 10 + Math.sin(a) * rr * 0.5 - rr * 0.6, 3, 3);
         }
       }
-      // Rally flags, with a player-coloured ring and the legion's sight circle.
-      sim.players.forEach((p, i) => {
-        let img = this.flagImgs[i];
-        if (!p.rally) { if (img) img.setVisible(false); return; }
-        if (!img) img = this.flagImgs[i] = this.w(this.add.image(0, 0, 'rally'));
-        this.place(img, 'rally', p.rally.x, p.rally.y).setVisible(true).setDepth(depthAt(p.rally.x, p.rally.y) + 6);
-        const c = isoC(p.rally.x, p.rally.y);
-        g.lineStyle(3, PCOL[i], 0.9); g.strokeEllipse(c.x, c.y, 34, 16);
-        g.lineStyle(1.5, PCOL[i], 0.35); g.strokePoints(this.auraPts({ x: p.rally.x, y: p.rally.y, w: 1, h: 1, r: CFG.army.sight }, iso), true);
+      // Each legion's standard: flag, player-coloured ring, its number (I, II...) and the sight circle.
+      const flags = sim.forts().filter(f => f.flag);
+      this.flagTexts = this.flagTexts || [];
+      flags.forEach((f, k) => {
+        let img = this.flagImgs[k];
+        if (!img) img = this.flagImgs[k] = this.w(this.add.image(0, 0, 'rally'));
+        this.place(img, 'rally', f.flag.x, f.flag.y).setVisible(true).setDepth(depthAt(f.flag.x, f.flag.y) + 6);
+        const c = isoC(f.flag.x, f.flag.y);
+        g.lineStyle(3, PCOL[f.owner], 0.9); g.strokeEllipse(c.x, c.y, 34, 16);
+        g.lineStyle(1.5, PCOL[f.owner], 0.35); g.strokePoints(this.auraPts({ x: f.flag.x, y: f.flag.y, w: 1, h: 1, r: CFG.army.sight }, iso), true);
+        let t = this.flagTexts[k];
+        if (!t) t = this.flagTexts[k] = this.w(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', color: '#fff', fontStyle: 'bold', backgroundColor: '#00000099' }).setOrigin(0.5, 1).setPadding(3, 0, 3, 0));
+        t.setText(ROMAN_NUM[sim.legionNumber(f)]).setColor(f.owner ? '#9fd0ff' : '#ff9a8a').setPosition(c.x, c.y - 74).setDepth(depthAt(f.flag.x, f.flag.y) + 7).setVisible(true);
       });
+      for (let k = flags.length; k < this.flagImgs.length; k++) { if (this.flagImgs[k]) this.flagImgs[k].setVisible(false); if (this.flagTexts[k]) this.flagTexts[k].setVisible(false); }
       // Scouts' warning: a big pulsing red ring and arrow where the next raid will walk in.
       const sc = sim.scout;
       if (sc) {
@@ -1249,7 +1308,7 @@
         const kind = wk.kind === 'migrant' ? (wk.offroad ? 'baggage' : 'settler') : wk.kind === 'cart' && wk.good && wk.good !== 'grain' ? wk.good + 'cart'
           : wk.kind === 'firefighter' ? (wk.water ? 'firefighter' : 'prefect')
           : wk.kind === 'fighter' ? (wk.stage === 'fight' ? 'fighter' : wk.stage === 'cheer' ? 'dance' : 'prefect')
-          : wk.kind === 'recruit' ? (wk.unit === 'cavalry' ? 'rider' : 'legion') : wk.kind;   // recruits already wear their unit's kit
+          : wk.kind === 'recruit' ? (wk.unit === 'cavalry' ? 'rider' : wk.unit === 'scorpion' ? 'scorpion' : 'legion') : wk.kind;   // recruits already wear their unit's kit
         const still = kind === 'fighter' || kind === 'dance';   // fighting and dancing: no walking, no front/back pictures
         // Walk cycle: 4 frames, faster for carts. Standing still shows frame 0.
         const moving = wk.x !== wk.px || wk.y !== wk.py;
@@ -1319,10 +1378,10 @@
         // Ground-level preview: well square, gold-dotted supply roads, walker roads.
         if (f.type === 'senate') this.drawAura(rg, f, col, 0.16, 0.9);
         if (ARMY_TOOLS.includes(f.type)) this.drawWallArea(i);
-        if (f.type === 'fort_jav' || f.type === 'fort_cav') {
-          // Sight: raiders coming this close to the fort (or the rally flag) get attacked.
-          const fl = this.sim.players[i].rally, R = CFG.army.sight;
-          const c0 = fl ? { x: fl.x + 0.5, y: fl.y + 0.5 } : { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+        if (FORT_TYPES.includes(f.type)) {
+          // Sight: raiders coming this close to the fort get attacked.
+          const R = CFG.army.sight;
+          const c0 = { x: f.x + f.w / 2, y: f.y + f.h / 2 };
           this.drawAura(rg, { x: c0.x - 0.5, y: c0.y - 0.5, w: 1, h: 1, r: R }, col, 0.08, 0.7);
         }
         // Well tool and House tool: every existing well's water area (light blue) so the gaps show.
@@ -1506,21 +1565,28 @@
           g.fillStyle(on ? 0xff2a1a : 0x7a1410, 1); g.fillCircle(p.x, p.y, 4.5);
           g.lineStyle(1.5, 0xffffff, 1); g.strokeCircle(p.x, p.y, 4.5);
         }
-        if (this.sim.rescue && !this.sim.rescue.done) {
-          const p = this.miniPt(this.sim.rescue.x + 0.5, this.sim.rescue.y + 0.5);
-          g.fillStyle(0xffd23f, 1); g.fillRect(p.x - 5, p.y - 5, 10, 10); g.lineStyle(1.5, 0xffffff, 1); g.strokeRect(p.x - 5, p.y - 5, 10, 10);
-        }
         for (const f of this.sim.forts()) {
           const L = f.legion; if (!L) continue;
           const p = this.miniPt(L.x + 0.5, L.y + 0.5);
           g.fillStyle(0xffd23f, 1); g.fillRect(p.x - 3, p.y - 3, 6, 6); g.lineStyle(1, PCOL[f.owner], 1); g.strokeRect(p.x - 3, p.y - 3, 6, 6);
         }
-        this.sim.players.forEach((pl, i) => {
-          if (!pl.rally) return;
-          const p = this.miniPt(pl.rally.x + 0.5, pl.rally.y + 0.5);
-          g.lineStyle(1.5, PCOL[i], 1); g.lineBetween(p.x, p.y, p.x, p.y - 9);
+        for (const f of this.sim.forts()) {
+          if (!f.flag) continue;
+          const p = this.miniPt(f.flag.x + 0.5, f.flag.y + 0.5);
+          g.lineStyle(1.5, PCOL[f.owner], 1); g.lineBetween(p.x, p.y, p.x, p.y - 9);
           g.fillStyle(0xb8322a, 1); g.fillRect(p.x, p.y - 9, 5, 4);
-        });
+        }
+        // Carthage's columns (red) and Rome's bands (gold).
+        if (this.sim.rescue) for (const B of this.sim.rescue.bands) {
+          if (B.men <= 0.5) continue;
+          const p = this.miniPt(B.x + 0.5, B.y + 0.5);
+          g.fillStyle(0xffd23f, 1); g.fillRect(p.x - 3, p.y - 3, 6, 6); g.lineStyle(1, 0xffffff, 1); g.strokeRect(p.x - 3, p.y - 3, 6, 6);
+        }
+        const rf = !this.sim.rescue && this.sim.rescueFrom;
+        if (rf) {
+          const p = this.miniPt(rf.x + 0.5, rf.y + 0.5), pulse = 0.5 + 0.5 * Math.sin(t / 180);
+          g.lineStyle(3, 0xffd23f, 1); g.strokeCircle(p.x, p.y, 7 + 5 * pulse);
+        }
         const sc = this.sim.scout;
         if (sc) {
           const p = this.miniPt(sc.x + 0.5, sc.y + 0.5), M = this.mini;
@@ -1568,11 +1634,14 @@
           // Job shares roll up one at a time; goods slide past like a ticker.
           pct: this.masked(txt(x + 100, 51, '', 13, '#ffb347'), x + 100, 50, 110, 18),
           goods: this.masked(txt(x + 215, 51, '', 13, COLORS.dim), x + 215, 50, 225, 18),
-          tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(2, 2, 2, 2)),
+          // A small faded picture of each building sits behind its key and name.
+          icons: TOOLS.slice(0, 10).map(() => this.u(this.add.image(x, 80, 'grass0').setAlpha(0))),
+          tools: TOOLS.slice(0, 10).map(() => txt(x, 73, '', 10, COLORS.dim).setPadding(1, 3, 1, 3).setStroke('#1d1712', 2)),
           info: txt(x, 99, '', 12, COLORS.dim),
           fire: this.makeFireBadge(i),
           bandit: this.makeAlertBadge(i, 'banditicon', 'BANDITS!', 1, '#2a2430cc'),
           raid: this.makeAlertBadge(i, 'raidicon', 'RAID!', 2, '#7a1410cc'),
+          rescue: this.makeAlertBadge(i, 'eagleicon', 'ROME!', 3, '#6a4a10cc'),
         };
       });
 
@@ -1582,6 +1651,9 @@
         status: txt(640, 92, '', 12, COLORS.dim, 0.5),
       };
       this.progressG = this.u(this.add.graphics());
+      // Tutorial map: the next step, in a gold box just above the minimap.
+      this.tutHint = txt(640, TOP + VIEW_H - 150, '', 15, '#ffe9a8', 0.5).setOrigin(0.5, 1).setFontStyle('bold')
+        .setBackgroundColor('#2a1f12dd').setPadding(12, 6, 12, 6).setStroke('#000', 2).setVisible(false);
       // The gold line between the two halves of a split screen (clipped to the map view).
       this.dividerG = this.u(this.add.graphics());
       const clip = this.make.graphics({}, false);
@@ -1637,6 +1709,20 @@
         g.fillStyle(0xcfd6da); g.fillTriangle(30, 8, 33, 11, 24, 18);        // dagger
         g.generateTexture('banditicon', 40, 40); g.destroy();
       }
+      if (!this.textures.exists('eagleicon')) {
+        // Rome is coming: a gold eagle with spread wings on purple-red.
+        const g = this.make.graphics({}, false);
+        g.fillStyle(0x6a4a10); g.fillCircle(20, 20, 20);
+        g.fillStyle(0x8f2620); g.fillCircle(20, 20, 17);
+        g.fillStyle(0xffd23f);
+        g.fillTriangle(20, 14, 3, 9, 8, 22); g.fillTriangle(20, 14, 37, 9, 32, 22);   // wings
+        g.fillTriangle(5, 12, 9, 25, 14, 18); g.fillTriangle(35, 12, 31, 25, 26, 18);
+        g.fillEllipse(20, 21, 9, 15);                                                  // body
+        g.fillCircle(20, 11, 4); g.fillTriangle(22, 10, 26, 12, 22, 13);               // head + beak
+        g.fillTriangle(15, 28, 25, 28, 20, 35);                                         // tail
+        g.fillStyle(0x8f2620); g.fillRect(14, 30, 12, 2);                              // the perch
+        g.generateTexture('eagleicon', 40, 40); g.destroy();
+      }
       if (!this.textures.exists('raidicon')) {
         const g = this.make.graphics({}, false);
         g.fillStyle(0x7a1410); g.fillCircle(20, 20, 20);
@@ -1689,7 +1775,12 @@
         const raids = (sim0.raids || []).map(r => ({ x: r.x, y: r.y }));
         const sc = sim0.scout;
         const spots = raids.length ? raids : sc ? [sc] : [];
-        this.aimBadge(P.raid, i, spots, raids.length ? (sim0.invasion && !sim0.invasionDone ? 'INVASION!' : 'RAID!' + (raids.length > 1 ? ' x' + raids.length : '')) : 'RAID IN ' + Math.max(0, sc ? sc.month - sim0.month : 0), 'r');
+        this.aimBadge(P.raid, i, spots, raids.length ? (sim0.invasion && !sim0.invasionDone ? (sim0.invasion.fled ? 'CARTHAGE FLEES' : 'CARTHAGE! ' + Math.round(sim0.invasionMen())) : 'RAID!' + (raids.length > 1 ? ' x' + raids.length : '')) : 'RAID IN ' + Math.max(0, sc ? sc.month - sim0.month : 0), 'r');
+        // Rome is coming (then: here) - where its army marches in, then where it fights.
+        const R = sim0.rescue, rf = sim0.rescueFrom;
+        const rs = R ? R.bands.filter(B => B.men > 0.5) : rf && !sim0.invasionDone ? [rf] : [];
+        const romans = R ? Math.round(R.bands.reduce((t2, B) => t2 + B.men, 0)) : 0;
+        this.aimBadge(P.rescue, i, sim0.invasionDone ? [] : rs, R ? (R.cheerUntil ? 'VICTORY!' : 'ROME ' + romans) : 'ROME IN ' + Math.max(0, (sim0.rescueAt || 0) - sim0.month), 'e');
       });
       const sim = this.sim;
       this.panels.forEach((P, i) => {
@@ -1766,8 +1857,15 @@
           const sel = inGroup || (!group && k === cur.tool);
           const label = k === 8 && !inGroup ? 'Industry' : SHORT[type];
           t.setText((k === 9 ? 0 : k + 1) + ' ' + label);
-          t.setBackgroundColor(sel ? PHEX[i] : 'transparent').setColor(sel ? '#fff' : COLORS.dim);
-          t.setX(tx); tx += t.width;
+          t.setBackgroundColor(sel ? PHEX[i] + '66' : 'transparent').setColor(sel ? '#fff' : '#d8cdb8');
+          t.setX(tx);
+          const ic = P.icons[k], key = ICON_ART[type] || type;
+          if (this.textures.exists(key)) {
+            if (ic.texture.key !== key) ic.setTexture(key);
+            const sc = Math.min(30 / ic.height, (t.width + 6) / ic.width);
+            ic.setScale(sc).setPosition(tx + t.width / 2, t.y + t.height / 2).setAlpha(sel ? 1 : 0.5);
+          } else ic.setAlpha(0);
+          tx += t.width;
         });
         // The picked building's price leads the info line.
         const bd = CFG.buildings[TOOLS[cur.tool]];
@@ -1786,7 +1884,8 @@
         this.fitText(P.info, price + homeNote + this.describe(i), 440);
       });
       this.center.month.setText('Month ' + sim.month + '   ·   ' + this.clock(this.playSeconds));
-      this.center.pop.setText('Population ' + sim.totalPop + (sim.endless ? '  (victory!)' : CFG.invasion && sim.invasionAt ? '  ·  INVASION' : ' / ' + GOAL_POP + (CFG.invasion ? ' (invasion)' : '')));
+      const GOAL_POP = goalOf(sim.cfg);
+      this.center.pop.setText('Population ' + sim.totalPop + (sim.endless ? '  (victory!)' : sim.cfg.invasion && sim.invasionAt ? '  ·  INVASION' : ' / ' + GOAL_POP + (sim.cfg.invasion ? ' (invasion)' : '')));
       const g = this.progressG;
       g.clear();
       g.fillStyle(0x3a332b); g.fillRoundedRect(490, 62, 300, 14, 6);
@@ -1804,7 +1903,7 @@
       if (this.testMode) status.push('Test mode');
       if (this.midas) status.push('Endless money');
       if (this.rain) status.push('Low fire risk');
-      if (sim.invasion && !sim.invasionDone) status.unshift('INVASION: ' + Math.round(sim.invasion.men) + ' invaders' + (sim.rescue ? ' · ROMAN ARMY ' + Math.round(sim.rescue.men) : ' · wrecked ' + sim.invasion.wrecked + '/' + CFG.invasion.rescueAfter));
+      if (sim.invasion && !sim.invasionDone) status.unshift('CARTHAGE ' + Math.round(sim.invasionMen()) + (sim.rescue ? '  vs  ROME ' + Math.round(sim.rescue.bands.reduce((t, B) => t + B.men, 0)) : sim.rescueAt ? ' · Rome arrives in ~' + Math.max(0, sim.rescueAt - sim.month) + ' months' : ' · wrecked ' + sim.invasion.wrecked + '/' + CFG.invasion.rescueAfter + ' (then Rome comes)'));
       else if (sim.invasionAt && !sim.invasionDone) status.unshift('Great army arrives in ~' + Math.max(0, sim.invasionAt - sim.month) + ' months' + (sim.scout ? ' from the ' + sim.scout.side.toUpperCase() : ''));
       if (!sim.invasion && sim.raids && sim.raids.length) status.unshift(sim.raids.length > 1 ? sim.raids.length + ' RAIDS!' : 'RAIDERS ATTACKING!');
       else if (sim.raidsActive && !sim.invasion) status.push('Next raid ~' + Math.max(0, sim.nextRaid - sim.month) + ' months' + (sim.scout ? ' from the ' + sim.scout.side.toUpperCase() : ''));
@@ -1812,8 +1911,25 @@
       if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
       else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
-      this.center.status.setText(status.join('   ·   ') || 'Grow both cities together');
+      this.center.status.setText(status.join('   ·   ') || (sim.cfg.tutorialMap ? 'Tutorial map: grow both cities to ' + goalOf(sim.cfg) + ' people' : 'Grow both cities together'));
+      this.updateTutorial();
       this.center.status.setColor(fires || sim.brokeMonths > 0 || (sim.raids && sim.raids.length) ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
+    }
+
+    // Tutorial map: show the first step not done yet; a cheer when one is done.
+    updateTutorial() {
+      const sim = this.sim, on = !!sim.cfg.tutorialMap && this.mode === 'play';
+      this.tutHint.setVisible(on);
+      if (!on) return;
+      let k = this.tutStep || 0;
+      while (k < TUTORIAL.length && TUTORIAL[k][1](sim)) k++;
+      if (k > (this.tutStep || 0)) {
+        this.toast('Well done! ' + (k < TUTORIAL.length ? 'Next: ' + TUTORIAL[k][0] : 'Now grow to ' + goalOf(sim.cfg) + ' people'), 2500, '#3d5a1ecc');
+        this.tutStep = k;
+      }
+      const msg = k < TUTORIAL.length ? 'STEP ' + (k + 1) + '/' + TUTORIAL.length + ':  ' + TUTORIAL[k][0]
+        : 'LAST STEP:  grow both cities to ' + goalOf(sim.cfg) + ' people together (now ' + sim.totalPop + ')';
+      if (this.tutHint.text !== msg) this.tutHint.setText(msg);
     }
 
     // Set a one-line text, cutting it short with … so it stays inside its panel.
@@ -1853,8 +1969,9 @@
           mine: 'Iron mine: must stand on rusty ore. Works only within 5 road tiles of your warehouse (iron goes only there)',
           wall: 'Wall: ' + CFG.buildings.wall.cost + ' + ' + CFG.buildings.wall.stone + ' stone a tile; on a road = free gatehouse. Green = raiders can\'t reach (forest, rock, water count). Ring your Senate: safe + ' + Math.round(CFG.wallTax * 100) + '% tax',
           barracks: 'Barracks: needs a road. Turns warehouse weapons into soldiers (1 each), who march to your forts',
-          fort_jav: 'Javelin fort: no road needed. Holds a legion of ' + CFG.army.legion + ': slow, throws from afar, pikes hurt it less. R / slash = rally flag',
+          fort_jav: 'Javelin fort: no road needed. Holds a legion of ' + CFG.army.legion + ': slow, throws from afar, pikes hurt it less. R / slash = plant the next legion\'s standard',
           fort_cav: 'Cavalry fort: no road needed. Fast legion, hurt more by pikes; its scouts mark where the next raid comes in',
+          fort_sco: 'Scorpion fort: no road needed. Bolt-throwers on wheels: shoot from 6 tiles, very slow, weak up close, +50% vs elephants',
           warehouse: 'Warehouse: stores all goods + spare food; markets fetch food from it. White lines = who can reach it',
           wharf: 'Fishing wharf: part water, part land. Its boat sails to the nearest fish shoal - closer = more fish (4 again = farm)',
           smithery: 'Smithery: works only within 10 road tiles of a warehouse. Iron becomes tools (farms within 10 of a warehouse +50%) or weapons',
@@ -1873,10 +1990,10 @@
       if (this.sim.isGate(b)) return 'Gatehouse (' + CFG.players[b.gate].name + ') - your people and carts pass, raiders do not. Clear removes the gate, keeps the road';
       if (b.type === 'road') return 'Road' + whose + noRoad;
       if (b.type === 'wall') return 'Wall' + whose + (this.sim.players[b.owner].walled ? '  ·  your Senate is WALLED IN (safe from raids, +' + Math.round(CFG.wallTax * 100) + '% tax)' : '  ·  ring round your Senate not closed yet');
-      if (b.type === 'fort_jav' || b.type === 'fort_cav') {
+      if (FORT_TYPES.includes(b.type)) {
         const L = b.legion, raid = L && this.sim.raids.find(r => r.id === L.raid);
-        const fl = this.sim.players[b.owner].rally;
-        return CFG.buildings[b.type].name + whose + '  ·  soldiers ' + Math.round(b.soldiers) + '/' + CFG.army.legion + (b.coming ? ' (+' + b.coming + ' coming)' : '') + (b.reserve ? ' (+' + b.reserve + ' waiting for the standard)' : '') +
+        const fl = b.flag;
+        return CFG.buildings[b.type].name + ' ' + ROMAN_NUM[this.sim.legionNumber(b)] + whose + '  ·  soldiers ' + Math.round(b.soldiers) + '/' + CFG.army.legion + (b.coming ? ' (+' + b.coming + ' coming)' : '') + (b.reserve ? ' (+' + b.reserve + ' waiting for the standard)' : '') +
           '  ·  ' + (raid ? 'FIGHTING RAIDERS' : L ? (fl ? 'guarding the rally flag' : 'marching home') : b.soldiers < CFG.army.minSoldiers ? 'needs ' + CFG.army.minSoldiers + ' soldiers to march (barracks + weapons)' : fl ? 'off to the rally flag' : 'guarding the fort') + fire;
       }
       if (b.type === 'house') {
@@ -1990,7 +2107,8 @@
       this.overlay.setVisible(true);
       this.clearSummary();
       const howTo =
-        (CFG.invasion ? 'GOAL      At ' + CFG.invasion.startPop + ' people a great army of ' + CFG.invasion.men + ' invaders comes. Beat it (or hold on until Rome\'s army does) to win.\n'
+        (this.sim && this.sim.cfg.tutorialMap ? 'GOAL      TUTORIAL MAP: follow the gold step box. Grow both cities to ' + this.sim.cfg.winPopulation + ' people. No walls, army, bandits or raids here.\n'
+          : CFG.invasion ? 'GOAL      At ' + CFG.invasion.startPop + ' people a great army of ' + CFG.invasion.men + ' invaders comes. Beat it (or hold on until Rome\'s army does) to win.\n'
           : 'GOAL      Grow both cities to ' + CFG.winPopulation + ' people in total. You win or lose together.\n') +
         '               You lose if BOTH players stay in debt for ' + CFG.brokeMonthsToLose + ' months.\n\n' +
         'ROADS     The stone main road crosses the map. Settlers walk in along it.\n' +
@@ -2039,7 +2157,9 @@
         this.ovTitle.setText('CIVITAS: TWO HILLS OF ROME');
         this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : '') + (this.rain ? '   [RAIN: low fire risk]' : ''));
         this.fitHowTo(howTo, 150);
-        this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');
+        const tut = this.mapKind === 'tutorial';
+        this.ovKey.setText('MAP:  ' + (tut ? '[1 TUTORIAL]' : ' 1 Tutorial ') + '   ' + (tut ? ' 2 Full game ' : '[2 FULL GAME]') +
+          '     ·     Click the game once, then Space or Enter to start  ·  M music');
       } else if (kind === 'help') {
         this.ovSub.setY(110);
         this.ovTitle.setText('How to play');
@@ -2049,7 +2169,7 @@
       } else if (kind === 'menu') {
         this.ovSub.setY(110);
         this.ovTitle.setText('Paused');
-        this.ovSub.setText('Month ' + this.sim.month + '  ·  ' + this.sim.totalPop + ' / ' + GOAL_POP + ' people');
+        this.ovSub.setText('Month ' + this.sim.month + '  ·  ' + this.sim.totalPop + ' / ' + goalOf(this.sim.cfg) + ' people');
         this.ovKey.setText('W/S or ↑/↓ choose  ·  Space or Enter pick  ·  Esc back to the game');
         this.menuSel = 0; this.confirming = null;
         this.drawMenu();

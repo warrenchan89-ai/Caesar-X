@@ -44,6 +44,8 @@ window.CONFIG = {
 
   // ---------------- WIN AND LOSE ----------------
   winPopulation: 2500,      // both cities added together
+  // Map 1 on the title screen: learn the basics. No walls, army, bandits, raids or invasion.
+  tutorial: { winPopulation: 1500, noBuild: ['wall', 'barracks', 'fort_jav', 'fort_cav', 'fort_sco'] },
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
@@ -92,20 +94,32 @@ window.CONFIG = {
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
   // The great invasion: the end of the game. Beat the invaders (or let Rome's army do it) to win.
   invasion: {
-    startPop: 2000,        // both cities together: a great army is sighted...
+    startPop: 2000,        // both cities together: Carthage's army is sighted...
     warnMonths: 6,         // ...and arrives this many months later
-    men: 2000,             // invaders
-    speed: 0.5,            // tiles per step (slow, it is huge)
-    front: 150,            // only this many fight at once (so it can, in theory, be beaten)
-    wreckPerStep: 12,      // damage to a building per step (100 = a small building)
-    rescueAfter: 8,        // buildings wrecked before the Roman army comes
-    rescueMonths: 12,      // ...or after this many months if they can't reach anything
-    rescueMen: 3000,       // the Roman army (always wins)
+    men: 2000,             // Carthaginians (with war elephants)
+    columns: 7,            // marching in side by side...
+    frontShare: 0.5,       // ...spread along about half of one side of the map
+    elephantsPerColumn: 2, // (looks: elephants lead each column)
+    speed: 0.375,          // tiles per step: half a raid's speed
+    front: 150,            // only this many of a column fight a legion at once (so it can, in theory, be beaten)
+    wreckPerStep: 12,      // damage to a building per step per column (100 = a small building)
+    rescueAfter: 8,        // buildings wrecked before Rome sends its army...
+    rescueMonths: 30,      // ...or after this many months if they can't reach anything
+    rescueDelay: 2,        // months between the "Rome's army is coming" badge and its arrival
+    rescueMen: 2000,       // the Roman army: as big as Carthage's, and it always wins
+    rescueCohorts: 6,      // legionary bands
+    rescueScorpions: 2,    // scorpion batteries (shoot from afar)
+    scorpionShare: 0.15,   // share of the Roman army in the scorpion batteries
+    scorpionRange: 5,
     rescueSpeed: 1.2,
-    rescueAttack: 1.5,
-    fleeAt: 0.3,           // invaders run away once down to this share
+    battleSeconds: 180,    // the battle lasts about 3 minutes (at normal speed)
+    romanLossShare: 0.55,  // Roman losses compared with Carthage's (it swings back and forth)
+    helpShare: 0.15, romanFloor: 0.4,       // a Roman band never drops below this share (Rome always wins)
+    fleeAt: 1 / 3,         // Carthage runs once down to a third
     fleeSpeed: 1.2,
+    cheerSteps: 48,        // the legions cheer (about 12 s) before the victory screen
   },
+
 
   bandits: {
     startPop: 1500,        // no bandits until both cities together have this many people
@@ -155,6 +169,7 @@ window.CONFIG = {
     chaseFactor: 1.5,      // ...and gives up the chase once they are sight x this from the post
     javelin: { speed: 0.5, range: 3, attack: 1, hurt: 0.5 },     // slow, throws from 3 tiles away, pikes hurt them half as much
     cavalry: { speed: 1.5, range: 1, attack: 1.3, hurt: 1.2 },   // fast, hits hard up close, but pikes hurt them more
+    scorpion: { speed: 0.4, range: 6, attack: 1.1, hurt: 1.6, elephants: 1.5 },   // bolt-throwers: shoot from 6 tiles, very slow, weak up close, +50% vs Carthage's elephants
   },
 
   // ---------------- BUILDINGS ----------------
@@ -213,6 +228,7 @@ window.CONFIG = {
     barracks:   { name: 'Barracks',   cost: 150, w: 3, h: 3, workers: 10, fireRate: 1 },
     fort_jav:   { name: 'Javelin fort', cost: 150, w: 3, h: 6, unit: 'javelin' },   // fort + its drill square in front; no road needed, never burns
     fort_cav:   { name: 'Cavalry fort', cost: 200, w: 3, h: 6, unit: 'cavalry' },
+    fort_sco:   { name: 'Scorpion fort', cost: 250, w: 3, h: 6, unit: 'scorpion' },   // bolt-throwers on wheels: long range, slow
 
     // The port: only ONE on the map, on the harbour site (deep water, marked with an anchor).
     // Whoever builds it first owns it, but both players' warehouses cart spare goods to it to sell.

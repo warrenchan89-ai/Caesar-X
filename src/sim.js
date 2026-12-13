@@ -274,6 +274,7 @@
     canPlace(player, type, x, y) {
       const d = this.def(type);
       if (!d) return { ok: false, reason: 'Unknown building' };
+      if (this.cfg.noBuild && this.cfg.noBuild.includes(type)) return { ok: false, reason: 'Not on the tutorial map' };
       // A road built onto your wall turns that wall into a gatehouse (only the road is paid).
       if (type === 'road' && this.inside(x, y)) {
         const wl = this.buildingAt(x, y);
@@ -1920,7 +1921,7 @@
 
     tickBandits() {
       const c = this.cfg.bandits;
-      if (!c) return;
+      if (!c || c.off) return;   // off on the tutorial map
       for (let i = 0; i < this.roadUse.length; i++) if (this.roadUse[i]) this.roadUse[i] *= 0.85;
       if (this.blockade) {
         const bl = this.blockade;
