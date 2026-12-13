@@ -2397,8 +2397,8 @@ def cart3d_draw(ci, cj, u, f=0, load='grain', animal='ox'):
             line(Q(BED[1], b, ZB + 1), Q(.3, b * .8, ZB + 3 if not big else ZB + 4), hx('#5a3a22'))
 
     def draw_animal():
-        if big:   # horse: slimmer, taller, long neck, head held high
-            BA, BB, BW, ZL, ZT = .2, .6, .1, 8, 13
+        if big:   # horse: same build as the cavalry horse (long legs, neck up, head forward)
+            BA, BB, BW, ZL, ZT = .22, .62, .11, 9, 15
             col, dark, mane = hx('#9a5a30'), hx('#3a2214'), hx('#2a1810')
         else:     # ox: low, broad, horns
             BA, BB, BW, ZL, ZT = .14, .52, .14, 5, 11
@@ -2412,11 +2412,11 @@ def cart3d_draw(ci, cj, u, f=0, load='grain', animal='ox'):
         z0, z1 = ZL - bob * .5, ZT - bob * .5
         tail = Q(BA, 0, z1 - 1); line(tail, Q(BA - .08, 0, z1 - 5 + (f in (1, 2))), mane)
         box(BA, BB, -BW, BW, z0, z1, col, dark)
-        if big:
-            box(BB - .06, BB + .04, -.035, .035, z1 - 2, z1 + 5, col, dark)                # neck
-            box(BB + .0, BB + .17, -.035, .035, z1 + 3, z1 + 6, col, dark)                # head
-            line(Q(BB - .05, 0, z1 + 5.5), Q(BB - .02, 0, z1), mane, 1)                   # mane
-            d.point(R(Q(BB + .03, 0, z1 + 7)), fill=dark)                                 # ears
+        if big:   # same neck/head as the cavalry horse
+            box(BB - .07, BB + .05, -.045, .045, z1 - 2, z1 + 6, col, dark)               # neck
+            box(BB - .01, BB + .2, -.04, .04, z1 + 4, z1 + 8, col, dark)                  # head
+            line(Q(BB - .06, 0, z1 + 6.5), Q(BB - .03, 0, z1 + 1), mane, 1)               # mane
+            d.point(R(Q(BB + .02, 0, z1 + 9.5)), fill=dark)                               # ears
         else:
             box(BB - .02, BB + .12, -.05, .05, z1 - 4, z1, hx('#7a4b2e'), dark)             # head, low
             for b in (-.08, .08): line(Q(BB + .02, b * .6, z1), Q(BB + .04, b, z1 + 2), hx('#efe6d2'))   # horns
