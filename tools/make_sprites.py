@@ -2464,11 +2464,11 @@ def rider3d_draw(ci, cj, u, f=0, fight=False):
     col, dark, mane = hx('#7a4424'), hx('#2a1810'), hx('#1a1010')
     BA, BB, BW, ZL, ZT = -.25, .25, .11, 9, 15          # a gallop: legs stretch out in turn
     bob = f % 2
-    gal = [(.08, -.06), (.02, .02), (-.06, .08), (.02, .02)][f % 4]    # front / back leg reach per frame
+    gal = [(.16, -.12), (.03, .03), (-.12, .16), (.03, .03)][f % 4]    # front / back leg reach per frame
     legs = [(BA + .05, -BW + .03, gal[1]), (BA + .05, BW - .03, gal[1] * .6), (BB - .05, -BW + .03, gal[0]), (BB - .05, BW - .03, gal[0] * .6)]
     mid = dep(0, 0)
     def leg(a, b, s):
-        line(Q(a + s, b, 0 if abs(s) < .05 else 1.5), Q(a, b, ZL), dark)
+        line(Q(a + s, b, 0 if abs(s) < .05 else 2.5), Q(a, b, ZL), dark)
     for a, b, s in legs:
         if dep(a, b) <= mid: leg(a, b, s)
     z0, z1 = ZL - bob * .6, ZT - bob * .6
@@ -2499,9 +2499,11 @@ def rider3d_draw(ci, cj, u, f=0, fight=False):
     d.line([(x - 1, y - 9), (x + 1, y - 9)], fill=hx('#c9a24a')); d.point((x, y - 10), fill=hx('#d8382a'))
     hand = (x + side, y - 4)
     if fight and f >= 2:   # thrust the spear forward
-        tip = Q(BB + .75, 0, z1 + 4); d.line([hand, R(tip)], fill=hx('#cfd6da'))
+        tip = Q(BB + .75, 0, z1 + 4); d.line([hand, R(tip)], fill=hx('#8a6a3a')); d.point(R(tip), fill=hx('#cfd6da'))
+        t2 = Q(BB + .7, 0, z1 + 4.2); d.point(R(t2), fill=hx('#cfd6da'))   # silver tip, two pixels long
     else:                  # spear held high, leaning forward
         tip = Q(BA + .55, 0, z1 + 22); d.line([hand, R(tip)], fill=hx('#8a6a3a')); d.point(R(tip), fill=hx('#cfd6da'))
+        t2 = Q(BA + .54, 0, z1 + 21); d.point(R(t2), fill=hx('#cfd6da'))
     if not shield_far: shield()
     for a, b, s in legs:
         if dep(a, b) > mid: leg(a, b, s)
