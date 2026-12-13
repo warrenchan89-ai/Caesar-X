@@ -1556,3 +1556,15 @@ test('scorpion forts get recruits from the barracks too', () => {
 });
 
 console.log(passed + ' tests passed');
+
+test('tutorial lesson fire: one house burns, its neighbours do not catch from it', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  for (let i = 0; i < 4; i++) assert.ok(sim.place(0, 'house', 10 + i, y - 1).ok);
+  const b = sim.lessonFire();
+  assert.ok(b && b.burning && b.lesson);
+  const others = [...sim.buildings.values()].filter(o => o.type === 'house' && o !== b);
+  const before = others.map(o => o.risk);
+  run(sim, 1);
+  others.forEach((o, k) => assert.ok(o.risk - before[k] < CONFIG.fire.spreadRisk, 'no spread from the lesson fire'));
+});

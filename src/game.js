@@ -103,10 +103,10 @@
     { pic: 'tent', key: '3', next: 'mark out houses', text: 'Houses can be up to 2 tiles away from a road. Most other buildings must touch a road (wells don\'t need one).', done: s => own(s, 'house') },
     { pic: 'well', key: '7', next: 'build a well', text: 'Tents need water: build a well close by.', done: s => own(s, 'well') },
     { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm needs at least one square on fertile land (gold outline).', sub: NEXT_TO_ROAD, pic2: 'fertile_sample', pic2label: 'fertile land', fertile: true, done: s => own(s, 'farm') },
-    { pic: 'market', key: '5', next: 'build a market', text: 'A market brings the farm\'s grain to houses near it by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
-    { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'Fires start as towns grow: a prefecture sends out prefects.', done: s => own(s, 'prefecture') },
+    { pic: 'market', key: '5', next: 'build a market', text: 'Build markets near your houses: they hand out the farm\'s grain to houses close by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
+    { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'FIRE! A house is burning. Build a prefecture near it: prefects bring water from a well and put fires out.', fire: true, done: s => own(s, 'prefecture') },
     { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
-    { pic: 'warehouse', key: '8', next: 'build a warehouse', text: 'A warehouse keeps spare food and goods.', done: s => own(s, 'warehouse') },
+    { pic: 'warehouse', key: '8', next: 'build a store', text: 'Build a store (warehouse) near markets and farms: it keeps spare food and hands out goods needed nearby.', done: s => own(s, 'warehouse') },
     { pic: 'wharf', key: '4 4', next: 'catch fish', text: 'Fish: a wharf on the shore. Houses (III) need grain AND fish.', done: s => own(s, 'wharf') },
     { pic: 'quarry', key: '9', next: 'dig for stone', text: 'Stone: a quarry touching grey rocks, near your warehouse.', done: s => own(s, 'quarry') },
     { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
@@ -240,7 +240,7 @@
       // One player (title screen P): only Player 1's city; both key sets move Player 1.
       if (this.solo) cfg = Object.assign({}, cfg, { solo: true });
       this.sim = new Sim(cfg);
-      this.tutStep = 0;
+      this.tutStep = 0; this.tutFireDone = false;
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
       this.peakMood = this.sim.players.map(p => p.mood);
@@ -2175,7 +2175,11 @@
       }
       this.drawFertileHint(TUTORIAL[k] && TUTORIAL[k].fertile && now >= T.ackUntil);
       if (now < T.ackUntil) return;
-      if (T.shown !== k) this.showTutorialStep(k);
+      if (T.shown !== k) {
+        this.showTutorialStep(k);
+        // Prefecture step: a house catches fire, so there's something to put out.
+        if (TUTORIAL[k] && TUTORIAL[k].fire && !this.tutFireDone) { this.tutFireDone = true; sim.lessonFire(); }
+      }
       else if (k >= TUTORIAL.length) { const g = this.tutGoalText(); if (T.text.text !== g) T.text.setText(g); }
     }
 

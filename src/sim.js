@@ -1298,8 +1298,8 @@
         if (b.burning) {
           this.sendFireCrew(b);
           b.burning--;
-          // Fire makes the neighbours more likely to catch.
-          for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
+          // Fire makes the neighbours more likely to catch (not the tutorial's lesson fire).
+          if (!b.lesson) for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
           if (b.burning <= 0) this.burnDown(b);
           continue;
         }
@@ -1316,6 +1316,18 @@
             text: coming ? 'Fire! A prefect is fetching water' : 'Fire! No prefect can bring water - it will spread' });
         }
       }
+    }
+
+    // Tutorial: set one random lived-in house alight so the players learn what a prefecture is for.
+    lessonFire() {
+      const houses = [...this.buildings.values()].filter(b => b.type === 'house' && b.owner >= 0 && !b.burning);
+      if (!houses.length) return null;
+      const lived = houses.filter(b => b.pop > 0);
+      const pool = lived.length ? lived : houses;
+      const b = pool[Math.floor(this.rnd() * pool.length)];
+      b.burning = this.cfg.fire.burnMonths + 1; b.lesson = true;
+      this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: 'Fire! Build a prefecture: its prefects bring water from a well and put the fire out' });
+      return b;
     }
 
     neighbours(b) {
