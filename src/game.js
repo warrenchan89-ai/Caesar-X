@@ -102,13 +102,13 @@
     { pic: 'road5', key: '2', next: 'build a road', text: 'Build a road off the main road. Hold Space to drag it along.', done: s => own(s, 'road') },
     { pic: 'tent', key: '3', next: 'mark out houses', text: 'Houses can be up to 2 tiles away from a road. Most other buildings must touch a road (wells don\'t need one).', done: s => own(s, 'house') },
     { pic: 'well', key: '7', next: 'build a well', text: 'Tents need water: build a well close by.', done: s => own(s, 'well') },
-    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm needs at least one square on fertile land (gold outline).', sub: NEXT_TO_ROAD, pic2: 'fertile_sample', pic2label: 'fertile land', fertile: true, done: s => own(s, 'farm') },
+    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm needs at least one square on fertile land (gold outline).', sub: NEXT_TO_ROAD, pic2: 'fertile_sample', pic2label: 'fertile land', hint: ['FERTILE', 'FERTILE LAND'], done: s => own(s, 'farm') },
     { pic: 'market', key: '5', next: 'build a market', text: 'Build markets near your houses: they hand out the farm\'s grain to houses close by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
     { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'FIRE! A house is burning. Build a prefecture near it: prefects bring water from a well and put fires out.', fire: true, done: s => own(s, 'prefecture') },
     { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
     { pic: 'warehouse', key: '8', next: 'build a store', text: 'Build a store (warehouse) near markets and farms: it keeps spare food and hands out goods needed nearby.', sub: 'Stores send goods to each other on fast carts, any distance.', done: s => own(s, 'warehouse') },
     { pic: 'wharf', key: '4 4', next: 'catch fish', text: 'Fish: a wharf on the shore. Houses (III) need grain AND fish.', done: s => own(s, 'wharf') },
-    { pic: 'quarry', key: '9', next: 'dig for stone', text: 'Stone: a quarry touching grey rocks, near your warehouse.', done: s => own(s, 'quarry') },
+    { pic: 'quarry', key: '9', next: 'dig for stone', text: 'A quarry touching grey rocks (in gold) gives stone for your Senate (and walls in the full game).', sub: 'Put it near your store: quarries cart stone there.', pic2: 'rock0', pic2label: 'grey rocks', hint: ['ROCK', 'GREY ROCKS'], done: s => own(s, 'quarry') },
     { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
     { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your warehouse. Earns once both cities have one.', solo: 'A trading post near your warehouse. Traders pay you.', done: s => own(s, 'tradepost') },
     { pic: 'port', key: '0 0 0', next: 'build the port', text: 'Optional: the port at the gold PORT SITE sells spare goods.', done: s => own(s, 'port') || s.totalPop >= 1200 },
@@ -2095,7 +2095,7 @@
       T.pic2.setVisible(!!p2); T.pic2L.setText(p2 ? st.pic2label : '');
       T.text.setWordWrapWidth(T.W - 132 - (p2 ? 96 : 0));
       if (p2) {
-        T.pic2.setTexture(st.pic2).setScale(1.8);
+        T.pic2.setTexture(st.pic2).setScale(Math.min(1.8, 78 / this.textures.get(st.pic2).getSourceImage().width, 52 / this.textures.get(st.pic2).getSourceImage().height));
         
         T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
       }
@@ -2106,18 +2106,20 @@
       this.tweens.add({ targets: T.box, x: T.cx, alpha: 1, duration: 350, ease: 'Cubic.out' });
     }
 
-    // Farm step: a pulsing gold outline on the fertile land near your cursor, with a label.
-    drawFertileHint(on) {
+    // Farm / quarry steps: a pulsing gold patch on the nearest fertile land or grey rocks, with a label.
+    drawTerrainHint(hint) {
+      const on = !!hint;
       if (!this.tutG || !this.tutG.scene) {
-        this.tutG = this.w(this.add.graphics()).setDepth(4);
-        this.tutLabel = this.w(this.add.text(0, 0, 'FERTILE LAND', { fontFamily: FONT, fontSize: '15px', color: '#fff6c0', fontStyle: 'bold', backgroundColor: '#3d4a14cc' })
+        this.tutG = this.w(this.add.graphics()).setDepth(800000);   // over rocks and trees, so the patch always shows
+        this.tutLabel = this.w(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', color: '#fff6c0', fontStyle: 'bold', backgroundColor: '#3d4a14cc' })
           .setOrigin(0.5, 1).setPadding(6, 2, 6, 2).setDepth(900002));
       }
       const g = this.tutG; g.clear(); this.tutLabel.setVisible(false);
       if (!on) return;
-      const sim = this.sim, c = this.cursors[0], F = Sim.TERRAIN.FERTILE;
-      // The fertile patch nearest your cursor (anywhere on the map), found once per cursor spot.
-      const key = c.x + ',' + c.y;
+      const sim = this.sim, c = this.cursors[0], F = Sim.TERRAIN[hint[0]];
+      this.tutLabel.setText(hint[1]);
+      // The patch nearest your cursor (anywhere on the map), found once per cursor spot.
+      const key = hint[0] + c.x + ',' + c.y;
       if (this.fertileKey !== key) {
         this.fertileKey = key;
         let best = null;
@@ -2141,7 +2143,7 @@
         this.fertilePatch = { best, patch };
       }
       const { best, patch } = this.fertilePatch;
-      const a = 0.25 + 0.2 * Math.sin(this.time.now / 260);
+      const a = 0.2 + 0.15 * Math.sin(this.time.now / 260);
       g.fillStyle(0xffd23f, a);
       for (const t of patch) g.fillPoints(this.diamondPts(t.x, t.y, 1, 1, 0.06), true);
       if (best) { const p = isoC(best.x, best.y); this.tutLabel.setPosition(p.x, p.y - 14).setVisible(true); }
@@ -2173,7 +2175,7 @@
         this.tweens.add({ targets: T.box, scale: 1.06, yoyo: true, duration: 140 });
         return;
       }
-      this.drawFertileHint(TUTORIAL[k] && TUTORIAL[k].fertile && now >= T.ackUntil);
+      this.drawTerrainHint(TUTORIAL[k] && now >= T.ackUntil ? TUTORIAL[k].hint : null);
       if (now < T.ackUntil) return;
       if (T.shown !== k) {
         this.showTutorialStep(k);
