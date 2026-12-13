@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - GROUND PAINTER
+//  CIVITAS: TWO HILLS OF ROME - GROUND PAINTER
 // ---------------------------------------------------------------------
 //  Paints the whole map's ground once, pixel by pixel, so terrain blends
 //  naturally instead of showing square tiles:

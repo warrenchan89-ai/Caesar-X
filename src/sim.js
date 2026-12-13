@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - CITY SIMULATION (the rules of the game)
+//  CIVITAS: TWO HILLS OF ROME - CITY SIMULATION (the rules of the game)
 // ---------------------------------------------------------------------
 //  This file knows nothing about drawing or keys. It keeps track of the
 //  map, roads, buildings, walkers, people and money. Time moves in two

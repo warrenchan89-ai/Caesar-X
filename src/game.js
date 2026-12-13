@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - SCREEN, DRAWING AND CONTROLS
+//  CIVITAS: TWO HILLS OF ROME - SCREEN, DRAWING AND CONTROLS
 // ---------------------------------------------------------------------
 //  Uses Phaser (a free game library) to draw the map and read the
 //  keyboard. All game rules live in sim.js; all numbers in config.js;
@@ -2036,7 +2036,7 @@
       this.ovBody.setText('').setScale(1).setY(150);
       if (kind === 'title') {
         this.ovSub.setY(110);
-        this.ovTitle.setText('CAESAR X');
+        this.ovTitle.setText('CIVITAS: TWO HILLS OF ROME');
         this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : '') + (this.rain ? '   [RAIN: low fire risk]' : ''));
         this.fitHowTo(howTo, 150);
         this.ovKey.setText('Click the game once, then press Space or Enter to start  ·  M music on/off');

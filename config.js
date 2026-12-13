@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - GAME SETTINGS
+//  CIVITAS: TWO HILLS OF ROME - GAME SETTINGS
 // ---------------------------------------------------------------------
 //  This is the ONE file to edit when you want to tune the game.
 //  Change a number, save the file, then refresh the browser page.

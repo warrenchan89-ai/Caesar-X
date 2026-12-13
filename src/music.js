@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - MUSIC
+//  CIVITAS: TWO HILLS OF ROME - MUSIC
 // ---------------------------------------------------------------------
 //  Original background music, played by the browser while you play. The
 //  tunes are written here; the instruments are short recordings of real

@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - WALLS, RAIDS AND THE ARMY (more rules for sim.js)
+//  CIVITAS: TWO HILLS OF ROME - WALLS, RAIDS AND THE ARMY (more rules for sim.js)
 // ---------------------------------------------------------------------
 //  Walls: raiders walk in from the map edge. Walls, gatehouses (a wall
 //  placed on a road), forest, rock and water stop them. Anything they
