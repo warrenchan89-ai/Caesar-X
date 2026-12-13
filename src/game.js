@@ -57,6 +57,10 @@
   const INDUSTRY = ['quarry', 'mine', 'warehouse', 'smithery'];
   const GOOD_COL = { stone: 0xe4ddd0, iron: 0xc0603a, tools: 0x9a6a3e, weapons: 0xb8322a, grain: 0xffd23f, fish: 0x7cc4f0 };
   const HOUSE_ART = ['tent', 'hovel', 'house', 'villa'];
+  // Scorpion pictures by grid direction: e (+x) is scorpion0, the others scorpion_w0 / _s0 / _n0.
+  const gridFace = d => !d || (Math.abs(d[0]) < 1e-6 && Math.abs(d[1]) < 1e-6) ? 'e'
+    : Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 'e' : 'w') : (d[1] >= 0 ? 's' : 'n');
+  const scoKey = (base, d, f) => { const fc = gridFace(d); return base + (fc === 'e' ? '' : '_' + fc) + f; };
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
@@ -169,6 +173,7 @@
       this.harbourImg = this.harbourG = this.harbourLabel = this.shipImg = this.shipImgs = null;
       this.banditG = this.banditShow = this.lastFightSpots = null;
       this.fishG = this.flocks = null;
+      this.warG = this.wallG = this.scoutLabel = this.fxLow = null; this.shots = []; this.impacts = []; this.shotNext = new Map();
       this.warG = this.wallG = this.scoutLabel = null; this.wallKey = ''; this.warImgs = new Map(); this.flagImgs = [];
       // Secret test mode (type CAESAR on the title screen) uses the old, easy fires.
       let cfg = this.testMode ? Object.assign({}, CFG, { fire: Object.assign({}, CFG.fire, CFG.testModeFire) }) : CFG;
@@ -1195,7 +1200,12 @@
         let w = this.warImgs.get(id);
         if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
         const moving = Math.hypot(x - w.x, y - w.y) > 0.02;
-        w.x += (x - w.x) * k; w.y += (y - w.y) * k;
+        // Scorpions face one of the four grid directions: at their target, else the way they roll.
+        if (kind === 'scorpion') {
+          const aim = form && form.aim;
+          if (aim) w.face = [aim.x - x, aim.y - y]; else if (moving) w.face = [x - w.x, y - w.y];
+        }
+        if (form && form.snap) { w.x = x; w.y = y; } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
         if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
         while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
         while (w.imgs.length > n) w.imgs.pop().destroy();
@@ -1204,12 +1214,17 @@
         const sx = form ? form.sx : 0.55, sy = form ? form.sy : 0.55;
         w.imgs.forEach((img, m) => {
           const ox = (m % cols - (cols - 1) / 2) * sx, oy = (Math.floor(m / cols) - (rows - 1) / 2) * sy + (form ? 0 : (m % 2) * 0.15);
-          const fx = w.x + ox, fy = w.y + oy;
+          let fx = w.x + ox, fy = w.y + oy, ang = 0;
+          if (form && form.loose) { fx += Math.sin(m * 2.3) * 0.5; fy += Math.cos(m * 1.7) * 0.4; }
+          // Knocked flying by an elephant: half the men are thrown aside and lie down, then get up and re-form.
+          const kn = form && form.knock != null && m % 2 === 0 ? 1 - form.knock : 0;
+          if (kn > 0) { const a = m * 2.4; fx += Math.cos(a) * 0.9 * kn; fy += Math.sin(a) * 0.6 * kn; ang = (m % 4 ? 80 : -80) * Math.min(1, kn * 1.6); }
           const anim = (moving || fighting || cheering) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
-          const key = (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
+          const key = kind === 'scorpion' ? scoKey(fighting ? 'scorpionhit' : 'scorpion', w.face, f)
+            : (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
           this.place(img, key, fx, fy);
-          img.setFlipX(faceLeft).setDepth(depthAt(fx, fy) + 7);
+          img.setFlipX(kind === 'scorpion' ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
         });
         // strength bar
         const c = isoC(w.x, w.y);
@@ -1227,9 +1242,20 @@
         const left = near && !r.fleeing ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
         if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size)); continue; }
         // A Carthaginian column: spearmen in a block, war elephants out in front.
-        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, { sx: 0.5, sy: 0.45, cols: 4 });
+        // Fleeing: the ranks break and the men scatter.
+        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, r.fleeing ? { sx: 0.95, sy: 0.85, cols: 4, loose: true } : { sx: 0.5, sy: 0.45, cols: 4 });
         const el = Math.ceil((r.elephants || 0) * r.men / r.size);
-        if (el > 0) band('e' + r.id, el, r.x + (left ? -1.6 : 1.6), r.y + 0.3, 'elephant', fighting, left, r.elephants, { sx: 1.4, sy: 1.2, cols: 2 });
+        if (el > 0) {
+          // Elephant charge: out to the Roman band and back again.
+          let ex = r.x + (left ? -1.6 : 1.6), ey = r.y + 0.3, charging = false, eLeft = left;
+          const B = r.charge && sim.rescue && sim.rescue.bands.find(b => b.id === r.charge.target);
+          if (B) {
+            const p = Math.min(1, (sim.stepCount - r.charge.start + Math.min(1, sim.stepClock / CFG.walkerStepSeconds)) / CFG.invasion.chargeSteps);
+            const d = p < 0.5 ? p * 2 : 2 - p * 2;
+            ex += (B.x - ex) * d * 0.95; ey += (B.y - ey) * d * 0.95; charging = p < 0.5; eLeft = p < 0.5 ? B.x < r.x : B.x > r.x;
+          }
+          band('e' + r.id, el, ex, ey, 'elephant', fighting || charging, eLeft, r.elephants, { sx: 1.4, sy: 1.2, cols: 2, snap: !!B });
+        }
       }
       // Rome's army: legionary cohorts and scorpion batteries; they cheer when Carthage flees.
       if (sim.rescue) for (const B of sim.rescue.bands) {
@@ -1240,8 +1266,10 @@
         const fighting = !cheering && !!(B.fighting && sim.stepCount - B.fighting < 4);
         const n = sco ? Sim.figures(B.men, B.size / 3, 3) : Sim.figures(B.men, B.size / 16, 16);
         const kind = cheering && !sco ? 'legioncheer' : sco ? 'scorpion' : 'roman';
-        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3 } : { sx: 0.5, sy: 0.45, cols: 4 }, cheering);
+        const knock = B.knocked && sim.stepCount - B.knocked < 16 ? (sim.stepCount - B.knocked) / 16 : null;
+        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3, aim: fighting && tgt ? tgt : null } : { sx: 0.5, sy: 0.45, cols: 4, knock }, cheering);
         g.fillStyle(0xffd23f, 1); g.fillCircle(c.x - 32, c.top + 3, 5);
+        if (sco && fighting && tgt) this.volley(B.id, 'bolt', B, tgt, 3);
       }
       for (const f of sim.forts()) {
         const L = f.legion;
@@ -1264,10 +1292,12 @@
         const fighting = !!(L.fighting && sim.stepCount - L.fighting < 4);
         const w = this.warImgs.get('f' + f.id);
         const left = raid ? raid.x < L.x : w ? L.x < w.x - 0.01 : false;
-        const c = band('f' + f.id, Sim.figures(f.soldiers, per, most), L.x, L.y, kind, fighting, left, most, form);
+        const c = band('f' + f.id, Sim.figures(f.soldiers, per, most), L.x, L.y, kind, fighting, left, most, sco && fighting && raid ? Object.assign({}, form, { aim: raid }) : form);
+        if (fighting && raid && !cav) this.volley('f' + f.id, sco ? 'bolt' : 'javelin', L, raid, sco ? 2 : 4);
         g.fillStyle(PCOL[f.owner], 1); g.fillCircle(c.x - 32, c.top + 3, 5);
       }
       for (const [id, w] of this.warImgs) if (!seen.has(id)) { w.imgs.forEach(i => i.destroy()); this.warImgs.delete(id); }
+      this.drawShots(g, now);
       // Buildings being wrecked: a red damage bar and flying splinters.
       for (const b of sim.buildings.values()) {
         if (!b.raided || sim.stepCount - b.raided > 6 || b.hp == null) continue;
@@ -1328,7 +1358,9 @@
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        const key = kind + (!still && wk.kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
+        if (kind === 'scorpion' && (mx || my)) wk.gface = [mx, my];
+        const key = kind === 'scorpion' ? scoKey('scorpion', wk.gface, frame)
+          : kind + (!still && wk.kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
         // Slow walkers (people on foot) spread one tile over several steps.
@@ -1349,7 +1381,7 @@
         this.place(img, key, x, y);
         img.y -= hop;
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX(wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
+        img.setFlipX(kind === 'scorpion' ? false : wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -1947,6 +1979,81 @@
       const msg = k < TUTORIAL.length ? 'STEP ' + (k + 1) + '/' + TUTORIAL.length + ':  ' + step
         : 'LAST STEP:  grow ' + (sim.cfg.solo ? 'your city' : 'both cities') + ' to ' + goalOf(sim.cfg) + ' people together (now ' + sim.totalPop + ')';
       if (this.tutHint.text !== msg) this.tutHint.setText(msg);
+    }
+
+    // ---- Missiles: javelins arc over and stick in the ground; scorpion bolts fly flat and hit
+    // with a burst of dust and smoke and leave a scorch mark (Warren 2026-12-13).
+    volley(id, kind, from, to, n) {
+      const now = this.time.now;
+      if (this.paused || now < (this.shotNext.get(id) || 0)) return;
+      const gap = (kind === 'bolt' ? 900 : 600) / Math.max(1, this.speed);
+      this.shotNext.set(id, now + gap * (0.8 + Math.random() * 0.4));
+      const a = isoC(from.x, from.y), b = isoC(to.x, to.y);
+      for (let m = 0; m < n; m++) {
+        const sx = a.x + (Math.random() - 0.5) * 40, sy = a.y - (kind === 'bolt' ? 26 : 20) + (Math.random() - 0.5) * 14;
+        const tx = b.x + (Math.random() - 0.5) * 50, ty = b.y + (Math.random() - 0.5) * 22;
+        const dist = Math.hypot(tx - sx, ty - sy);
+        this.shots.push({ kind, sx, sy, tx, ty, t0: now + m * 90, dur: (kind === 'bolt' ? 0.9 : 2.2) * dist / Math.max(1, this.speed) + 120,
+          arc: kind === 'bolt' ? dist * 0.06 : dist * 0.35 });
+      }
+      if (this.shots.length > 400) this.shots.splice(0, this.shots.length - 400);
+    }
+
+    drawShots(g, now) {
+      if (!this.fxLow) this.fxLow = this.w(this.add.graphics()).setDepth(5);   // scorch marks lie on the ground
+      const lo = this.fxLow; lo.clear();
+      const keep = [];
+      for (const s of this.shots) {
+        const t = (now - s.t0) / s.dur;
+        if (t < 0) { keep.push(s); continue; }
+        if (t >= 1) {
+          if (s.kind === 'bolt') this.impacts.push({ x: s.tx, y: s.ty, t0: now, seed: Math.random() * 1000 });
+          else this.impacts.push({ x: s.tx, y: s.ty, t0: now, stuck: true, ang: Math.atan2(s.ty - s.sy, s.tx - s.sx) });
+          continue;
+        }
+        keep.push(s);
+        const pos = u => ({ x: s.sx + (s.tx - s.sx) * u, y: s.sy + (s.ty - s.sy) * u - s.arc * 4 * u * (1 - u) });
+        const p = pos(t), q = pos(Math.min(1, t + 0.03));
+        const ang = Math.atan2(q.y - p.y, q.x - p.x), L = s.kind === 'bolt' ? 26 : 22;
+        const bx = p.x - Math.cos(ang) * L, by = p.y - Math.sin(ang) * L;
+        if (s.kind === 'bolt') {
+          g.lineStyle(5, 0x3a2418, 1); g.lineBetween(bx, by, p.x, p.y);
+          g.lineStyle(3, 0x8a5a32, 1); g.lineBetween(bx, by, p.x, p.y);
+          g.fillStyle(0xdfe6ea, 1);
+          g.fillTriangle(p.x + Math.cos(ang) * 7, p.y + Math.sin(ang) * 7, p.x - Math.sin(ang) * 3.5, p.y + Math.cos(ang) * 3.5, p.x + Math.sin(ang) * 3.5, p.y - Math.cos(ang) * 3.5);
+        } else {
+          g.lineStyle(2.5, 0x8a6a3a, 1); g.lineBetween(bx, by, p.x, p.y);
+          g.lineStyle(2.5, 0xdfe6ea, 1); g.lineBetween(p.x, p.y, p.x + Math.cos(ang) * 4, p.y + Math.sin(ang) * 4);
+        }
+      }
+      this.shots = keep;
+      const live = [];
+      for (const m of this.impacts) {
+        const age = (now - m.t0) / 1000 * Math.max(1, this.speed);
+        if (m.stuck) {                       // a javelin stuck in the ground, fading after a while
+          if (age > 2.5) continue; live.push(m);
+          const a = 1 - Math.max(0, age - 1.8) / 0.7, ang = Math.min(Math.max(m.ang, 0.6), 2.5);
+          g.lineStyle(2.5, 0x8a6a3a, a); g.lineBetween(m.x, m.y, m.x - Math.cos(ang) * 16, m.y - Math.sin(ang) * 16);
+          continue;
+        }
+        if (age > 3.5) continue; live.push(m);
+        // scorch mark on the ground
+        lo.fillStyle(0x3a2c1c, 0.45 * (1 - age / 3.5)); lo.fillEllipse(m.x, m.y, 30, 11);
+        if (age < 0.5) {                    // flying dust
+          for (let k = 0; k < 10; k++) {
+            const an = Math.PI + (k / 9) * Math.PI, v = 6 + 30 * age + (k * 7 + m.seed) % 9;
+            g.fillStyle(0x7a5c3a, 1 - age * 2); g.fillRect(m.x + Math.cos(an) * v, m.y + Math.sin(an) * v * 0.6, 3, 3);
+          }
+        }
+        if (age < 2.6) {                    // smoke rising and spreading, then fading
+          for (let k = 0; k < 6; k++) {
+            const r = 6 + k % 3 * 2 + age * 6, gx = m.x + Math.sin(m.seed + k * 2.1) * (8 + age * 6), gy = m.y - 6 - age * 16 - k * 3;
+            const c = 0xb8b0a2 - (k % 2) * 0x101010;
+            g.fillStyle(c, Math.max(0, 0.75 - age * 0.29)); g.fillCircle(gx, gy, r);
+          }
+        }
+      }
+      this.impacts = live.slice(-200);
     }
 
     // Set a one-line text, cutting it short with … so it stays inside its panel.
