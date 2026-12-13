@@ -61,6 +61,9 @@
   const gridFace = d => !d || (Math.abs(d[0]) < 1e-6 && Math.abs(d[1]) < 1e-6) ? 'e'
     : Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 'e' : 'w') : (d[1] >= 0 ? 's' : 'n');
   const scoKey = (base, d, f) => { const fc = gridFace(d); return base + (fc === 'e' ? '' : '_' + fc) + f; };
+  // Soldiers, elephants and carts are drawn on the grid in the same 4 facings.
+  const GRID_KINDS = new Set(['scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart']);
+  const GRID_KEY = /^(scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
@@ -112,7 +115,7 @@
     { pic: 'mine', key: '9 9', next: 'dig for iron', text: 'An iron mine sits on rusty ore (in gold). Iron is the raw material for the smithery.', sub: 'It needs a store within 5 road tiles too: build one nearby.', pic2: 'ore0', pic2label: 'iron ore', hint: ['ORE', 'IRON ORE'], done: s => own(s, 'mine') },
     { pic: 'smithery', key: '9 9 9', next: 'build a smithery', text: 'A smithery turns iron into tools (farms grow 50% more) and weapons for soldiers.', sub: 'Build it within 10 road tiles of a store with iron.', done: s => own(s, 'smithery') },
     { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything in its gold circle: tax, mood, house levels, farm and quarry output.', sub: 'Two players: let both Senates\' circles touch to LINK the cities, sharing prefects, water, markets and stores.', soloSub: '', done: s => own(s, 'senate') },
-    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your store: traders ride the main road between both players\' posts, selling food your markets can fetch.', sub: 'Once both cities have one, both earn money every month (more the further apart).', solo: 'A trading post near your store: traders pay you and sell food your markets can fetch.', soloSub: '', done: s => own(s, 'tradepost') },
+    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your store: traders ride the main road to both players\' posts and sell each one grain and fish.', sub: 'Markets near the post fetch that food for their houses. Once both cities have a post, both earn money every month (more the further apart).', solo: 'A trading post near your store: traders pay you, and sell it grain and fish.', soloSub: 'Markets near the post fetch that food for their houses.', done: s => own(s, 'tradepost') },
     { pic: 'port', key: '0 0 0', next: 'build the port', text: 'Optional: the port at the gold PORT SITE sells spare goods.', done: s => own(s, 'port') || s.totalPop >= 1200 },
   ];
   const LEGION_PER = 6;   // soldiers per figure drawn in a legion (16 figures = a full 96)
@@ -132,31 +135,31 @@
       { name: 'Bandit', side: 'Enemy', walk: 'bandit', stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3, note: SIDE_ONLY },
     ],
     'Soldiers': [
-      { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
-        acts: [{ label: 'throw', key: 'legionthrow', rate: 120 }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
-      { name: 'Cavalry', side: 'Your legion', walk: 'rider', stats: 'Speed ' + A.cavalry.speed + ' · range ' + A.cavalry.range + ' · attack ' + A.cavalry.attack + ' · pikes hurt x' + A.cavalry.hurt, scale: 1.6, rate: 90,
-        acts: [{ label: 'fight', key: 'riderhit' }], note: SIDE_ONLY },
+      { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', grid: true, stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
+        acts: [{ label: 'throw', key: 'legionthrow', rate: 120 }, { label: 'cheer', key: 'legioncheer', hop: true }] },
+      { name: 'Cavalry', side: 'Your legion', walk: 'rider', grid: true, stats: 'Speed ' + A.cavalry.speed + ' · range ' + A.cavalry.range + ' · attack ' + A.cavalry.attack + ' · pikes hurt x' + A.cavalry.hurt, scale: 1.6, rate: 90,
+        acts: [{ label: 'fight', key: 'riderhit' }] },
       { name: 'Scorpion', side: 'Your legion', walk: 'scorpion', grid: true, stats: 'Speed ' + A.scorpion.speed + ' · range ' + A.scorpion.range + ' · attack ' + A.scorpion.attack + ' · x' + A.scorpion.elephants + ' vs elephants', scale: 1,
         acts: [{ label: 'fire', key: 'scorpionhit', rate: 120 }] },
       { name: 'Legionary', side: 'Rome', walk: 'roman', stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
         acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
-      { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
-        acts: [{ label: 'fight', key: 'raiderhit' }], note: SIDE_ONLY },
-      { name: 'Carthaginian', side: 'Enemy', walk: 'carth', stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
-        acts: [{ label: 'fight', key: 'carthhit' }], note: SIDE_ONLY },
-      { name: 'War elephant', side: 'Enemy', walk: 'elephant', stats: 'Leads each column · charges a band now and then, men fly', scale: 1, rate: 170,
-        acts: [{ label: 'fight', key: 'elephanthit', rate: 170 }], note: SIDE_ONLY },
+      { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', grid: true, stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
+        acts: [{ label: 'fight', key: 'raiderhit' }] },
+      { name: 'Carthaginian', side: 'Enemy', walk: 'carth', grid: true, stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
+        acts: [{ label: 'fight', key: 'carthhit' }] },
+      { name: 'War elephant', side: 'Enemy', walk: 'elephant', grid: true, stats: 'Leads each column · charges a band now and then, men fly', scale: 1, rate: 170,
+        acts: [{ label: 'fight', key: 'elephanthit', rate: 170 }] },
     ],
     'Carts & horses': [
-      { name: 'Farm & food cart (grain)', side: 'Your city', walk: 'cart', ud: true, rate: 90, stats: 'Farm to market, market to market, warehouse', scale: 1.7 },
-      { name: 'Fish cart', side: 'Your city', walk: 'fishcart', ud: true, rate: 90, stats: 'Wharf to market or warehouse', scale: 1.7 },
-      { name: 'Stone cart', side: 'Your city', walk: 'stonecart', ud: true, rate: 90, stats: 'Quarry to warehouse, warehouse to warehouse', scale: 1.7 },
-      { name: 'Iron cart', side: 'Your city', walk: 'ironcart', ud: true, rate: 90, stats: 'Mine to warehouse, on to the smithery', scale: 1.7 },
-      { name: 'Tools cart', side: 'Your city', walk: 'toolscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to farms', scale: 1.7 },
-      { name: 'Weapons cart', side: 'Your city', walk: 'weaponscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to the barracks', scale: 1.7 },
-      { name: 'Settlers\' baggage cart', side: 'Your city', walk: 'baggage', ud: true, rate: 90, stats: 'New families off the road, straight to a house', scale: 1.7 },
-      { name: 'Trade caravan', side: 'Traders', walk: 'caravan', ud: true, rate: 90, stats: 'Rides the main road, stops at each trading post', scale: 1.7 },
-      { name: 'Cavalry horse', side: 'Your legion', walk: 'rider', rate: 90, stats: 'Fast · scouts mark where raids come in', scale: 1.4, note: SIDE_ONLY },
+      { name: 'Farm & food cart (grain)', side: 'Your city', walk: 'cart', grid: true, rate: 90, stats: 'Farm to market, market to market, warehouse', scale: 1.7 },
+      { name: 'Fish cart', side: 'Your city', walk: 'fishcart', grid: true, rate: 90, stats: 'Wharf to market or warehouse', scale: 1.7 },
+      { name: 'Stone cart', side: 'Your city', walk: 'stonecart', grid: true, rate: 90, stats: 'Quarry to warehouse, warehouse to warehouse', scale: 1.7 },
+      { name: 'Iron cart', side: 'Your city', walk: 'ironcart', grid: true, rate: 90, stats: 'Mine to warehouse, on to the smithery', scale: 1.7 },
+      { name: 'Tools cart', side: 'Your city', walk: 'toolscart', grid: true, rate: 90, stats: 'Smithery to warehouse, on to farms', scale: 1.7 },
+      { name: 'Weapons cart', side: 'Your city', walk: 'weaponscart', grid: true, rate: 90, stats: 'Smithery to warehouse, on to the barracks', scale: 1.7 },
+      { name: 'Settlers\' baggage cart', side: 'Your city', walk: 'baggage', grid: true, rate: 90, stats: 'New families off the road, straight to a house', scale: 1.7 },
+      { name: 'Trade caravan', side: 'Traders', walk: 'caravan', grid: true, rate: 90, stats: 'Rides the main road, stops at each trading post', scale: 1.7 },
+      { name: 'Cavalry horse', side: 'Your legion', walk: 'rider', grid: true, rate: 90, stats: 'Fast · scouts mark where raids come in', scale: 1.4 },
       { name: 'Trading post horse & cart', side: 'Your city', walk: 'tradepost', stats: 'Part of the trading post building (stands still)', scale: 1, still: true, one: true },
     ],
   };
@@ -1283,10 +1286,11 @@
           if (kn > 0) { const a = m * 2.4; fx += Math.cos(a) * 0.9 * kn; fy += Math.sin(a) * 0.6 * kn; ang = (m % 4 ? 80 : -80) * Math.min(1, kn * 1.6); }
           const anim = (moving || fighting || cheering) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
-          const key = kind === 'scorpion' ? scoKey(fighting ? 'scorpionhit' : 'scorpion', w.face, f)
-            : (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
+          const base = fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind;
+          const grid = GRID_KINDS.has(kind);
+          const key = grid ? scoKey(base, w.face, f) : base + f;
           this.place(img, key, fx, fy);
-          img.setFlipX(kind === 'scorpion' ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
+          img.setFlipX(grid ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
         });
         // strength bar
         const c = isoC(w.x, w.y);
@@ -1420,8 +1424,9 @@
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        if (kind === 'scorpion' && (mx || my)) wk.gface = [mx, my];
-        const key = kind === 'scorpion' ? scoKey('scorpion', wk.gface, frame)
+        const grid = GRID_KINDS.has(kind);
+        if (grid && (mx || my)) wk.gface = [mx, my];
+        const key = grid ? scoKey(kind, wk.gface, frame)
           : kind + (!still && wk.kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
@@ -1443,7 +1448,7 @@
         this.place(img, key, x, y);
         img.y -= hop;
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX(kind === 'scorpion' ? false : wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
+        img.setFlipX(grid ? false : wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -2357,7 +2362,7 @@
       if (c.one) return [{ label: 'stands still', key: c.walk, still: true, rate: 999 }];
       if (c.grid) {
         // Scorpions are built on the map's grid: 4 real facings.
-        [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: 160 }));
+        [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: c.rate || 160 }));
       } else {
         out.push({ label: '→', key: c.walk, rate: c.rate || 140 });
         out.push({ label: '←', key: c.walk, flip: true, rate: c.rate || 140 });
@@ -2392,6 +2397,9 @@
     // is pinned at the same anchor as in the game, so wide frames (a throw, a flying bolt) don't jump.
     galSpr(key, x, y, sc = 2, flip = false, ang = 0, alpha = 1) {
       const G = this.gal;
+      // Grid-drawn units face the other way with their own picture, not a mirror.
+      const gm = flip && GRID_KEY.exec(key);
+      if (gm) { key = gm[1] + '_w' + gm[2]; flip = false; }
       const s = SPR[key];
       if (!s) return null;
       const refKey = SPR[key.replace(/\d+$/, '0')] ? key.replace(/\d+$/, '0') : key, r = SPR[refKey];

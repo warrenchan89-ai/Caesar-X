@@ -3002,16 +3002,19 @@ for name, (mk, n) in FORT_ART.items():
 add('barracks_fire0', with_fire(barracks2, 3), 3, seed=70); add('barracks_fire1', with_fire(barracks2, 3), 3, seed=71)
 add('rally', rally_flag, flat=True)
 for f in range(4):
-    add('raider%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f))
-    add('raiderhit%d' % f, lambda i, j, f=f: raider(i+.5, j+.5, f, True))
-    add('legion%d' % f, lambda i, j, f=f: jav2(i+.5, j+.5, f))
-    add('legionthrow%d' % f, lambda i, j, f=f: jav2_throw(i+.5, j+.5, f))
-    add('rider%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f))
-    add('riderhit%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f, True))
-    add('carth%d' % f, lambda i, j, f=f: carth(i+.5, j+.5, f))
-    add('carthhit%d' % f, lambda i, j, f=f: carth(i+.5, j+.5, f, True))
-    add('elephant%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f))
-    add('elephanthit%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f, True))
+    # Units on the map's grid, 4 facings like the scorpion: name%d = e, name_w%d / _s%d / _n%d
+    for fc in ('e', 'w', 's', 'n'):
+        sfx = '' if fc == 'e' else '_' + fc
+        add('raider%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'raider', fc, f))
+        add('raiderhit%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'raider', fc, f, 'fight'))
+        add('legion%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'jav', fc, f))
+        add('legionthrow%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'jav', fc, f, 'throw'))
+        add('carth%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'carth', fc, f))
+        add('carthhit%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: soldier_grid(i+.5, j+.5, 'carth', fc, f, 'fight'))
+        add('rider%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: rider_grid(i+.5, j+.5, fc, f))
+        add('riderhit%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: rider_grid(i+.5, j+.5, fc, f, True))
+        add('elephant%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: elephant_grid(i+.5, j+.5, fc, f))
+        add('elephanthit%s%d' % (sfx, f), lambda i, j, f=f, fc=fc: elephant_grid(i+.5, j+.5, fc, f, True))
     # scorpion%d / scorpionhit%d = facing e (down-right); scorpion_w0, scorpion_s0, scorpion_n0 (+hit) the other ways
     add('scorpion%d' % f, lambda i, j, f=f: scorpion_grid(i+.5, j+.5, 'e', f))
     add('scorpionhit%d' % f, lambda i, j, f=f: scorpion_grid(i+.5, j+.5, 'e', f, True))
@@ -3028,8 +3031,6 @@ for f in range(4):
     add('prefect%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'helmet', f))
     add('settler%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#8a6a4a', 'bundle', f))
     add('firefighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'water', f))
-    add('cart%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, False, f))
-    add('caravan%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
     add('fighter%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'sword', f))
     add('cheer%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#c0392b', 'cheer', f))
     add('bandit%d' % f, lambda i, j, f=f: person(i+.5, j+.5, '#17151b', 'thief', f))
@@ -3038,23 +3039,14 @@ for f in range(4):
         add('prefect%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'helmet', f, fc))
         add('settler%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#8a6a4a', 'bundle', f, fc))
         add('firefighter%s%d' % (fc, f), lambda i, j, f=f, fc=fc: person_v(i+.5, j+.5, '#c0392b', 'water', f, fc))
-        add('cart%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
-        add('caravan%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
 
-# stone and iron carts (same cart, different load)
-for load in ('stone', 'iron', 'fish', 'tools', 'weapons'):
-    CART_LOAD = load
+# carts on the map's grid, 4 facings: cart%d = e, cart_w%d / _s%d / _n%d. Goods carts pulled by an ox,
+# settlers' baggage and trade caravans by a horse (cavalry build).
+for name, load, animal in (('cart', 'grain', 'ox'), ('stonecart', 'stone', 'ox'), ('ironcart', 'iron', 'ox'), ('fishcart', 'fish', 'ox'),
+                           ('toolscart', 'tools', 'ox'), ('weaponscart', 'weapons', 'ox'), ('baggage', 'baggage', 'horse'), ('caravan', 'caravan', 'horse')):
     for f in range(4):
-        add('%scart%d' % (load, f), lambda i, j, f=f: cart(i+.5, j+.5, False, f))
-        for fc in ('u', 'd'):
-            add('%scart%s%d' % (load, fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, False, f, fc))
-# settlers' horse-drawn baggage carts
-CART_LOAD = 'baggage'
-for f in range(4):
-    add('baggage%d' % f, lambda i, j, f=f: cart(i+.5, j+.5, True, f))
-    for fc in ('u', 'd'):
-        add('baggage%s%d' % (fc, f), lambda i, j, f=f, fc=fc: cart_v(i+.5, j+.5, True, f, fc))
-CART_LOAD = 'grain'
+        for fc in ('e', 'w', 's', 'n'):
+            add('%s%s%d' % (name, '' if fc == 'e' else '_' + fc, f), lambda i, j, f=f, fc=fc, load=load, animal=animal: cart_grid(i+.5, j+.5, fc, f, load, animal))
 
 # birds (white gulls, wings up / level / down) and their small shadow
 def bird(f):
