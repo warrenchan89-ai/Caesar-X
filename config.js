@@ -65,6 +65,7 @@ window.CONFIG = {
   //  perPerson x (both cities' people added together) x distance factor (further apart = more).
   trade: {
     perPerson: 0.03,
+    soloFactor: 1.5,          // one player: your post alone earns perPerson x your people x this
     distanceBonusPerTile: 0.01,    // separate cities: the factor grows this much per road tile between the two posts...
     maxDistanceFactor: 2.5,        // ...up to this (linked cities get no distance bonus)
     traderEveryMonths: 4,          // a trader caravan comes in at one end of the main road this often, visits each trading post, then leaves at the other end

@@ -1755,7 +1755,8 @@
         this.state = 'won';   // endless = playing on after winning
         this.timeline.push({ month: this.month, player: -1, text: 'Goal reached: ' + this.totalPop + ' people' });
       }
-      if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
+      const payers = this.cfg.solo ? [this.players[0]] : this.players;   // one player: only your money counts
+      if (payers.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
       if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
     }
 
@@ -1772,6 +1773,14 @@
       for (const p of this.players) p.trade = 0;
       this.tradeRoute = null;
       this.sendTrader(posts.filter(Boolean));
+      // One player: your post trades with the passing caravans and far-off cities on its own.
+      if (this.cfg.solo) {
+        if (!posts[0]) return;
+        const f = t.soloFactor || 1.5;
+        this.players[0].trade = t.perPerson * this.players[0].pop * f;
+        this.tradeRoute = { dist: 0, factor: f };
+        return;
+      }
       if (!posts[0] || !posts[1]) return;
       const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
       const dist = path ? path.length : this.w + this.h;

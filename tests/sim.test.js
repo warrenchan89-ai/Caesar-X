@@ -1517,4 +1517,17 @@ test('tutorial map: no walls or forts, no raids, bandits or invasion; win at 1,5
   assert.ok(!sim.raidsActive && !sim.invasionAt && !sim.blockade);
 });
 
+test('one player: trade with a single post, and only your own debt counts', () => {
+  const sim = freshSim({ solo: true });
+  sim.players[0].money = 99999;
+  sim.players[0].pop = 200; sim.month = 1;
+  sim.workingTradePost = p => p === 0 ? { id: 1, x: 5, y: 5 } : null;   // one post, Player 1's
+  sim.tickTrade();
+  assert.ok(Math.abs(sim.players[0].trade - sim.cfg.trade.perPerson * 200 * sim.cfg.trade.soloFactor) < 1e-9);
+  delete sim.workingTradePost;
+  sim.players[0].money = -50; sim.players[1].money = 1000;
+  for (let m = 0; m < sim.cfg.brokeMonthsToLose + 1 && sim.state === 'playing'; m++) { sim.players[0].money = -50; sim.tickMonth(); }
+  assert.strictEqual(sim.state, 'lost');
+});
+
 console.log(passed + ' tests passed');
