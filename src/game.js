@@ -96,20 +96,22 @@
   const goalOf = cfg => cfg.invasion ? cfg.invasion.startPop : cfg.winPopulation;
   // Tutorial map: one step at a time. done(sim) says when a step is finished (either player counts).
   const own = (sim, type, ok) => [...sim.buildings.values()].some(b => b.type === type && b.owner >= 0 && !b.main && (!ok || ok(b)));
+  // Tutorial map steps: picture, key, one line, and what "Good! Now we're going to ..." says next.
+  const NEXT_TO_ROAD = 'This one must sit right next to a road.';
   const TUTORIAL = [
-    ['Build a road off the main road (key 2, hold Space to drag)', s => own(s, 'road')],
-    ['Mark a house plot beside your road (key 3). Settlers come and pitch tents', s => own(s, 'house')],
-    ['Tents need water: build a well close by (key 7)', s => own(s, 'well')],
-    ['Grow grain: a farm on the fertile land (key 4)', s => own(s, 'farm')],
-    ['A market (key 5) brings the farm\'s grain to houses near it by road', s => own(s, 'market')],
-    ['Fires start as towns grow: a prefecture (key 6) sends out prefects', s => own(s, 'prefecture')],
-    ['Wait for a tent with water and grain to grow into a Hovel (II)', s => own(s, 'house', b => b.level >= 1)],
-    ['Build a warehouse (key 8) for spare food and goods', s => own(s, 'warehouse')],
-    ['Fish: a wharf on the shore (key 4 twice). Houses (III) need grain AND fish', s => own(s, 'wharf')],
-    ['Stone: a quarry touching grey rocks (key 9), near your warehouse', s => own(s, 'quarry')],
-    ['Build your Senate (key 0) in the middle of your town: it boosts everything near it', s => own(s, 'senate')],
-    ['Trade: a trading post (key 0 twice) near your warehouse. Earns once both cities have one', s => own(s, 'tradepost')],
-    ['Optional: the port (key 0 three times) at the gold PORT SITE sells spare goods', s => own(s, 'port') || s.totalPop >= 1200],
+    { pic: 'road5', key: '2', next: 'build a road', text: 'Build a road off the main road. Hold Space to drag it along.', done: s => own(s, 'road') },
+    { pic: 'tent', key: '3', next: 'mark out houses', text: 'Houses can be up to 2 tiles away from a road. Most other buildings must touch a road (wells don\'t need one).', done: s => own(s, 'house') },
+    { pic: 'well', key: '7', next: 'build a well', text: 'Tents need water: build a well close by.', done: s => own(s, 'well') },
+    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm on the fertile land.', sub: NEXT_TO_ROAD, done: s => own(s, 'farm') },
+    { pic: 'market', key: '5', next: 'build a market', text: 'A market brings the farm\'s grain to houses near it by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
+    { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'Fires start as towns grow: a prefecture sends out prefects.', done: s => own(s, 'prefecture') },
+    { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
+    { pic: 'warehouse', key: '8', next: 'build a warehouse', text: 'A warehouse keeps spare food and goods.', done: s => own(s, 'warehouse') },
+    { pic: 'wharf', key: '4 4', next: 'catch fish', text: 'Fish: a wharf on the shore. Houses (III) need grain AND fish.', done: s => own(s, 'wharf') },
+    { pic: 'quarry', key: '9', next: 'dig for stone', text: 'Stone: a quarry touching grey rocks, near your warehouse.', done: s => own(s, 'quarry') },
+    { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
+    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your warehouse. Earns once both cities have one.', solo: 'A trading post near your warehouse. Traders pay you.', done: s => own(s, 'tradepost') },
+    { pic: 'port', key: '0 0 0', next: 'build the port', text: 'Optional: the port at the gold PORT SITE sells spare goods.', done: s => own(s, 'port') || s.totalPop >= 1200 },
   ];
   const LEGION_PER = 6;   // soldiers per figure drawn in a legion (16 figures = a full 96)
   const PHEX = CFG.players.map(p => p.color);
@@ -1752,9 +1754,8 @@
       // One player: Player 2's panel is greyed out.
       this.soloCover = this.u(this.add.rectangle(834 - 14, 0, WIDTH - 820, TOP - 2, 0x1d1712, 0.82).setOrigin(0, 0)).setVisible(false);
       this.soloText = txt(1050, TOP / 2 - 10, '1 PLAYER GAME', 16, '#8a7f70', 0.5).setFontStyle('bold').setVisible(false);
-      // Tutorial map: the next step, in a gold box just above the minimap.
-      this.tutHint = txt(640, TOP + VIEW_H - 150, '', 15, '#ffe9a8', 0.5).setOrigin(0.5, 1).setFontStyle('bold')
-        .setBackgroundColor('#2a1f12dd').setPadding(12, 6, 12, 6).setStroke('#000', 2).setVisible(false);
+      // Tutorial map: the step box just above the minimap (picture, key, one line, step dots).
+      this.makeTutorialBox();
       // The gold line between the two halves of a split screen (clipped to the map view).
       this.dividerG = this.u(this.add.graphics());
       const clip = this.make.graphics({}, false);
@@ -2020,21 +2021,89 @@
       this.center.status.setColor(fires || sim.brokeMonths > 0 || (sim.raids && sim.raids.length) ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
     }
 
-    // Tutorial map: show the first step not done yet; a cheer when one is done.
-    updateTutorial() {
-      const sim = this.sim, on = !!sim.cfg.tutorialMap && this.mode === 'play';
-      this.tutHint.setVisible(on);
-      if (!on) return;
-      let k = this.tutStep || 0;
-      while (k < TUTORIAL.length && TUTORIAL[k][1](sim)) k++;
-      if (k > (this.tutStep || 0)) {
-        this.toast('Well done! ' + (k < TUTORIAL.length ? 'Next: ' + TUTORIAL[k][0] : 'Now grow to ' + goalOf(sim.cfg) + ' people'), 2500, '#3d5a1ecc');
-        this.tutStep = k;
+    makeTutorialBox() {
+      const W = 640, H = 104, cx = WIDTH / 2, by = TOP + VIEW_H - 150;
+      const box = this.u(this.add.container(cx, by - H / 2)).setDepth(9).setVisible(false);
+      const bg = this.add.graphics();
+      const pic = this.add.image(-W / 2 + 56, 6, 'tent');
+      const badge = this.add.graphics();
+      const keyT = this.add.text(-W / 2 + 56, H / 2 - 16, '', { fontFamily: FONT, fontSize: '15px', color: '#2a1f12', fontStyle: 'bold' }).setOrigin(0.5);
+      const tick = this.add.text(-W / 2 + 56, 4, '✔', { fontFamily: FONT, fontSize: '56px', color: '#7dff6a', stroke: '#173d0c', strokeThickness: 6 }).setOrigin(0.5).setVisible(false);
+      const head = this.add.text(-W / 2 + 116, -H / 2 + 10, '', { fontFamily: FONT, fontSize: '12px', color: '#c9a95a', fontStyle: 'bold' });
+      const dots = this.add.graphics();
+      const text = this.add.text(-W / 2 + 116, -H / 2 + 30, '', { fontFamily: FONT, fontSize: '16px', color: '#ffe9a8', fontStyle: 'bold', wordWrap: { width: W - 132 }, lineSpacing: 2 });
+      const sub = this.add.text(-W / 2 + 116, H / 2 - 24, '', { fontFamily: FONT, fontSize: '13px', color: '#ffb347', fontStyle: 'bold' });
+      box.add([bg, pic, tick, badge, keyT, head, dots, text, sub]);
+      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, W, H, cx, shown: -1, ackUntil: 0 };
+    }
+
+    // Draws the box: gold normally, green while it says "Good!".
+    paintTutorialBox(k, good) {
+      const T = this.tutBox, W = T.W, H = T.H, n = TUTORIAL.length;
+      T.bg.clear();
+      T.bg.fillStyle(good ? 0x1f4a14 : 0x2a1f12, 0.94).fillRoundedRect(-W / 2, -H / 2, W, H, 10);
+      T.bg.lineStyle(3, good ? 0x7dff6a : 0xf2c14e, 1).strokeRoundedRect(-W / 2, -H / 2, W, H, 10);
+      // The picture sits on a little patch of grass.
+      T.bg.fillStyle(good ? 0x2f6a1e : 0x56682f, 1).fillRoundedRect(-W / 2 + 10, -H / 2 + 10, 92, H - 20, 8);
+      T.dots.clear();
+      for (let i = 0; i < n; i++) {
+        const done = i < k, cur = i === k;
+        T.dots.fillStyle(done ? 0x7dff6a : cur ? 0xf2c14e : 0x5a4a32, 1).fillCircle(W / 2 - 16 - (n - 1 - i) * 14, -H / 2 + 16, cur ? 5 : 4);
       }
-      const step = k < TUTORIAL.length ? (sim.cfg.solo ? TUTORIAL[k][0].replace(' Earns once both cities have one', ' Traders pay you') : TUTORIAL[k][0]) : '';
-      const msg = k < TUTORIAL.length ? 'STEP ' + (k + 1) + '/' + TUTORIAL.length + ':  ' + step
-        : 'LAST STEP:  grow ' + (sim.cfg.solo ? 'your city' : 'both cities') + ' to ' + goalOf(sim.cfg) + ' people together (now ' + sim.totalPop + ')';
-      if (this.tutHint.text !== msg) this.tutHint.setText(msg);
+    }
+
+    showTutorialStep(k) {
+      const T = this.tutBox, sim = this.sim, n = TUTORIAL.length;
+      const st = TUTORIAL[k];
+      T.shown = k; T.tick.setVisible(false);
+      this.paintTutorialBox(k, false);
+      const pic = st ? st.pic : 'house';
+      T.pic.setTexture(SPR[pic] ? pic : 'tent').setVisible(true).setAlpha(1);
+      T.pic.setScale(Math.min(2.2, 84 / T.pic.width, 80 / T.pic.height));
+      T.badge.clear(); T.keyT.setText('');
+      if (st && st.key) {
+        T.keyT.setText('KEY ' + st.key);
+        const bw = T.keyT.width + 14;
+        T.badge.fillStyle(0xf2c14e, 1).fillRoundedRect(T.keyT.x - bw / 2, T.keyT.y - 11, bw, 22, 5);
+        T.badge.lineStyle(2, 0x2a1f12, 1).strokeRoundedRect(T.keyT.x - bw / 2, T.keyT.y - 11, bw, 22, 5);
+      }
+      T.head.setText(st ? 'STEP ' + (k + 1) + ' OF ' + n : 'LAST STEP');
+      T.text.setText(st ? (sim.cfg.solo && st.solo ? st.solo : st.text) : this.tutGoalText());
+      T.sub.setText(st && st.sub ? st.sub : '');
+      // Slide in from the right.
+      T.box.x = T.cx + 60; T.box.alpha = 0;
+      this.tweens.add({ targets: T.box, x: T.cx, alpha: 1, duration: 350, ease: 'Cubic.out' });
+    }
+
+    tutGoalText() {
+      const sim = this.sim;
+      return 'Grow ' + (sim.cfg.solo ? 'your city' : 'both cities') + ' to ' + goalOf(sim.cfg) + ' people' + (sim.cfg.solo ? '' : ' together') + ' (now ' + sim.totalPop + ').';
+    }
+
+    // Tutorial map: show the first step not done yet. When one is done: a green "Good!" with a tick
+    // and what comes next, for about 3 seconds, then the next step slides in.
+    updateTutorial() {
+      const sim = this.sim, on = !!sim.cfg.tutorialMap && this.mode === 'play', T = this.tutBox;
+      T.box.setVisible(on);
+      if (!on) { T.shown = -1; return; }
+      let k = this.tutStep || 0;
+      while (k < TUTORIAL.length && TUTORIAL[k].done(sim)) k++;
+      const now = this.time.now;
+      if (k > (this.tutStep || 0)) {
+        this.tutStep = k;
+        T.ackUntil = now + 3000;
+        this.paintTutorialBox(k, true);
+        T.pic.setAlpha(0.45); T.tick.setVisible(true).setScale(0.3);
+        this.tweens.add({ targets: T.tick, scale: 1, duration: 300, ease: 'Back.out' });
+        T.badge.clear(); T.keyT.setText(''); T.sub.setText('');
+        T.head.setText('STEP DONE');
+        T.text.setText('Good! Now we\'re going to ' + (k < TUTORIAL.length ? TUTORIAL[k].next : 'grow to ' + goalOf(sim.cfg) + ' people') + '…');
+        this.tweens.add({ targets: T.box, scale: 1.06, yoyo: true, duration: 140 });
+        return;
+      }
+      if (now < T.ackUntil) return;
+      if (T.shown !== k) this.showTutorialStep(k);
+      else if (k >= TUTORIAL.length) { const g = this.tutGoalText(); if (T.text.text !== g) T.text.setText(g); }
     }
 
     // ---- Missiles: javelins arc over and stick in the ground; scorpion bolts fly flat and hit
