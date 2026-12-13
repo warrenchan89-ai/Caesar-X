@@ -439,7 +439,7 @@
       if (type === 'warehouse' || type === 'tradepost') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
       if (type === 'market') { b.fish = 0; b.fishTransit = 0; }
       if (type === 'house') { b.fishFood = 0; b.dry = 0; b.lacking = 0; }
-      if (type === 'fort_jav' || type === 'fort_cav') { b.soldiers = 0; b.coming = 0; b.legion = null; }
+      if (type === 'fort_jav' || type === 'fort_cav' || type === 'fort_sco') { b.soldiers = 0; b.coming = 0; b.legion = null; }
       if (type === 'smithery') { b.iron = 0; b.work = 0; b.made = { tools: 0, weapons: 0 }; }
       if (type === 'farm') b.tools = 0;
       if (type === 'wharf') b.boatPath = this.boatPath(b);
@@ -1755,7 +1755,8 @@
         this.state = 'won';   // endless = playing on after winning
         this.timeline.push({ month: this.month, player: -1, text: 'Goal reached: ' + this.totalPop + ' people' });
       }
-      if (this.players.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
+      const payers = this.cfg.solo ? [this.players[0]] : this.players;   // one player: only your money counts
+      if (payers.every(p => p.money < 0)) this.brokeMonths++; else this.brokeMonths = 0;
       if (this.brokeMonths >= cfg.brokeMonthsToLose) this.state = 'lost';
     }
 
@@ -1772,6 +1773,14 @@
       for (const p of this.players) p.trade = 0;
       this.tradeRoute = null;
       this.sendTrader(posts.filter(Boolean));
+      // One player: your post trades with the passing caravans and far-off cities on its own.
+      if (this.cfg.solo) {
+        if (!posts[0]) return;
+        const f = t.soloFactor || 1.5;
+        this.players[0].trade = t.perPerson * this.players[0].pop * f;
+        this.tradeRoute = { dist: 0, factor: f };
+        return;
+      }
       if (!posts[0] || !posts[1]) return;
       const path = this.roadPath(...this.accessTiles(posts[0])[0], this.accessTiles(posts[1]));
       const dist = path ? path.length : this.w + this.h;

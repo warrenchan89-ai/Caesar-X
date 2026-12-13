@@ -180,6 +180,8 @@
         cfg = Object.assign({}, cfg, { tutorialMap: true, invasion: null, winPopulation: T.winPopulation, noBuild: T.noBuild,
           raids: Object.assign({}, CFG.raids, { off: true }), bandits: Object.assign({}, CFG.bandits, { off: true }) });
       }
+      // One player (title screen P): only Player 1's city; both key sets move Player 1.
+      if (this.solo) cfg = Object.assign({}, cfg, { solo: true });
       this.sim = new Sim(cfg);
       this.tutStep = 0;
       window.caesarScene = this;   // handy for debugging in the browser console
@@ -209,6 +211,7 @@
       this.cursorTags = [0, 1].map(i => this.w(this.add.text(0, 0, 'P' + (i + 1), {
         fontFamily: FONT, fontSize: '22px', color: '#fff', backgroundColor: PHEX[i],
       }).setOrigin(0.5, 1).setPadding(5, 2, 5, 2).setDepth(900002)));
+      if (this.solo) this.cursorTags[1].setVisible(false);
       this.redrawBuildings();
       this.camPts = null;
       this.drawMinimapTerrain();
@@ -225,6 +228,8 @@
 
       if (this.mode === 'title') {
         if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
+        // P switches between 1 and 2 players.
+        if (code === 'KeyP') { this.solo = !this.solo; this.newGame(); this.showOverlay('title'); return; }
         // 1 = tutorial map, 2 = the full game.
         const pickMap = ['Digit1', 'Numpad1'].includes(code) ? 'tutorial' : ['Digit2', 'Numpad2'].includes(code) ? 'full' : null;
         if (pickMap && pickMap !== (this.mapKind || 'full')) {
@@ -266,7 +271,8 @@
         if (code === 'Escape') { this.showOverlay('end'); return; }
         if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
         if (code === 'KeyV') { this.zoomOut = !this.zoomOut; return; }
-        CONTROLS.forEach((c, i) => {
+        CONTROLS.forEach((c, i0) => {
+          const i = this.solo ? 0 : i0;
           const dir = this.dirOf(c, code);
           if (dir) { this.moveCursor(i, dir[0], dir[1]); this.cursors[i].nextMove = this.time.now + 200; }
         });
@@ -305,7 +311,8 @@
       if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
       if (code === 'KeyV') { this.zoomOut = !this.zoomOut; this.toast(this.zoomOut ? 'Zoomed out (V)' : 'Zoomed in (V)'); return; }
 
-      CONTROLS.forEach((c, i) => {
+      CONTROLS.forEach((c, i0) => {
+        const i = this.solo ? 0 : i0;   // one player: either key set works
         const cur = this.cursors[i];
         const ti = c.tools.indexOf(code);
         if (ti === GROUP4[0] && GROUP4.includes(cur.tool)) cur.tool = GROUP4[(GROUP4.indexOf(cur.tool) + 1) % GROUP4.length];
@@ -324,7 +331,7 @@
           cur.tool = GROUP6.includes(cur.tool) ? GROUP6[0] : (cur.tool + (c.prev.includes(code) ? TOOLS.length - 1 : 1)) % TOOLS.length;
         // The start-of-game House tool doesn't count: well areas show only once a player picks a tool.
         if (ti >= 0 || c.senate.includes(code) || c.group.includes(code) || c.prev.includes(code) || c.next.includes(code)) cur.picked = true;
-        if (c.jumpOther.includes(code)) this.jumpTo(i, 'other');
+        if (c.jumpOther.includes(code) && !this.solo) this.jumpTo(i, 'other');
         if (c.jumpSenate.includes(code)) this.jumpTo(i, 'alert');
         if (c.rally.includes(code)) {
           const r = this.sim.setRally(i, cur.x, cur.y);
@@ -349,7 +356,8 @@
 
     // Holding a direction keeps the cursor moving.
     handleHeldKeys(now) {
-      CONTROLS.forEach((c, i) => {
+      CONTROLS.forEach((c, i0) => {
+        const i = this.solo ? 0 : i0;
         const cur = this.cursors[i];
         const dx = (this.isHeld(c.right) ? 1 : 0) - (this.isHeld(c.left) ? 1 : 0);
         const dy = (this.isHeld(c.down) ? 1 : 0) - (this.isHeld(c.up) ? 1 : 0);
@@ -365,7 +373,7 @@
       cur.x = Phaser.Math.Clamp(cur.x + dx, 0, MW - 1);
       cur.y = Phaser.Math.Clamp(cur.y + dy, 0, MH - 1);
       // Holding the build key while moving builds a line (great for roads).
-      if (this.mode === 'play' && this.isHeld(CONTROLS[i].build)) this.useTool(i, false);
+      if (this.mode === 'play' && (this.isHeld(CONTROLS[i].build) || (this.solo && this.isHeld(CONTROLS[1].build)))) this.useTool(i, false);
     }
 
     footprint(i) {
@@ -487,7 +495,7 @@
         return;
       }
       // Smoothed screen spots of the two cursors (world pixels).
-      const target = this.cursors.map(c => { const p = isoC(c.x, c.y); return { x: p.x, y: p.y - 20 }; });
+      const target = this.cursors.map(c0 => { const c = this.solo ? this.cursors[0] : c0; const p = isoC(c.x, c.y); return { x: p.x, y: p.y - 20 }; });
       if (!this.camPts) this.camPts = target.map(p => ({ x: p.x, y: p.y }));
       this.camPts.forEach((p, i) => { p.x += (target[i].x - p.x) * k; p.y += (target[i].y - p.y) * k; });
       const [a, b] = this.camPts;
@@ -1371,6 +1379,7 @@
       [0, 1].forEach(i => { this.wellG[i].cameraFilter = hide[i]; this.wellTop[i].cameraFilter = hide[i]; });
       if (this.mode === 'title') return;
       this.cursors.forEach((cur, i) => {
+        if (this.solo && i === 1) { this.ghosts[1].setVisible(false); return; }
         const f = this.footprint(i);
         const col = PCOL[i];
         const d = CFG.buildings[f.type];
@@ -1603,6 +1612,7 @@
         }
       }
       this.cursors.forEach((c, i) => {
+        if (this.solo && i === 1) return;
         const p = this.miniPt(c.x + 0.5, c.y + 0.5);
         g.fillStyle(0x000000); g.fillCircle(p.x, p.y, 4.5);
         g.fillStyle(PCOL[i]); g.fillCircle(p.x, p.y, 3.2);
@@ -1651,6 +1661,9 @@
         status: txt(640, 92, '', 12, COLORS.dim, 0.5),
       };
       this.progressG = this.u(this.add.graphics());
+      // One player: Player 2's panel is greyed out.
+      this.soloCover = this.u(this.add.rectangle(834 - 14, 0, WIDTH - 820, TOP - 2, 0x1d1712, 0.82).setOrigin(0, 0)).setVisible(false);
+      this.soloText = txt(1050, TOP / 2 - 10, '1 PLAYER GAME', 16, '#8a7f70', 0.5).setFontStyle('bold').setVisible(false);
       // Tutorial map: the next step, in a gold box just above the minimap.
       this.tutHint = txt(640, TOP + VIEW_H - 150, '', 15, '#ffe9a8', 0.5).setOrigin(0.5, 1).setFontStyle('bold')
         .setBackgroundColor('#2a1f12dd').setPadding(12, 6, 12, 6).setStroke('#000', 2).setVisible(false);
@@ -1911,8 +1924,11 @@
       if (sim.linked) status.unshift('LINKED CITIES: shared prefects, water, markets, goods');
       else if (sim.senateOf(0) && sim.senateOf(1)) status.unshift('Separate cities: far trade pays more');
       if (this.mode === 'inspect') status.unshift('Inspecting the map (Esc back)');
-      this.center.status.setText(status.join('   ·   ') || (sim.cfg.tutorialMap ? 'Tutorial map: grow both cities to ' + goalOf(sim.cfg) + ' people' : 'Grow both cities together'));
+      this.center.status.setText(status.join('   ·   ') || (sim.cfg.tutorialMap ? 'Tutorial map: grow ' + (sim.cfg.solo ? 'your city' : 'both cities') + ' to ' + goalOf(sim.cfg) + ' people' : sim.cfg.solo ? 'One player: grow your city (WASD or arrows)' : 'Grow both cities together'));
       this.updateTutorial();
+      const solo = !!this.solo && this.mode !== 'title';
+      this.soloCover.setVisible(solo); this.soloText.setVisible(solo);
+      if (solo) ['fire', 'bandit', 'raid', 'rescue'].forEach(k => this.panels[1][k] && this.panels[1][k].setVisible(false));
       this.center.status.setColor(fires || sim.brokeMonths > 0 || (sim.raids && sim.raids.length) ? '#ff6b5e' : sim.linked ? '#ffd23f' : COLORS.dim);
     }
 
@@ -1927,8 +1943,9 @@
         this.toast('Well done! ' + (k < TUTORIAL.length ? 'Next: ' + TUTORIAL[k][0] : 'Now grow to ' + goalOf(sim.cfg) + ' people'), 2500, '#3d5a1ecc');
         this.tutStep = k;
       }
-      const msg = k < TUTORIAL.length ? 'STEP ' + (k + 1) + '/' + TUTORIAL.length + ':  ' + TUTORIAL[k][0]
-        : 'LAST STEP:  grow both cities to ' + goalOf(sim.cfg) + ' people together (now ' + sim.totalPop + ')';
+      const step = k < TUTORIAL.length ? (sim.cfg.solo ? TUTORIAL[k][0].replace(' Earns once both cities have one', ' Traders pay you') : TUTORIAL[k][0]) : '';
+      const msg = k < TUTORIAL.length ? 'STEP ' + (k + 1) + '/' + TUTORIAL.length + ':  ' + step
+        : 'LAST STEP:  grow ' + (sim.cfg.solo ? 'your city' : 'both cities') + ' to ' + goalOf(sim.cfg) + ' people together (now ' + sim.totalPop + ')';
       if (this.tutHint.text !== msg) this.tutHint.setText(msg);
     }
 
@@ -2158,8 +2175,8 @@
         this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : '') + (this.rain ? '   [RAIN: low fire risk]' : ''));
         this.fitHowTo(howTo, 150);
         const tut = this.mapKind === 'tutorial';
-        this.ovKey.setText('MAP:  ' + (tut ? '[1 TUTORIAL]' : ' 1 Tutorial ') + '   ' + (tut ? ' 2 Full game ' : '[2 FULL GAME]') +
-          '     ·     Click the game once, then Space or Enter to start  ·  M music');
+        this.ovKey.setText((this.solo ? '[1 PLAYER]  2 players' : '1 player  [2 PLAYERS]') + ' (P)     MAP:  ' + (tut ? '[1 TUTORIAL]' : ' 1 Tutorial ') + '   ' + (tut ? ' 2 Full game ' : '[2 FULL GAME]') +
+          ' (1/2)    ·    Click the game, then Space or Enter to start  ·  M music');
       } else if (kind === 'help') {
         this.ovSub.setY(110);
         this.ovTitle.setText('How to play');

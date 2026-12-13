@@ -1517,4 +1517,31 @@ test('tutorial map: no walls or forts, no raids, bandits or invasion; win at 1,5
   assert.ok(!sim.raidsActive && !sim.invasionAt && !sim.blockade);
 });
 
+test('one player: trade with a single post, and only your own debt counts', () => {
+  const sim = freshSim({ solo: true });
+  sim.players[0].money = 99999;
+  sim.players[0].pop = 200; sim.month = 1;
+  sim.workingTradePost = p => p === 0 ? { id: 1, x: 5, y: 5 } : null;   // one post, Player 1's
+  sim.tickTrade();
+  assert.ok(Math.abs(sim.players[0].trade - sim.cfg.trade.perPerson * 200 * sim.cfg.trade.soloFactor) < 1e-9);
+  delete sim.workingTradePost;
+  sim.players[0].money = -50; sim.players[1].money = 1000;
+  for (let m = 0; m < sim.cfg.brokeMonthsToLose + 1 && sim.state === 'playing'; m++) { sim.players[0].money = -50; sim.tickMonth(); }
+  assert.strictEqual(sim.state, 'lost');
+});
+
+test('scorpion forts get recruits from the barracks too', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  stockpile(sim, 0, 30, y + 1, { weapons: 20 });
+  const bk = sim.addBuilding('barracks', 0, 10, y + 1);
+  const f = sim.addBuilding('fort_sco', 0, 20, y + 12);
+  sim.refreshAccess();
+  bk.staff = 1;
+  sim.trainSoldiers();
+  assert.strictEqual(f.coming, CONFIG.army.trainPerMonth);
+  for (let i = 0; i < 400 && !f.soldiers; i++) sim.stepWalkers();
+  assert.strictEqual(f.soldiers, CONFIG.army.trainPerMonth);
+});
+
 console.log(passed + ' tests passed');
