@@ -2516,6 +2516,191 @@ def rider_grid(i, j, facing='e', f=0, fight=False):
     return draw
 
 
+# ---------------- Soldiers in 4 facings on the map grid (Warren 2026-12-14) ----------------
+# People stay upright pixel figures, seen from the side (east/west), the front (south) or the back (north);
+# what they hold (javelins, spears, pikes) and how they thrust or throw follows the grid direction in 3D.
+SOLDIER = {
+    'jav':    dict(tunic='#c8392c', tunic_d='#9a2a20', belt='#7a5230', cape='#8f2620', helm='#c9a24a', top='#d8382a', skin='#e9b98f',
+                   shield=None, wood='#8a6a3a', hair=None),
+    'carth':  dict(tunic='#6a2c8a', tunic_d='#43195a', belt='#f1ead8', cape=None, helm='#c9973a', top='#f4f1ea', skin='#c48a5c',
+                   shield=('#c9973a', '#7a5a1c', '#f0d070'), wood='#6b4528', hair=None),
+    'raider': dict(tunic='#7a5a3a', tunic_d='#5a4028', belt='#9a7a52', cape=None, helm=None, top=None, skin='#e9b98f',
+                   shield=('#8a5a30', '#4a2e1c', '#c9a26b'), wood='#6b4528', hair='#e8c860'),
+}
+
+def soldier3d_draw(i, j, kind, facing, f=0, act=None):
+    """act: None (walk), 'fight' (thrust along the grid), 'throw' (javelin: f 0-1 drawn back, 2-3 thrown)."""
+    k = SOLDIER[kind]; H = lambda c: hx(c)
+    ux, uy = CART_FACE[facing]
+    x, y = R(P(i, j))
+    def G(a, z):   # a point a tiles ahead along the facing, z px up, relative to the figure
+        return P(i + ux * a, j + uy * a, z)
+    view = {'e': 'side', 'w': 'side', 's': 'front', 'n': 'back'}[facing]
+    s = 1 if facing == 'e' else -1 if facing == 'w' else 0
+    st = f % 2
+    walk = act is None
+    leg = hx('#2b1f18')
+    def weapon_upright(hx_, top):
+        d.line([(hx_, y - 2), (hx_ + (2 * s if s else 0), y - 24)], fill=H(k['wood']))
+        d.line([(hx_ + (2 * s if s else 0), y - 24), (hx_ + (2 * s if s else 0), y - 27)], fill=hx('#dfe6ea'))
+    def thrust(hand):
+        tip = G(.5 if kind != 'raider' else .62, 9); back = G(-.12, 10)
+        d.line([R(back), R(tip)], fill=H(k['wood'])); d.point(R(tip), fill=hx('#dfe6ea'))
+        t2 = G(.47 if kind != 'raider' else .59, 9); d.point(R(t2), fill=hx('#dfe6ea'))
+    def javelin_back():
+        a, b = G(-.25, 6), G(.2, 20)
+        d.line([R(a), R(b)], fill=H(k['wood'])); d.point(R(b), fill=hx('#dfe6ea'))
+    def round_shield(cx, cy, r=3):
+        sc_ = k['shield']
+        d.ellipse([cx - r, cy - r - 1, cx + r, cy + r], fill=H(sc_[0]), outline=H(sc_[1])); d.point((cx, cy), fill=H(sc_[2]))
+    def head_and_helmet(face):
+        d.rectangle([x - 1, y - 14, x + 1, y - 12], fill=H(k['skin']))
+        if face == 'front':
+            d.point((x - 1, y - 13), fill=hx('#3a2418')); d.point((x + 1, y - 13), fill=hx('#3a2418'))
+            if kind == 'carth': d.line([(x - 1, y - 12), (x + 1, y - 12)], fill=hx('#3a2418'))   # beard
+        elif face == 'side':
+            d.point((x + s, y - 13), fill=hx('#3a2418') if kind != 'jav' else hx('#c48a64'))
+        else:   # back of the head
+            d.rectangle([x - 1, y - 14, x + 1, y - 12], fill=H(k['hair'] or '#5a3a22'))
+        if k['helm']:
+            d.line([(x - 2, y - 15), (x + 2, y - 15)], fill=H(k['helm'])); d.line([(x - 1, y - 16), (x + 1, y - 16)], fill=H(k['helm']))
+            if kind == 'jav':   # Roman crest across the helmet
+                d.line([(x - 3, y - 17), (x + 3, y - 17)], fill=H(k['top'])); d.line([(x - 2, y - 18), (x + 2, y - 18)], fill=H(k['top']))
+            else:               # white plume, front to back
+                d.point((x, y - 17), fill=H(k['helm']))
+                if view == 'side': d.line([(x - 2 * s, y - 18), (x + 2 * s, y - 18)], fill=H(k['top'])); d.point((x - 3 * s, y - 17), fill=H(k['top']))
+                else: d.line([(x, y - 18), (x, y - 19)], fill=H(k['top'])); d.point((x - 1, y - 18), fill=H(k['top'])); d.point((x + 1, y - 18), fill=H(k['top']))
+        else:   # bare blond head with braids
+            d.line([(x - 2, y - 15), (x + 2, y - 15)], fill=H(k['hair']))
+            if view == 'side': d.point((x - 2 * s, y - 13), fill=H(k['hair'])); d.point((x - 2 * s, y - 12), fill=H(k['hair']))
+            else: d.point((x - 2, y - 13), fill=H(k['hair'])); d.point((x + 2, y - 13), fill=H(k['hair']))
+    def legs():
+        if view == 'side' or act == 'throw':
+            sp = 3 if act == 'throw' else 2
+            d.line([(x - 1, y - 5), (x - sp + st, y)], fill=leg); d.line([(x + 1, y - 5), (x + sp - st, y)], fill=leg)
+        else:
+            la = 1 if f == 1 else 0; lb = 1 if f == 3 else 0
+            d.line([(x - 1, y - 5), (x - 1, y - la)], fill=leg); d.line([(x + 1, y - 5), (x + 1, y - lb)], fill=leg)
+    def torso():
+        d.rectangle([x - 2, y - 11, x + 2, y - 5], fill=H(k['tunic']))
+        if view == 'side': d.line([(x + 2 * s, y - 11), (x + 2 * s, y - 5)], fill=H(k['tunic_d']))
+        else: d.line([(x + 2, y - 11), (x + 2, y - 5)], fill=H(k['tunic_d']))
+        if kind == 'raider': d.point((x - 1, y - 9), fill=H(k['tunic_d'])); d.point((x + 1, y - 8), fill=H(k['belt']))
+        elif kind == 'carth': d.line([(x - 2, y - 5), (x + 2, y - 5)], fill=H(k['belt']))
+        else:
+            d.line([(x - 2, y - 7), (x + 2, y - 7)], fill=H(k['belt']))
+            if view != 'back': d.point((x, y - 7), fill=hx('#e8b923'))
+    # ---- draw, back to front
+    if view == 'side':
+        if k['cape']: d.polygon([(x - 4 * s, y - 12), (x - 2 * s, y - 12), (x - 2 * s, y - 4), (x - (5 + (act == 'throw')) * s, y - 4)], fill=H(k['cape']))
+        legs(); torso(); head_and_helmet('side')
+        if k['shield']: round_shield(x - 3 * s, y - 8, 3 if kind == 'carth' else 2)
+        if act == 'fight' and f >= 2: d.point((x + 3 * s, y - 9), fill=H(k['skin'])); thrust((x + 3 * s, y - 9))
+        elif act == 'throw':
+            if f < 2: d.point((x - 3 * s, y - 13), fill=H(k['skin'])); javelin_back()
+            else: d.line([(x + 2 * s, y - 10), (x + 5 * s, y - 12)], fill=H(k['skin']))
+        else: d.point((x + 3 * s, y - 9), fill=H(k['skin'])); weapon_upright(x + 4 * s, y - 24)
+    elif view == 'front':
+        hand = x - 3   # his right hand is on our left
+        if act == 'fight' and f >= 2: pass
+        legs(); torso(); head_and_helmet('front')
+        if k['cape']: d.line([(x - 3, y - 11), (x - 3, y - 5)], fill=H(k['cape'])); d.line([(x + 3, y - 11), (x + 3, y - 5)], fill=H(k['cape']))
+        if act == 'fight' and f >= 2: d.point((hand, y - 9), fill=H(k['skin'])); thrust((hand, y - 9))
+        elif act == 'throw':
+            if f < 2: d.point((hand, y - 13), fill=H(k['skin'])); javelin_back()
+            else: d.point((hand, y - 7), fill=H(k['skin']))
+        else: d.point((hand, y - 9), fill=H(k['skin'])); weapon_upright(hand - 1, y - 24)
+        if k['shield']: round_shield(x + 3, y - 8, 3 if kind == 'carth' else 2)   # on his left = our right, in front
+    else:   # back
+        hand = x + 3
+        if act == 'fight' and f >= 2: thrust((hand, y - 9))
+        legs(); torso()
+        if k['cape']: d.rectangle([x - 2, y - 12, x + 2, y - 5], fill=H(k['cape'])); d.line([(x - 2, y - 12), (x + 2, y - 12)], fill=hx('#6a1a14'))
+        head_and_helmet('back')
+        if act == 'throw' and f < 2: javelin_back()   # held over the shoulder, pointing away up the grid
+        if k['shield']: round_shield(x - 3, y - 8, 3 if kind == 'carth' else 2)
+        if act == 'fight' and f >= 2: d.point((hand, y - 9), fill=H(k['skin']))
+        elif act == 'throw': d.point((hand, y - 13 if f < 2 else y - 7), fill=H(k['skin']))
+        else: d.point((hand, y - 9), fill=H(k['skin'])); weapon_upright(hand + 1, y - 24)
+
+def soldier_grid(i, j, kind, facing='e', f=0, act=None):
+    x, y = R(P(i, j))
+    sd.ellipse([x - 2, y - 1, x + 6, y + 2], fill=255)
+    return lambda: soldier3d_draw(i, j, kind, facing, f, act)
+
+
+def elephant3d_draw(ci, cj, u, f=0, fight=False):
+    """War elephant on the grid: a 3D box model (body, thick legs, head, flat ears, trunk, tusks), purple and
+    gold blanket, a wooden tower with a Carthaginian spearman."""
+    ux, uy = u; vx, vy = -uy, ux
+    KA, KZ = 1.15, 1.1
+    def Q(a, b, z=0): return P(ci + (ux*a + vx*b) * KA, cj + (uy*a + vy*b) * KA, z * KZ)
+    def dep(a, b): return Q(a, b)[1]
+    G1, G2, G3 = hx('#8f8a84'), hx('#6e6a64'), hx('#4a4642')
+    def poly(pts, fill, out=G3): d.polygon([R(p) for p in pts], fill=fill, outline=out)
+    def line(p, q, col, w=1): d.line([R(p), R(q)], fill=col, width=w)
+    def shd(c, k): return tuple(int(v * k) for v in c[:3])
+    def box(a0, a1, b0, b1, z0, z1, col, out=G3, top=True):
+        faces = []; ctr = Q((a0+a1)/2, (b0+b1)/2)
+        for (pa, pb, qa, qb, k) in ((a0, b0, a1, b0, .78), (a1, b0, a1, b1, .9), (a1, b1, a0, b1, .78), (a0, b1, a0, b0, .9)):
+            mid = Q((pa+qa)/2, (pb+qb)/2)
+            if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
+        for _, pts, k in sorted(faces): poly(pts, shd(col, k), out)
+        if top: poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col, out)
+    rear = 3 if fight and f >= 2 else 0
+    st = f % 2
+    legs = [(-.28, -.13, st), (-.28, .13, 1 - st), (.22, -.13, 1 - st), (.22, .13, st)]
+    mid = dep(0, 0)
+    def leg(a, b, lift):
+        r = rear if a > 0 else 0
+        box(a - .06, a + .06, b - .055, b + .055, lift * 2 + r, 10 + r, G2)
+    for a, b, l in legs:
+        if dep(a, b) <= mid: leg(a, b, l)
+    ear_side = lambda b: dep(.36, b)
+    def ear(b):
+        sgn = 1 if b > 0 else -1
+        poly([Q(.36, b, 21 + rear), Q(.28, b + .07 * sgn, 22 + rear), Q(.22, b + .08 * sgn, 14 + rear), Q(.34, b, 11 + rear)], G2)
+    def body():
+        line(Q(-.42, 0, 17), Q(-.5, 0, 9), G3)                                         # tail
+        box(-.42, .38, -.2, .2, 9 + rear // 2, 22 + rear // 2, G1)
+        box(-.24, .24, -.215, .215, 14 + rear // 2, 22.5 + rear // 2, hx('#6a2c8a'), hx('#43195a'))     # blanket
+        line(Q(-.24, .215, 14 + rear // 2), Q(.24, .215, 14 + rear // 2), hx('#c9973a')); line(Q(-.24, -.215, 14 + rear // 2), Q(.24, -.215, 14 + rear // 2), hx('#c9973a'))
+    def head():
+        box(.36, .56, -.12, .12, 12 + rear, 22 + rear, G1)
+        if fight and f >= 2:
+            pts = [Q(.58, 0, 16 + rear), Q(.7, 0, 22 + rear), Q(.68, 0, 29 + rear)]
+        else:
+            pts = [Q(.58, 0, 15), Q(.66, 0, 8 + st), Q(.64, 0, 2 + st)]
+        d.line([R(p) for p in pts], fill=G1, width=3); d.line([R(p) for p in pts], fill=G2, width=1)
+        for b in (-.07, .07): line(Q(.55, b, 13 + rear), Q(.7, b, 11 + rear), hx('#f1ead8'))      # tusks
+        e = R(Q(.5, .121 if dep(.5, .12) > dep(.5, -.12) else -.121, 19 + rear)); d.point(e, fill=hx('#1a1410'))
+    def tower():
+        z = 22.5 + rear // 2
+        box(-.16, .16, -.15, .15, z, z + 7, hx('#9a6a3e'), hx('#4a2e1c'))
+        # spearman standing in the tower (upright pixel figure), spear leaning forward along the grid
+        x, y = R(Q(0, 0, z + 7))
+        d.rectangle([x - 1, y - 4, x + 1, y], fill=hx('#6a2c8a'))
+        d.rectangle([x - 1, y - 7, x + 1, y - 5], fill=hx('#c48a5c'))
+        d.line([(x - 2, y - 8), (x + 2, y - 8)], fill=hx('#c9973a')); d.point((x, y - 9), fill=hx('#f4f1ea'))
+        a, b = Q(-.05, 0, z + 10), Q(.4 + (.2 if fight and f >= 2 else 0), 0, z + (16 if not (fight and f >= 2) else 11))
+        line(a, b, hx('#6b4528')); d.point(R(b), fill=hx('#dfe6ea'))
+    far_ear = min((-.13, .13), key=ear_side); near_ear = -far_ear
+    head_far = dep(.46, 0) < mid
+    ear(far_ear)
+    if head_far: head(); body()
+    else: body(); head()
+    tower()
+    ear(near_ear)
+    for a, b, l in legs:
+        if dep(a, b) > mid: leg(a, b, l)
+
+def elephant_grid(i, j, facing='e', f=0, fight=False):
+    ux, uy = CART_FACE[facing]; vx, vy = -uy, ux
+    def Q(a, b): return P(i + (ux*a + vx*b) * 1.15, j + (uy*a + vy*b) * 1.15)
+    sd.polygon([R(Q(-.46, -.22)), R(Q(.6, -.16)), R(Q(.6, .16)), R(Q(-.46, .22))], fill=255)
+    return lambda: elephant3d_draw(i, j, CART_FACE[facing], f, fight)
+
+
 def cheer(i, j, f=0):
     """Legionary celebrating: jumps, shield and javelin raised high."""
     x, y = R(P(i, j))
