@@ -303,7 +303,6 @@
         if (t === ROCK) return { ok: false, reason: 'Rocks' };
         const b = this.buildingAt(tx, ty);
         if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
-        if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
       }
       if (d.needsHarbour) {
         if (!this.harbour || x !== this.harbour.x || y !== this.harbour.y) return { ok: false, reason: 'The port goes on the gold PORT SITE' };
@@ -317,6 +316,8 @@
       if (d.needsRock && !this.sideTiles({ x, y, w: d.w, h: d.h }).some(([tx, ty]) => this.terrainAt(tx, ty) === ROCK)) {
         return { ok: false, reason: 'Quarries must touch grey rocks' };
       }
+      // Farms: at least one square must be on fertile land (Warren 2026-12-14).
+      if (d.needsFertile && !this.footprintHas(x, y, d.w, d.h, FERTILE)) return { ok: false, reason: 'Farms need at least one square on fertile land' };
       if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
         return { ok: false, reason: 'Mines must stand on iron ore' };
       }

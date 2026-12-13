@@ -102,7 +102,7 @@
     { pic: 'road5', key: '2', next: 'build a road', text: 'Build a road off the main road. Hold Space to drag it along.', done: s => own(s, 'road') },
     { pic: 'tent', key: '3', next: 'mark out houses', text: 'Houses can be up to 2 tiles away from a road. Most other buildings must touch a road (wells don\'t need one).', done: s => own(s, 'house') },
     { pic: 'well', key: '7', next: 'build a well', text: 'Tents need water: build a well close by.', done: s => own(s, 'well') },
-    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm on the fertile land.', sub: NEXT_TO_ROAD, done: s => own(s, 'farm') },
+    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm needs at least one square on fertile land (gold outline).', sub: NEXT_TO_ROAD, pic2: 'fertile_sample', pic2label: 'fertile land', fertile: true, done: s => own(s, 'farm') },
     { pic: 'market', key: '5', next: 'build a market', text: 'A market brings the farm\'s grain to houses near it by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
     { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'Fires start as towns grow: a prefecture sends out prefects.', done: s => own(s, 'prefecture') },
     { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
@@ -681,6 +681,8 @@
         this.groundKeys.push(key);
         this.w(this.add.image(cx * 2, cy * 2, key).setOrigin(0).setScale(2).setDepth(0));
       }
+      // A sample of fertile land, cut from the painted ground, for the tutorial's farm step.
+      this.makeFertileSample(g);
       // 2) The main road's paving and the stone bridge sit on top of the ground.
       const bridges = [];
       for (let x = 0; x < MW; x++) {
@@ -1456,6 +1458,24 @@
       return reach;
     }
 
+    makeFertileSample(g) {
+      const sim = this.sim, F = Sim.TERRAIN.FERTILE;
+      let best = null;
+      for (let y = 2; y < MH - 2 && !best; y++) for (let x = 2; x < MW - 2; x++) {
+        let all = true;
+        for (let dy = -2; dy <= 2 && all; dy++) for (let dx = -2; dx <= 2; dx++) if (sim.terrainAt(x + dx, y + dy) !== F) { all = false; break; }
+        if (all) { best = { x, y }; break; }
+      }
+      if (this.textures.exists('fertile_sample')) this.textures.remove('fertile_sample');
+      if (!best) return;
+      const c = iso(best.x + 0.5, best.y + 0.5), W = 44, H = 30;
+      const x0 = Math.round(c.x / 2 - W / 2), y0 = Math.round(c.y / 2 - H / 2);
+      const tex = this.textures.createCanvas('fertile_sample', W, H);
+      const img = tex.context.createImageData(W, H);
+      for (let y = 0; y < H; y++) img.data.set(g.data.subarray(((y0 + y) * g.w + x0) * 4, ((y0 + y) * g.w + x0 + W) * 4), y * W * 4);
+      tex.context.putImageData(img, 0, 0); tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
+
     fillTile(g, idx) {
       g.fillPoints(this.diamondPts(idx % MW, Math.floor(idx / MW), 1, 1, 0.06), true);
     }
@@ -2033,8 +2053,10 @@
       const dots = this.add.graphics();
       const text = this.add.text(-W / 2 + 116, -H / 2 + 30, '', { fontFamily: FONT, fontSize: '16px', color: '#ffe9a8', fontStyle: 'bold', wordWrap: { width: W - 132 }, lineSpacing: 2 });
       const sub = this.add.text(-W / 2 + 116, H / 2 - 24, '', { fontFamily: FONT, fontSize: '13px', color: '#ffb347', fontStyle: 'bold' });
-      box.add([bg, pic, tick, badge, keyT, head, dots, text, sub]);
-      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, W, H, cx, shown: -1, ackUntil: 0 };
+      const pic2 = this.add.image(W / 2 - 52, 0, 'tent').setVisible(false);
+      const pic2L = this.add.text(W / 2 - 52, H / 2 - 11, '', { fontFamily: FONT, fontSize: '11px', color: '#c9e08a', fontStyle: 'bold' }).setOrigin(0.5);
+      box.add([bg, pic, tick, badge, keyT, head, dots, text, sub, pic2, pic2L]);
+      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, pic2, pic2L, W, H, cx, shown: -1, ackUntil: 0 };
     }
 
     // Draws the box: gold normally, green while it says "Good!".
@@ -2068,11 +2090,61 @@
         T.badge.lineStyle(2, 0x2a1f12, 1).strokeRoundedRect(T.keyT.x - bw / 2, T.keyT.y - 11, bw, 22, 5);
       }
       T.head.setText(st ? 'STEP ' + (k + 1) + ' OF ' + n : 'LAST STEP');
+      // A second picture (the farm step shows what fertile land looks like).
+      const p2 = st && st.pic2 && this.textures.exists(st.pic2);
+      T.pic2.setVisible(!!p2); T.pic2L.setText(p2 ? st.pic2label : '');
+      T.text.setWordWrapWidth(T.W - 132 - (p2 ? 96 : 0));
+      if (p2) {
+        T.pic2.setTexture(st.pic2).setScale(1.8);
+        
+        T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
+      }
       T.text.setText(st ? (sim.cfg.solo && st.solo ? st.solo : st.text) : this.tutGoalText());
       T.sub.setText(st && st.sub ? st.sub : '');
       // Slide in from the right.
       T.box.x = T.cx + 60; T.box.alpha = 0;
       this.tweens.add({ targets: T.box, x: T.cx, alpha: 1, duration: 350, ease: 'Cubic.out' });
+    }
+
+    // Farm step: a pulsing gold outline on the fertile land near your cursor, with a label.
+    drawFertileHint(on) {
+      if (!this.tutG || !this.tutG.scene) {
+        this.tutG = this.w(this.add.graphics()).setDepth(4);
+        this.tutLabel = this.w(this.add.text(0, 0, 'FERTILE LAND', { fontFamily: FONT, fontSize: '15px', color: '#fff6c0', fontStyle: 'bold', backgroundColor: '#3d4a14cc' })
+          .setOrigin(0.5, 1).setPadding(6, 2, 6, 2).setDepth(900002));
+      }
+      const g = this.tutG; g.clear(); this.tutLabel.setVisible(false);
+      if (!on) return;
+      const sim = this.sim, c = this.cursors[0], F = Sim.TERRAIN.FERTILE;
+      // The fertile patch nearest your cursor (anywhere on the map), found once per cursor spot.
+      const key = c.x + ',' + c.y;
+      if (this.fertileKey !== key) {
+        this.fertileKey = key;
+        let best = null;
+        for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+          if (sim.terrainAt(x, y) !== F) continue;
+          const dd = Math.abs(x - c.x) + Math.abs(y - c.y);
+          if (!best || dd < best.d) best = { x, y, d: dd };
+        }
+        const patch = [];
+        if (best) {
+          const seen = new Set([best.x + best.y * MW]), q = [best];
+          while (q.length && patch.length < 400) {
+            const t = q.shift(); patch.push(t);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const x = t.x + dx, y = t.y + dy, i = x + y * MW;
+              if (x < 0 || y < 0 || x >= MW || y >= MH || seen.has(i) || sim.terrainAt(x, y) !== F) continue;
+              seen.add(i); q.push({ x, y });
+            }
+          }
+        }
+        this.fertilePatch = { best, patch };
+      }
+      const { best, patch } = this.fertilePatch;
+      const a = 0.25 + 0.2 * Math.sin(this.time.now / 260);
+      g.fillStyle(0xffd23f, a);
+      for (const t of patch) g.fillPoints(this.diamondPts(t.x, t.y, 1, 1, 0.06), true);
+      if (best) { const p = isoC(best.x, best.y); this.tutLabel.setPosition(p.x, p.y - 14).setVisible(true); }
     }
 
     tutGoalText() {
@@ -2095,12 +2167,13 @@
         this.paintTutorialBox(k, true);
         T.pic.setAlpha(0.45); T.tick.setVisible(true).setScale(0.3);
         this.tweens.add({ targets: T.tick, scale: 1, duration: 300, ease: 'Back.out' });
-        T.badge.clear(); T.keyT.setText(''); T.sub.setText('');
+        T.badge.clear(); T.keyT.setText(''); T.sub.setText(''); T.pic2.setVisible(false); T.pic2L.setText('');
         T.head.setText('STEP DONE');
         T.text.setText('Good! Now we\'re going to ' + (k < TUTORIAL.length ? TUTORIAL[k].next : 'grow to ' + goalOf(sim.cfg) + ' people') + '…');
         this.tweens.add({ targets: T.box, scale: 1.06, yoyo: true, duration: 140 });
         return;
       }
+      this.drawFertileHint(TUTORIAL[k] && TUTORIAL[k].fertile && now >= T.ackUntil);
       if (now < T.ackUntil) return;
       if (T.shown !== k) this.showTutorialStep(k);
       else if (k >= TUTORIAL.length) { const g = this.tutGoalText(); if (T.text.text !== g) T.text.setText(g); }
@@ -2473,7 +2546,7 @@
         const hints = {
           house: 'House: needs a road within 2 tiles that joins the main road',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
-          farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market (4 again = wharf)',
+          farm: 'Farm: at least one square on fertile land. Next to a gold-dotted road = its carts reach a market (4 again = wharf)',
           market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: water for houses in the square (tents need it). Near water = fountain, in Senate aura = luxury',
@@ -2632,7 +2705,7 @@
         'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+ - but only with water.\n' +
         '               Tent = road + well · Hovel = + grain or fish · House = + grain and fish · Villa = + inside your Senate aura.\n' +
         '               Wells near a river or lake are fountains (reach 3), in the Senate aura luxury fountains (4).\n' +
-        '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
+        '               Farms (at least one square on fertile land) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Workers go to food (farms, wharfs, markets) first, then prefectures, then the rest.\n' +
         '               A house drops a level only after 2 months short; its extra family moves to a house with room.\n\n' +

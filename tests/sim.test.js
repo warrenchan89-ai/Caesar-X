@@ -63,10 +63,11 @@ test('placing costs money and blocks the tiles', () => {
   assert.strictEqual(sim.place(1, 'house', 2, 2).ok, false);
 });
 
-test('farms only go on fertile soil', () => {
+test('farms need at least one square on fertile soil', () => {
   const sim = freshSim();
-  assert.strictEqual(sim.canPlace(0, 'farm', 2, 2).reason, 'Farms need fertile soil');
-  fertile(sim, 2, 2, 3, 3);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) sim.terrain[sim.idx(2 + i, 2 + j)] = Sim.TERRAIN.GRASS;
+  assert.strictEqual(sim.canPlace(0, 'farm', 2, 2).reason, 'Farms need at least one square on fertile land');
+  fertile(sim, 4, 4, 1, 1);   // just the corner square
   assert.ok(sim.canPlace(0, 'farm', 2, 2).ok);
 });
 
