@@ -439,7 +439,7 @@
       if (type === 'warehouse' || type === 'tradepost') { b.goods = {}; for (const g of GOODS) b.goods[g] = 0; }
       if (type === 'market') { b.fish = 0; b.fishTransit = 0; }
       if (type === 'house') { b.fishFood = 0; b.dry = 0; b.lacking = 0; }
-      if (type === 'fort_jav' || type === 'fort_cav') { b.soldiers = 0; b.coming = 0; b.legion = null; }
+      if (type === 'fort_jav' || type === 'fort_cav' || type === 'fort_sco') { b.soldiers = 0; b.coming = 0; b.legion = null; }
       if (type === 'smithery') { b.iron = 0; b.work = 0; b.made = { tools: 0, weapons: 0 }; }
       if (type === 'farm') b.tools = 0;
       if (type === 'wharf') b.boatPath = this.boatPath(b);

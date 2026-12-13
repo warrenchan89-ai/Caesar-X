@@ -1530,4 +1530,18 @@ test('one player: trade with a single post, and only your own debt counts', () =
   assert.strictEqual(sim.state, 'lost');
 });
 
+test('scorpion forts get recruits from the barracks too', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  stockpile(sim, 0, 30, y + 1, { weapons: 20 });
+  const bk = sim.addBuilding('barracks', 0, 10, y + 1);
+  const f = sim.addBuilding('fort_sco', 0, 20, y + 12);
+  sim.refreshAccess();
+  bk.staff = 1;
+  sim.trainSoldiers();
+  assert.strictEqual(f.coming, CONFIG.army.trainPerMonth);
+  for (let i = 0; i < 400 && !f.soldiers; i++) sim.stepWalkers();
+  assert.strictEqual(f.soldiers, CONFIG.army.trainPerMonth);
+});
+
 console.log(passed + ' tests passed');
