@@ -111,8 +111,8 @@
     { pic: 'quarry', key: '9', next: 'dig for stone', text: 'A quarry touching grey rocks (in gold) gives stone for your Senate (and walls in the full game).', sub: 'Quarries and mines only work with a store (warehouse) within 5 road tiles.', pic2: 'rock0', pic2label: 'grey rocks', hint: ['ROCK', 'GREY ROCKS'], done: s => own(s, 'quarry') },
     { pic: 'mine', key: '9 9', next: 'dig for iron', text: 'An iron mine sits on rusty ore (in gold). Iron is the raw material for the smithery.', sub: 'It needs a store within 5 road tiles too: build one nearby.', pic2: 'ore0', pic2label: 'iron ore', hint: ['ORE', 'IRON ORE'], done: s => own(s, 'mine') },
     { pic: 'smithery', key: '9 9 9', next: 'build a smithery', text: 'A smithery turns iron into tools (farms grow 50% more) and weapons for soldiers.', sub: 'Build it within 10 road tiles of a store with iron.', done: s => own(s, 'smithery') },
-    { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
-    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your warehouse. Earns once both cities have one.', solo: 'A trading post near your warehouse. Traders pay you.', done: s => own(s, 'tradepost') },
+    { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything in its gold circle: tax, mood, house levels, farm and quarry output.', sub: 'Two players: let both Senates\' circles touch to LINK the cities, sharing prefects, water, markets and stores.', soloSub: '', done: s => own(s, 'senate') },
+    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your store: traders ride the main road between both players\' posts, selling food your markets can fetch.', sub: 'Once both cities have one, both earn money every month (more the further apart).', solo: 'A trading post near your store: traders pay you and sell food your markets can fetch.', soloSub: '', done: s => own(s, 'tradepost') },
     { pic: 'port', key: '0 0 0', next: 'build the port', text: 'Optional: the port at the gold PORT SITE sells spare goods.', done: s => own(s, 'port') || s.totalPop >= 1200 },
   ];
   const LEGION_PER = 6;   // soldiers per figure drawn in a legion (16 figures = a full 96)
@@ -2058,21 +2058,22 @@
       const pic2 = this.add.image(W / 2 - 52, 0, 'tent').setVisible(false);
       const pic2L = this.add.text(W / 2 - 52, H / 2 - 11, '', { fontFamily: FONT, fontSize: '11px', color: '#c9e08a', fontStyle: 'bold' }).setOrigin(0.5);
       box.add([bg, pic, tick, badge, keyT, head, dots, text, sub, pic2, pic2L]);
-      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, pic2, pic2L, W, H, cx, shown: -1, ackUntil: 0 };
+      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, pic2, pic2L, W, H, H0: H, by, cx, shown: -1, ackUntil: 0 };
     }
 
     // Draws the box: gold normally, green while it says "Good!".
     paintTutorialBox(k, good) {
       const T = this.tutBox, W = T.W, H = T.H, n = TUTORIAL.length;
       T.bg.clear();
-      T.bg.fillStyle(good ? 0x1f4a14 : 0x2a1f12, 0.94).fillRoundedRect(-W / 2, -H / 2, W, H, 10);
-      T.bg.lineStyle(3, good ? 0x7dff6a : 0xf2c14e, 1).strokeRoundedRect(-W / 2, -H / 2, W, H, 10);
+      const top = -T.H0 / 2;   // the box grows downward when the text needs more lines
+      T.bg.fillStyle(good ? 0x1f4a14 : 0x2a1f12, 0.94).fillRoundedRect(-W / 2, top, W, H, 10);
+      T.bg.lineStyle(3, good ? 0x7dff6a : 0xf2c14e, 1).strokeRoundedRect(-W / 2, top, W, H, 10);
       // The picture sits on a little patch of grass.
-      T.bg.fillStyle(good ? 0x2f6a1e : 0x56682f, 1).fillRoundedRect(-W / 2 + 10, -H / 2 + 10, 92, H - 20, 8);
+      T.bg.fillStyle(good ? 0x2f6a1e : 0x56682f, 1).fillRoundedRect(-W / 2 + 10, top + 10, 92, T.H0 - 20, 8);
       T.dots.clear();
       for (let i = 0; i < n; i++) {
         const done = i < k, cur = i === k;
-        T.dots.fillStyle(done ? 0x7dff6a : cur ? 0xf2c14e : 0x5a4a32, 1).fillCircle(W / 2 - 16 - (n - 1 - i) * 14, -H / 2 + 16, cur ? 5 : 4);
+        T.dots.fillStyle(done ? 0x7dff6a : cur ? 0xf2c14e : 0x5a4a32, 1).fillCircle(W / 2 - 16 - (n - 1 - i) * 14, -T.H0 / 2 + 16, cur ? 5 : 4);
       }
     }
 
@@ -2102,7 +2103,15 @@
         T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
       }
       T.text.setText(st ? (sim.cfg.solo && st.solo ? st.solo : st.text) : this.tutGoalText());
-      T.sub.setText(st && st.sub ? st.sub : '');
+      T.sub.setText(st ? ((sim.cfg.solo && st.soloSub !== undefined ? st.soloSub : st.sub) || '') : '');
+      // Lay out: the second line goes under the main text; the box grows to fit both.
+      T.sub.setWordWrapWidth(T.W - 132 - (p2 ? 96 : 0)).setY(T.text.y + T.text.height + 4);
+      const need = Math.max(T.H0, (T.sub.text ? T.sub.y + T.sub.height : T.text.y + T.text.height) + 12 + T.H0 / 2);
+      if (need !== T.H) {
+        T.H = need; T.box.y = T.by - (T.H - T.H0 / 2);
+        this.paintTutorialBox(k, false);
+        if (p2) T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
+      }
       // Slide in from the right.
       T.box.x = T.cx + 60; T.box.alpha = 0;
       this.tweens.add({ targets: T.box, x: T.cx, alpha: 1, duration: 350, ease: 'Cubic.out' });
