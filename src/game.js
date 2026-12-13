@@ -106,7 +106,7 @@
     { pic: 'market', key: '5', next: 'build a market', text: 'Build markets near your houses: they hand out the farm\'s grain to houses close by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
     { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'FIRE! A house is burning. Build a prefecture near it: prefects bring water from a well and put fires out.', fire: true, done: s => own(s, 'prefecture') },
     { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
-    { pic: 'warehouse', key: '8', next: 'build a store', text: 'Build a store (warehouse) near markets and farms: it keeps spare food and hands out goods needed nearby.', done: s => own(s, 'warehouse') },
+    { pic: 'warehouse', key: '8', next: 'build a store', text: 'Build a store (warehouse) near markets and farms: it keeps spare food and hands out goods needed nearby.', sub: 'Stores send goods to each other on fast carts, any distance.', done: s => own(s, 'warehouse') },
     { pic: 'wharf', key: '4 4', next: 'catch fish', text: 'Fish: a wharf on the shore. Houses (III) need grain AND fish.', done: s => own(s, 'wharf') },
     { pic: 'quarry', key: '9', next: 'dig for stone', text: 'Stone: a quarry touching grey rocks, near your warehouse.', done: s => own(s, 'quarry') },
     { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
@@ -2725,7 +2725,7 @@
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
         'PORT        Key 0 three times: one port on the map, only on the harbour site (gold PORT SITE marker). Either city' + "'" + 's warehouses\n' +
-        '               cart spare goods to it to sell. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
+        '               cart spare goods to it to sell. Warehouses send goods to each other on fast carts, any distance. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
         'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
         '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
         'WALLS      Key 6 again (6 cycles prefecture, wall, barracks, javelin, cavalry and scorpion forts). Walls cost stone; on a road a wall is a free\n' +
