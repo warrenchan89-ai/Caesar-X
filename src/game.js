@@ -115,6 +115,56 @@
   const PHEX = CFG.players.map(p => p.color);
   const COLORS = { bar: 0x1d1a17, barLine: 0x3a332b, ink: '#f4ecdc', dim: '#b8ab92', gold: '#f2c14e', reach: 0xfff3a0 };
 
+  // Unit gallery (title menu): what each page shows.
+  const GALLERY_PAGES = ['People', 'Soldiers', 'Battles', 'Carts & horses'];
+  const A = CFG.army, SIDE_ONLY = 'Front/back: side view (as in game)';
+  const GALLERY_CARDS = {
+    'People': [
+      { name: 'Prefect', side: 'Your city', walk: 'prefect', ud: true, stats: 'Walks the roads · halves fire risk · slows raiders', scale: 3 },
+      { name: 'Prefect with water', side: 'Your city', walk: 'firefighter', ud: true, stats: 'Fetches a bucket from a well and ends a fire', scale: 3 },
+      { name: 'Settler', side: 'Your city', walk: 'settler', ud: true, stats: 'Walks in along the main road to a house', scale: 3 },
+      { name: 'Prefects vs bandits', side: 'Your city', walk: 'prefect', ud: true, stats: 'Band together at a roadblock · weapons double their blows', scale: 3,
+        acts: [{ label: 'fight', key: 'fighter', rate: 120 }, { label: 'dance', key: 'dance', hop: true }] },
+      { name: 'Bandit', side: 'Enemy', walk: 'bandit', stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3, note: SIDE_ONLY },
+    ],
+    'Soldiers': [
+      { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
+        acts: [{ label: 'throw', key: 'legionthrow', rate: 120 }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
+      { name: 'Cavalry', side: 'Your legion', walk: 'rider', stats: 'Speed ' + A.cavalry.speed + ' · range ' + A.cavalry.range + ' · attack ' + A.cavalry.attack + ' · pikes hurt x' + A.cavalry.hurt, scale: 1.6, rate: 90,
+        acts: [{ label: 'fight', key: 'riderhit' }], note: SIDE_ONLY },
+      { name: 'Scorpion', side: 'Your legion', walk: 'scorpion', grid: true, stats: 'Speed ' + A.scorpion.speed + ' · range ' + A.scorpion.range + ' · attack ' + A.scorpion.attack + ' · x' + A.scorpion.elephants + ' vs elephants', scale: 1,
+        acts: [{ label: 'fire', key: 'scorpionhit', rate: 120 }] },
+      { name: 'Legionary', side: 'Rome', walk: 'roman', stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
+        acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
+      { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
+        acts: [{ label: 'fight', key: 'raiderhit' }], note: SIDE_ONLY },
+      { name: 'Carthaginian', side: 'Enemy', walk: 'carth', stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
+        acts: [{ label: 'fight', key: 'carthhit' }], note: SIDE_ONLY },
+      { name: 'War elephant', side: 'Enemy', walk: 'elephant', stats: 'Leads each column · charges a band now and then, men fly', scale: 1, rate: 170,
+        acts: [{ label: 'fight', key: 'elephanthit', rate: 170 }], note: SIDE_ONLY },
+    ],
+    'Carts & horses': [
+      { name: 'Farm & food cart (grain)', side: 'Your city', walk: 'cart', ud: true, rate: 90, stats: 'Farm to market, market to market, warehouse', scale: 1.7 },
+      { name: 'Fish cart', side: 'Your city', walk: 'fishcart', ud: true, rate: 90, stats: 'Wharf to market or warehouse', scale: 1.7 },
+      { name: 'Stone cart', side: 'Your city', walk: 'stonecart', ud: true, rate: 90, stats: 'Quarry to warehouse, warehouse to warehouse', scale: 1.7 },
+      { name: 'Iron cart', side: 'Your city', walk: 'ironcart', ud: true, rate: 90, stats: 'Mine to warehouse, on to the smithery', scale: 1.7 },
+      { name: 'Tools cart', side: 'Your city', walk: 'toolscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to farms', scale: 1.7 },
+      { name: 'Weapons cart', side: 'Your city', walk: 'weaponscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to the barracks', scale: 1.7 },
+      { name: 'Settlers\' baggage cart', side: 'Your city', walk: 'baggage', ud: true, rate: 90, stats: 'New families off the road, straight to a house', scale: 1.7 },
+      { name: 'Trade caravan', side: 'Traders', walk: 'caravan', ud: true, rate: 90, stats: 'Rides the main road, stops at each trading post', scale: 1.7 },
+      { name: 'Cavalry horse', side: 'Your legion', walk: 'rider', rate: 90, stats: 'Fast · scouts mark where raids come in', scale: 1.4, note: SIDE_ONLY },
+      { name: 'Trading post horse & cart', side: 'Your city', walk: 'tradepost', stats: 'Part of the trading post building (stands still)', scale: 1, still: true, one: true },
+    ],
+  };
+  const GALLERY_BATTLES = [
+    { id: 'jav', name: 'Javelins vs pikemen', text: 'Volleys arc over and stick in the ground; pikemen flinch' },
+    { id: 'cav', name: 'Cavalry vs raiders', text: 'Gallop in, fight hand to hand, wheel away' },
+    { id: 'sco', name: 'Scorpion vs elephant', text: 'Bolt hits the ground: dust ring, smoke, scorch mark' },
+    { id: 'ele', name: 'Elephant charge', text: 'Men knocked flying, then they get up and close ranks' },
+    { id: 'ban', name: 'Prefects vs bandits', text: 'Fight at the roadblock, bandits run, prefects dance' },
+    { id: 'flee', name: 'Carthage flees', text: 'They break and fan out toward their edge; the legion cheers' },
+  ];
+
   // A little hash so tile pictures vary but never flicker.
   const pick = (x, y, n) => ((x * 73856093) ^ (y * 19349663)) >>> 0 % n;
   const vary = (x, y, n) => (((x * 7 + y * 13) ^ (x * y)) >>> 0) % n;
@@ -232,45 +282,49 @@
       const UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], PICK = ['Space', 'Enter', 'NumpadEnter'];
 
       if (this.mode === 'title') {
-        if (PICK.includes(code)) { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); return; }
-        // P switches between 1 and 2 players.
-        if (code === 'KeyP') { this.solo = !this.solo; this.newGame(); this.showOverlay('title'); return; }
-        // 1 = tutorial map, 2 = the full game.
-        const pickMap = ['Digit1', 'Numpad1'].includes(code) ? 'tutorial' : ['Digit2', 'Numpad2'].includes(code) ? 'full' : null;
-        if (pickMap && pickMap !== (this.mapKind || 'full')) {
-          this.mapKind = pickMap;
-          this.newGame();
-          this.showOverlay('title');
-          return;
-        }
-        // Typing CAESAR turns the secret test mode (easy fires) on or off.
+        // Cheats are typed letters (CAESAR, GOLD, RAIN). A letter that carries on a cheat word does not move the menu.
+        let inCheat = false;
         if (/^Key[A-Z]$/.test(code)) {
           this.typed = ((this.typed || '') + code[3]).slice(-8);
+          inCheat = ['CAESAR', 'GOLD', 'RAIN'].some(w => { for (let n = 2; n <= w.length; n++) if (this.typed.endsWith(w.slice(0, n))) return true; return false; });
           if (this.typed.endsWith('CAESAR')) {
             this.typed = '';
             this.testMode = !this.testMode;
             this.newGame();
-            this.showOverlay('title');
+            this.showOverlay('title', this.menuSel);
             this.toast(this.testMode ? 'Secret test mode ON: easy fires' : 'Test mode off');
+            return;
           }
           // Typing GOLD gives both players endless money (on or off).
           if (this.typed.endsWith('GOLD')) {
             this.typed = '';
             this.midas = !this.midas;
-            this.showOverlay('title');
+            this.showOverlay('title', this.menuSel);
             this.toast(this.midas ? 'GOLD cheat ON: endless money' : 'Endless money off');
+            return;
           }
           // Typing RAIN: low fire risk (on or off).
           if (this.typed.endsWith('RAIN')) {
             this.typed = '';
             this.rain = !this.rain;
             this.newGame();
-            this.showOverlay('title');
+            this.showOverlay('title', this.menuSel);
             this.toast(this.rain ? 'RAIN cheat ON: low fire risk' : 'Low fire risk off');
+            return;
           }
         }
+        if (inCheat) return;
+        const items = this.menuItems(), it = items[this.menuSel];
+        if (UP.includes(code)) this.menuSel = (this.menuSel + items.length - 1) % items.length;
+        else if (DOWN.includes(code)) this.menuSel = (this.menuSel + 1) % items.length;
+        else if (['KeyA', 'ArrowLeft'].includes(code) && it.side) { it.side(-1); return; }
+        else if (['KeyD', 'ArrowRight'].includes(code) && it.side) { it.side(1); return; }
+        else if (PICK.includes(code)) { it.act(); return; }
+        else return;
+        this.drawMenu();
         return;
       }
+      if (this.mode === 'gallery') { this.galleryKey(code); return; }
       if (this.mode === 'inspect') {
         // Looking round the finished map: move the cursors and the camera, nothing else.
         if (code === 'Escape') { this.showOverlay('end'); return; }
@@ -292,7 +346,8 @@
       }
       if (this.mode === 'help') {
         if (['KeyH', 'Escape', ...PICK].includes(code)) {
-          if (this.helpFromMenu) this.showOverlay('menu'); else this.startPlay();
+          if (this.helpFrom === 'title') this.showOverlay('title', this.titleSel);
+          else if (this.helpFrom === 'menu') this.showOverlay('menu'); else this.startPlay();
         }
         return;
       }
@@ -310,7 +365,7 @@
       }
 
       if (code === 'Escape') { this.showOverlay('menu'); return; }
-      if (code === 'KeyH') { this.helpFromMenu = false; this.showOverlay('help'); return; }
+      if (code === 'KeyH') { this.helpFrom = null; this.showOverlay('help'); return; }
       if (code === 'KeyP') { this.paused = !this.paused; return; }
       if (code === 'KeyF') { this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 4 : 1; return; }
       if (code === 'KeyC') { this.autoCam = !this.autoCam; return; }
@@ -456,6 +511,7 @@
         this.drawWalkers(); this.drawBoats(); this.drawPort(); this.drawBandits(); this.drawWar(); this.drawBirds(delta); this.drawCursors(); this.updateHud(); this.drawMinimapTop();
         return;
       }
+      if (this.mode === 'gallery') { this.updateGallery(delta); return; }
       if (this.mode !== 'play') { this.drawWalkers(); return; }
       this.handleHeldKeys(time);
       if (!this.paused) {
@@ -2057,6 +2113,271 @@
     }
 
     // Set a one-line text, cutting it short with … so it stays inside its panel.
+    // ------------------------------------------------------------ unit gallery (title menu)
+    // Four pages: people, soldiers, battles (scripted little fights on loop), and carts & horses.
+    // ←/→ page · Space pause · F half speed · Esc back to the title.
+    showGallery(page) {
+      this.mode = 'gallery';
+      this.overlay.setVisible(false);
+      if (!this.gal) {
+        const box = this.u(this.add.container(0, 0)).setDepth(30);
+        const bg = this.add.graphics(), spr = this.add.container(0, 0), fx = this.add.graphics(), labels = this.add.container(0, 0);
+        box.add([bg, labels, spr, fx]);
+        this.gal = { box, bg, spr, fx, labels, pool: [], n: 0, t: 0, paused: false, half: false };
+      }
+      const G = this.gal;
+      G.box.setVisible(true);
+      G.page = (page + GALLERY_PAGES.length) % GALLERY_PAGES.length;
+      G.labels.removeAll(true);
+      G.bg.clear();
+      G.bg.fillStyle(0x15110d, 1).fillRect(0, 0, WIDTH, HEIGHT);
+      const label = (x, y, s, size, col, ox = 0, bold = false) => {
+        const t = this.add.text(x, y, s, { fontFamily: FONT, fontSize: size + 'px', color: col }).setOrigin(ox, 0);
+        if (bold) t.setFontStyle('bold');
+        G.labels.add(t); return t;
+      };
+      label(WIDTH / 2, 14, 'UNIT GALLERY', 34, COLORS.gold, 0.5, true).setFontFamily('Georgia, serif');
+      // Page tabs.
+      let tx = WIDTH / 2 - GALLERY_PAGES.reduce((a, p) => a + p.length * 9 + 40, 0) / 2;
+      GALLERY_PAGES.forEach((p, k) => {
+        const t = label(tx, 60, p, 17, k === G.page ? '#fff' : COLORS.dim, 0, k === G.page);
+        if (k === G.page) { G.bg.fillStyle(0x7d1a14, 1).fillRoundedRect(tx - 10, 56, t.width + 20, 28, 6); }
+        tx += t.width + 40;
+      });
+      G.help = label(WIDTH / 2, HEIGHT - 28, '', 14, COLORS.dim, 0.5);
+      G.cells = [];
+      const name = GALLERY_PAGES[G.page];
+      if (name === 'Battles') this.layoutBattles(label);
+      else this.layoutCards(label, GALLERY_CARDS[name]);
+      this.galHelp();
+    }
+
+    galHelp() {
+      const G = this.gal;
+      G.help.setText('←/→ or A/D page  ·  Space ' + (G.paused ? 'play' : 'pause') + '  ·  F ' + (G.half ? 'full speed' : 'half speed') + '  ·  Esc back to the title' +
+        (G.paused ? '     [PAUSED]' : '') + (G.half ? '     [HALF SPEED]' : ''));
+    }
+
+    galleryKey(code) {
+      const G = this.gal;
+      if (['Escape', 'Backspace'].includes(code)) { G.box.setVisible(false); this.showOverlay('title', this.titleSel || 0); return; }
+      if (['KeyA', 'ArrowLeft', 'KeyQ'].includes(code)) this.showGallery(G.page - 1);
+      else if (['KeyD', 'ArrowRight', 'KeyE'].includes(code)) this.showGallery(G.page + 1);
+      else if (code === 'Space') { G.paused = !G.paused; this.galHelp(); }
+      else if (code === 'KeyF') { G.half = !G.half; this.galHelp(); }
+    }
+
+    // A card per unit: name, side, numbers, then a row of little stages (4 facings, then its actions).
+    layoutCards(label, cards) {
+      const G = this.gal;
+      const cols = 3, rows = Math.ceil(cards.length / cols);
+      const top = 100, cw = 412, ch = Math.min(250, (HEIGHT - top - 40) / rows - 8);
+      cards.forEach((c, k) => {
+        const x = 12 + (k % cols) * (cw + 10), y = top + Math.floor(k / cols) * (ch + 8);
+        G.bg.fillStyle(0x2a2119, 1).fillRoundedRect(x, y, cw, ch, 8);
+        G.bg.lineStyle(1, 0x4a3d2e, 1).strokeRoundedRect(x, y, cw, ch, 8);
+        label(x + 12, y + 8, c.name, 17, COLORS.gold, 0, true);
+        label(x + cw - 12, y + 10, c.side, 13, c.side === 'Enemy' ? '#ff8a7a' : c.side === 'Rome' ? '#ffd23f' : '#9fd3ff', 1, true);
+        label(x + 12, y + 32, c.stats, 12, COLORS.dim);
+        const panes = this.galPanes(c);
+        const pw = (cw - 16) / panes.length, py = y + 54, ph = ch - 54 - 24;
+        panes.forEach((p, j) => {
+          const px = x + 8 + j * pw;
+          // A patch of grass for each stage.
+          G.bg.fillStyle(p.action ? 0x4a5a2a : 0x56682f, 1).fillRoundedRect(px + 3, py, pw - 6, ph, 6);
+          G.bg.fillStyle(0x000000, 0.18).fillEllipse(px + pw / 2, py + ph - 16, Math.min(pw - 14, 70), 12);
+          label(px + pw / 2, py + ph + 3, p.label, 12, p.action ? '#ffb347' : COLORS.ink, 0.5);
+          G.cells.push(Object.assign({ cx: px + pw / 2, cy: py + ph - 16, maxH: ph - 10, maxW: pw - 10, scale: c.scale || 2 }, p));
+        });
+      });
+    }
+
+    // Which stages a card gets: → ← ↑ ↓, then fight / cheer / fire.
+    galPanes(c) {
+      const out = [];
+      if (c.one) return [{ label: 'stands still', key: c.walk, still: true, rate: 999 }];
+      if (c.grid) {
+        // Scorpions are built on the map's grid: 4 real facings.
+        [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: 160 }));
+      } else {
+        out.push({ label: '→', key: c.walk, rate: c.rate || 140 });
+        out.push({ label: '←', key: c.walk, flip: true, rate: c.rate || 140 });
+        out.push({ label: c.ud ? '↑' : '↑ (side)', key: c.ud ? c.walk + 'u' : c.walk, flip: !c.ud, rate: c.rate || 140 });
+        out.push({ label: c.ud ? '↓' : '↓ (side)', key: c.ud ? c.walk + 'd' : c.walk, rate: c.rate || 140 });
+      }
+      for (const a of c.acts || []) out.push(Object.assign({ action: true, rate: 140 }, a));
+      if (c.still) out.forEach(p => { p.still = true; });
+      return out;
+    }
+
+    // The little fights: each one is a short script that loops.
+    layoutBattles(label) {
+      const G = this.gal;
+      const top = 100, cw = 412, ch = (HEIGHT - top - 40) / 2 - 8;
+      GALLERY_BATTLES.forEach((b, k) => {
+        const x = 12 + (k % 3) * (cw + 10), y = top + Math.floor(k / 3) * (ch + 8);
+        G.bg.fillStyle(0x2a2119, 1).fillRoundedRect(x, y, cw, ch, 8);
+        G.bg.fillStyle(0x56682f, 1).fillRoundedRect(x + 8, y + 52, cw - 16, ch - 60, 6);
+        // A few darker tufts so it reads as ground.
+        for (let i = 0; i < 40; i++) {
+          const h = (i * 97 + k * 31) % 1000 / 1000, v = (i * 61 + k * 17) % 1000 / 1000;
+          G.bg.fillStyle(i % 3 ? 0x4d5e29 : 0x627437, 1).fillRect(x + 14 + h * (cw - 30), y + 60 + v * (ch - 76), 4, 2);
+        }
+        label(x + 12, y + 8, b.name, 17, COLORS.gold, 0, true);
+        label(x + 12, y + 30, b.text, 12, COLORS.dim);
+        G.cells.push({ battle: b.id, cx: x + cw / 2, cy: y + 52 + (ch - 60) * 0.62, x0: x + 8, x1: x + cw - 8, y0: y + 52, y1: y + ch - 8 });
+      });
+    }
+
+    // One picture from the pool. (x, y) is where the feet of the first frame stand; every frame
+    // is pinned at the same anchor as in the game, so wide frames (a throw, a flying bolt) don't jump.
+    galSpr(key, x, y, sc = 2, flip = false, ang = 0, alpha = 1) {
+      const G = this.gal;
+      const s = SPR[key];
+      if (!s) return null;
+      const refKey = SPR[key.replace(/\d+$/, '0')] ? key.replace(/\d+$/, '0') : key, r = SPR[refKey];
+      const rw = this.textures.get(refKey).getSourceImage().width, rh = this.textures.get(refKey).getSourceImage().height;
+      let img = G.pool[G.n];
+      if (!img) { img = this.add.image(0, 0, key); G.spr.add(img); G.pool.push(img); }
+      G.n++;
+      img.setTexture(key).setScale(sc).setFlipX(flip).setAngle(ang).setAlpha(alpha).setVisible(true);
+      const w = img.width, h = img.height;
+      const ox = flip ? 1 - s.ax / w : s.ax / w;
+      const dx = (rw / 2 - r.ax) * sc * (flip ? -1 : 1), dy = (rh - r.ay) * sc;
+      img.setOrigin(ox, s.ay / h).setPosition(Math.round(x - dx), Math.round(y - dy));
+      img.feetY = y;
+      return img;
+    }
+
+    updateGallery(delta) {
+      const G = this.gal;
+      if (!G || this.mode !== 'gallery') return;
+      if (!G.paused) G.t += delta / 1000 * (G.half ? 0.5 : 1);
+      G.n = 0; G.fx.clear();
+      const ms = G.t * 1000;
+      for (const c of G.cells) {
+        if (c.battle) { this.galBattle(c, G.t); continue; }
+        const f = Math.floor(ms / c.rate) % 4;
+        const key = c.still ? c.key : c.key + f;
+        if (!SPR[key]) continue;
+        // Fit the picture in its stage.
+        if (!c.sc) {
+          const ref = this.textures.get(c.still ? c.key : c.key + 0).getSourceImage();
+          c.sc = Math.min(c.scale, c.maxH / ref.height, c.maxW / ref.width);
+        }
+        const img = this.galSpr(key, c.cx, c.cy + 4, c.sc, !!c.flip);
+        if (c.hop) img.y -= Math.abs(Math.sin(ms / 140)) * 6;
+      }
+      for (let i = G.n; i < G.pool.length; i++) G.pool[i].setVisible(false);
+      G.spr.list.sort((a, b) => (a.feetY || a.y) - (b.feetY || b.y));
+    }
+
+    // A javelin or bolt in flight (or stuck in the ground).
+    galMissile(kind, x, y, ang, alpha = 1) {
+      const g = this.gal.fx, L = kind === 'bolt' ? 22 : 18, c = Math.cos(ang), s = Math.sin(ang);
+      if (kind === 'bolt') {
+        g.lineStyle(3, 0x4a2e16, alpha).lineBetween(x - c * L, y - s * L, x, y);
+        g.fillStyle(0x9aa3ad, alpha).fillTriangle(x + c * 6, y + s * 6, x - s * 3, y + c * 3, x + s * 3, y - c * 3);
+        g.lineStyle(2, 0x2a2420, alpha).lineBetween(x - c * L, y - s * L, x - c * (L - 5), y - s * (L - 5));
+      } else {
+        g.lineStyle(2, 0x8a5a2a, alpha).lineBetween(x - c * L, y - s * L, x, y);
+        g.lineStyle(2, 0xcfd6dc, alpha).lineBetween(x - c * 4, y - s * 4, x + c * 2, y + s * 2);
+      }
+    }
+
+    // A bolt hitting the ground: a scorch mark, a ring of dust and smoke drifting up.
+    galImpact(x, y, age) {
+      const g = this.gal.fx;
+      if (age < 0 || age > 1.8) return;
+      g.fillStyle(0x2a1d12, 0.5 * (1 - age / 1.8)).fillEllipse(x, y, 26, 9);
+      if (age < 0.4) { const r = 6 + age * 60; g.lineStyle(3, 0xd8c39a, 1 - age / 0.4).strokeEllipse(x, y, r * 2, r * 0.7); }
+      for (let i = 0; i < 5; i++) {
+        const a = age - i * 0.06; if (a < 0) continue;
+        const r = 5 + a * 10, rise = a * 26;
+        g.fillStyle(i % 2 ? 0x8e8b86 : 0xb4ada2, Math.max(0, 0.7 - a / 1.8 * 0.7)).fillCircle(x + (i - 2) * 6 + a * 6, y - 4 - rise, r);
+      }
+    }
+
+    galBattle(c, t) {
+      const ms = t * 1000, f4 = r => Math.floor(ms / r) % 4;
+      const L = { jav: 3, cav: 6, sco: 3, ele: 5, ban: 7, flee: 6 }[c.battle];
+      const u = t % L, loop = Math.floor(t / L);
+      const cx = c.cx, cy = c.cy;
+      const block = (n, cols, x0, y0, dx = 22, dy = 16) => Array.from({ length: n }, (_, i) => ({ x: x0 + (i % cols) * dx - Math.floor(i / cols) * 8, y: y0 + Math.floor(i / cols) * dy - (i % cols) * 3 }));
+      if (c.battle === 'jav') {
+        // Javelin men throw in volleys; the pikemen flinch when the javelins land.
+        const men = block(6, 2, cx - 150, cy - 30), foe = block(6, 2, cx + 90, cy - 30);
+        const throwing = u < 0.5;
+        men.forEach((m, i) => this.galSpr(throwing ? 'legionthrow' + Math.min(3, Math.floor(u / 0.125)) : 'legion' + 0, m.x, m.y, 1.6));
+        const fly = 0.9, p = (u - 0.3) / fly;
+        foe.forEach((m, i) => this.galSpr((p >= 1 && u < 1.9 ? 'raiderhit' : 'raider') + f4(150), m.x + (p >= 1 && u < 1.9 ? Math.sin(ms / 60 + i) * 2 : 0), m.y, 1.6, true));
+        men.forEach((m, i) => {
+          const tg = foe[i], sx = m.x + 10, sy = m.y - 46, tx = tg.x - 6 + (i % 3) * 6, ty = tg.y - 4;
+          if (p >= 0 && p < 1) {
+            const x = sx + (tx - sx) * p, y = sy + (ty - sy) * p - Math.sin(p * Math.PI) * 60;
+            const vx = tx - sx, vy = (ty - sy) - Math.cos(p * Math.PI) * Math.PI * 60;
+            this.galMissile('javelin', x, y, Math.atan2(vy, vx));
+          } else if (p >= 1) this.galMissile('javelin', tx, ty, 1.1, Math.max(0, 1 - (u - 0.3 - fly) / 1.5));
+        });
+      } else if (c.battle === 'cav') {
+        // Cavalry gallop in, fight hand to hand, then wheel away.
+        const foe = block(6, 2, cx + 60, cy - 30);
+        const ride = u < 1.5 ? u / 1.5 : u < 5 ? 1 : 1 - (u - 5);
+        const melee = u >= 1.5 && u < 5;
+        block(4, 2, cx - 170 + ride * 160, cy - 26, 30, 18).forEach((m, i) =>
+          this.galSpr((melee ? 'riderhit' : 'rider') + f4(melee ? 150 : 90), m.x + (melee ? Math.sin(ms / 90 + i) * 3 : 0), m.y, 1.3, u >= 5));
+        foe.forEach((m, i) => this.galSpr((melee ? 'raiderhit' : 'raider') + f4(150), m.x, m.y, 1.6, true));
+      } else if (c.battle === 'sco') {
+        // The scorpion shoots; the bolt slams into the ground by the elephant with dust and smoke.
+        const firing = u < 0.45;
+        this.galSpr((firing ? 'scorpionhit' : 'scorpion') + (firing ? Math.min(3, Math.floor(u / 0.11)) : 0), cx - 120, cy + 10, 1);
+        const ex = cx + 120 - ((t % 12) / 12) * 70;
+        const hit = u > 0.9 && u < 1.8;
+        this.galSpr((hit ? 'elephanthit' : 'elephant') + f4(170), ex, cy + 6, 0.9, true);
+        const sx = cx - 80, sy = cy - 34, tx = ex - 30, ty = cy + 4, p = (u - 0.35) / 0.55;
+        if (p >= 0 && p < 1) this.galMissile('bolt', sx + (tx - sx) * p, sy + (ty - sy) * p - Math.sin(p * Math.PI) * 14, Math.atan2(ty - sy, tx - sx));
+        this.galImpact(tx, ty, u - 0.9);
+        if (u > 0.9) this.galMissile('bolt', tx, ty - 2, 0.35, Math.max(0, 1 - (u - 0.9) / 2));
+      } else if (c.battle === 'ele') {
+        // The elephant charges the legionaries, throws men aside, backs off; they get up and close ranks.
+        const men = block(6, 2, cx + 70, cy - 30);
+        const run = u < 1 ? 0 : u < 1.8 ? (u - 1) / 0.8 : u < 3 ? 1 - (u - 1.8) / 1.2 : 0;
+        this.galSpr('elephant' + f4(u > 1 && u < 1.8 ? 80 : 170), cx - 150 + run * 190, cy + 4, 0.9, u > 1.8 && u < 3);
+        const k = u < 1.8 ? 0 : u < 3.2 ? 1 : u < 4.2 ? 1 - (u - 3.2) : 0;   // knocked -> back up
+        men.forEach((m, i) => {
+          const thrown = i % 2 === 0 && k > 0;
+          const off = thrown ? k * (20 + i * 4) : 0;
+          this.galSpr(thrown ? 'romanhit' + (i % 4) : (u > 1.8 && u < 4.2 ? 'romanhit' : 'roman') + f4(150), m.x + off, m.y - (thrown ? Math.sin(Math.min(1, (u - 1.8) / 0.4) * Math.PI) * 18 * (u < 2.2 ? 1 : 0) : 0), 1.6, true, thrown ? (i % 4 ? 80 : -80) * k : 0);
+        });
+        if (u > 1.7 && u < 2.3) this.galImpact(cx + 50, cy + 2, (u - 1.7) * 0.8);
+      } else if (c.battle === 'ban') {
+        // Prefects fight the bandits at their roadblock; the bandits run off, the prefects dance, the barricade comes down.
+        const fight = u < 4;
+        this.galSpr('blockade', cx + 10, cy + 6, 1.4, false, 0, u < 4.5 ? 1 : Math.max(0, 1 - (u - 4.5)));
+        block(3, 1, cx - 80, cy - 20, 0, 22).forEach((m, i) => {
+          const lunge = fight ? Math.max(0, Math.sin(ms / 120 + i)) * 8 : 0;
+          const img = this.galSpr(fight ? 'fighter' + f4(120) : 'dance' + f4(140), m.x + lunge, m.y, 2.2, !fight && Math.floor(ms / 500 + i) % 2 === 1);
+          if (!fight && img) img.y -= Math.abs(Math.sin(ms / 140 + i)) * 6;
+        });
+        block(3, 1, cx + 70, cy - 20, 0, 22).forEach((m, i) => {
+          const run = fight ? 0 : (u - 4) * 90;
+          if (m.x + run < c.x1 - 10) this.galSpr('bandit' + f4(fight ? 120 : 80), m.x + run, m.y, 2.2, fight);
+        });
+      } else if (c.battle === 'flee') {
+        // Carthage breaks: the men scatter and fan out toward their edge while the legion cheers.
+        block(4, 2, cx - 160, cy - 20).forEach((m, i) => {
+          const img = this.galSpr('legioncheer' + f4(160), m.x, m.y, 1.4);
+          if (img) img.y -= Math.abs(Math.sin(ms / 160 + i)) * 4;
+        });
+        for (let i = 0; i < 9; i++) {
+          const a = (i - 4) * 0.17, run = Math.max(0, u - 0.6) * (70 + (i % 3) * 18);
+          const x = cx - 20 + (i % 3) * 18 + Math.cos(a) * run, y = cy - 30 + Math.floor(i / 3) * 16 + Math.sin(a) * run;
+          if (x < c.x1 - 12 && y > c.y0 + 30 && y < c.y1 - 2) this.galSpr((u < 0.6 ? 'carthhit' : 'carth') + f4(u < 0.6 ? 150 : 90), x, y, 1.3, false);
+        }
+      }
+      void loop;
+    }
+
     fitText(t, msg, max) {
       if (t.text === msg || (t.fitFrom === msg)) return;
       t.fitFrom = msg;
@@ -2203,6 +2524,8 @@
       }).setOrigin(0.5, 0);
       this.ovKey = this.add.text(WIDTH / 2, HEIGHT - 55, '', { fontFamily: FONT, fontSize: '20px', color: '#fff' }).setOrigin(0.5, 0);
       this.laurel = this.add.graphics();
+      // Title screen: a red ribbon under the big name.
+      this.ovRibbon = this.add.text(WIDTH / 2, 0, '', { fontFamily: 'Georgia, serif', fontSize: '28px', color: '#fbeed2', fontStyle: 'bold' }).setOrigin(0.5, 0.5);
       this.menuTexts = [0, 1, 2, 3, 4, 5].map(() => this.add.text(WIDTH / 2, 0, '', {
         fontFamily: 'Georgia, serif', fontSize: '30px', color: COLORS.ink,
       }).setOrigin(0.5, 0));
@@ -2212,7 +2535,7 @@
       this.statCols = [col(WIDTH / 2 - 60, 1, COLORS.dim), col(WIDTH / 2 + 60, 0.5, PHEX[0]), col(WIDTH / 2 + 250, 0.5, PHEX[1])];
       this.sumG = this.add.graphics();
       this.sumTexts = Array.from({ length: 90 }, () => this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', color: COLORS.ink }));
-      this.overlay.add([shade, this.laurel, this.ovTitle, this.ovSub, this.ovBody, this.ovKey, ...this.menuTexts, ...this.statCols, this.sumG, ...this.sumTexts]);
+      this.overlay.add([shade, this.laurel, this.ovRibbon, this.ovTitle, this.ovSub, this.ovBody, this.ovKey, ...this.menuTexts, ...this.statCols, this.sumG, ...this.sumTexts]);
       this.toastText = this.u(this.add.text(WIDTH / 2, TOP + 20, '', {
         fontFamily: FONT, fontSize: '20px', color: '#fff', backgroundColor: '#000000aa',
       }).setOrigin(0.5, 0).setPadding(10, 4, 10, 4).setDepth(10).setVisible(false));
@@ -2226,7 +2549,7 @@
       if (this.ovBody.height > room) this.ovBody.setScale(room / this.ovBody.height);
     }
 
-    showOverlay(kind) {
+    showOverlay(kind, sel = 0) {
       this.mode = kind;
       this.overlay.setVisible(true);
       this.clearSummary();
@@ -2259,7 +2582,7 @@
         '               cart spare goods to it to sell. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
         'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
         '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
-        'WALLS      Key 6 again (6 cycles prefecture, wall, barracks, javelin fort, cavalry fort). Walls cost stone; on a road a wall is a free\n' +
+        'WALLS      Key 6 again (6 cycles prefecture, wall, barracks, javelin, cavalry and scorpion forts). Walls cost stone; on a road a wall is a free\n' +
         '               gatehouse. Forest, rock and water count as wall. Close a ring round your Senate: safe from raids, +' + Math.round(CFG.wallTax * 100) + '% tax inside.\n\n' +
         'RAIDS       At ' + CFG.raids.startPop + ' people (or the first Senate) barbarians are sighted; ' + CFG.raids.warnMonths + ' months later pikemen raid farms, warehouses\n' +
         '               and prefectures outside walls. Prefects slow them. A Barracks (road) turns weapons into soldiers for your forts (no road).\n' +
@@ -2273,23 +2596,26 @@
         'PLAYER 2   Arrows move the same way · , . or Numpad 0-9 pick (like 0-9) · Enter or Numpad Enter build · [ or Numpad - jump to the other player · ] or Numpad + newest alert · / rally flag\n' +
         'BOTH         Hold build while moving to draw roads · Esc menu · H help · P pause · F speed · V zoom out · C whole map · M music';
       this.laurel.clear();
+      this.ovRibbon.setText('');
+      this.ovTitle.setFontSize(56).setY(40).setStroke('#000', 0).setFontStyle('normal');
       this.statCols.forEach(t => t.setText(''));
       this.menuTexts.forEach(t => t.setText(''));
       this.ovBody.setText('').setScale(1).setY(150);
       if (kind === 'title') {
-        this.ovSub.setY(110);
-        this.ovTitle.setText('CIVITAS: TWO HILLS OF ROME');
-        this.ovSub.setText('Two governors. One map. Build Rome together.' + (this.testMode ? '   [SECRET TEST MODE: easy fires]' : '') + (this.midas ? '   [GOLD: endless money]' : '') + (this.rain ? '   [RAIN: low fire risk]' : ''));
-        this.fitHowTo(howTo, 150);
-        const tut = this.mapKind === 'tutorial';
-        this.ovKey.setText((this.solo ? '[1 PLAYER]  2 players' : '1 player  [2 PLAYERS]') + ' (P)     MAP:  ' + (tut ? '[1 TUTORIAL]' : ' 1 Tutorial ') + '   ' + (tut ? ' 2 Full game ' : '[2 FULL GAME]') +
-          ' (1/2)    ·    Click the game, then Space or Enter to start  ·  M music');
+        // Big CIVITAS, the subtitle on a red ribbon, then a short menu.
+        this.ovTitle.setText('CIVITAS').setFontSize(124).setY(28).setFontStyle('bold').setStroke('#3a2410', 8);
+        this.drawRibbon(WIDTH / 2, 196, 'TWO HILLS OF ROME');
+        const cheats = [this.testMode && 'CAESAR: easy fires', this.midas && 'GOLD: endless money', this.rain && 'RAIN: low fire risk'].filter(Boolean);
+        this.ovSub.setY(226).setText(cheats.length ? '[' + cheats.join('   ·   ') + ']' : '');
+        this.ovKey.setText('W/S or ↑/↓ choose  ·  A/D or ←/→ change  ·  Space or Enter pick');
+        this.menuSel = sel; this.confirming = null;
+        this.drawMenu();
       } else if (kind === 'help') {
         this.ovSub.setY(110);
         this.ovTitle.setText('How to play');
         this.ovSub.setText('');
         this.fitHowTo(howTo, 120);
-        this.ovKey.setText(this.helpFromMenu ? 'Press H or Esc to go back to the menu' : 'Press H to carry on');
+        this.ovKey.setText(this.helpFrom ? 'Esc to go back' + (this.helpFrom === 'title' ? ' to the title' : ' to the menu') : 'Press H to carry on');
       } else if (kind === 'menu') {
         this.ovSub.setY(110);
         this.ovTitle.setText('Paused');
@@ -2321,6 +2647,19 @@
         { label: 'No', act: () => { this.confirming = null; this.menuSel = 0; this.drawMenu(); } },
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
+      if (this.mode === 'title') {
+        const players = d => { this.solo = !this.solo; this.newGame(); this.showOverlay('title', 1); };
+        const map = d => { this.mapKind = this.mapKind === 'tutorial' ? 'full' : 'tutorial'; this.newGame(); this.showOverlay('title', 2); };
+        const tut = this.mapKind === 'tutorial';
+        return [
+          { label: 'Start game', act: () => { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); } },
+          { label: 'Players:  ' + (this.solo ? '1' : '2'), side: players, act: players },
+          { label: 'Map:  ' + (tut ? 'Tutorial' : 'Full game'), side: map, act: map },
+          { label: 'How to play', act: () => { this.titleSel = 3; this.helpFrom = 'title'; this.showOverlay('help'); } },
+          { label: 'Unit gallery', act: () => { this.titleSel = 4; this.showGallery(0); } },
+          { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
+        ];
+      }
       if (this.mode === 'end') return [
         ...(this.sim.state === 'won' ? [{ label: 'Keep playing', act: () => this.keepPlaying() }] : []),
         { label: 'Detailed summary', act: () => this.showSummary(0) },
@@ -2332,7 +2671,7 @@
       return [
         { label: 'Resume', act: () => this.startPlay() },
         { label: music, act: () => { this.toggleMusic(); this.drawMenu(); } },
-        { label: 'How to play', act: () => { this.helpFromMenu = true; this.showOverlay('help'); } },
+        { label: 'How to play', act: () => { this.helpFrom = 'menu'; this.showOverlay('help'); } },
         { label: 'Restart', act: () => this.ask('Start a new game? This city will be lost.', () => this.restart()) },
         { label: 'Exit to title screen', act: () => this.ask('Leave this game? It will be lost.', () => this.exitToTitle()) },
       ];
@@ -2346,8 +2685,9 @@
 
     drawMenu() {
       const items = this.menuItems();
-      const y0 = this.mode === 'end' ? 430 : 250;
-      const step = this.mode === 'end' ? 48 : 56;
+      const title = this.mode === 'title';
+      const y0 = this.mode === 'end' ? 430 : title ? 300 : 250;
+      const step = this.mode === 'end' ? 48 : title ? 64 : 56;
       this.menuTexts.forEach(t => t.setText(''));
       let row = 0;
       if (this.confirming) {
@@ -2356,7 +2696,8 @@
       }
       items.forEach((it, k) => {
         const sel = k === this.menuSel;
-        this.menuTexts[row + k].setText(sel ? '▶  ' + it.label + '  ◀' : it.label)
+        const label = it.side && sel ? '◀   ' + it.label + '   ▶' : it.label;
+        this.menuTexts[row + k].setText(sel && !it.side ? '▶  ' + label + '  ◀' : label)
           .setY(y0 + (row + k) * step).setColor(sel ? '#fff' : COLORS.dim).setFontSize(sel ? 32 : 28);
       });
     }
@@ -2422,6 +2763,8 @@
       this.summaryPage = page;
       this.overlay.setVisible(true);
       this.laurel.clear();
+      this.ovRibbon.setText('');
+      this.ovTitle.setFontSize(56).setY(40).setStroke('#000', 0).setFontStyle('normal');
       this.statCols.forEach(t => t.setText(''));
       this.menuTexts.forEach(t => t.setText(''));
       this.ovBody.setText('');
@@ -2529,6 +2872,28 @@
     }
 
     // Two gold laurel branches around the title.
+    // A red cloth ribbon with folded swallow-tail ends, and its words on it.
+    drawRibbon(cx, cy, text) {
+      const g = this.laurel;
+      this.ovRibbon.setText(text).setPosition(cx, cy);
+      const hw = this.ovRibbon.width / 2 + 46, h = 46, tail = 62;
+      for (const sd of [-1, 1]) {
+        // The tails sit lower and behind, with a dark fold where they meet the band.
+        const x0 = cx + sd * (hw - 18), x1 = cx + sd * (hw + tail);
+        g.fillStyle(0x7d1a14, 1);
+        g.fillPoints([{ x: x0, y: cy - h / 2 + 12 }, { x: x1, y: cy - h / 2 + 12 }, { x: x1 - sd * 20, y: cy + 12 }, { x: x1, y: cy + h / 2 + 12 }, { x: x0, y: cy + h / 2 + 12 }], true);
+        g.fillStyle(0x4e0f0b, 1);
+        g.fillTriangle(cx + sd * (hw - 18), cy + h / 2, cx + sd * hw, cy + h / 2, cx + sd * (hw - 18), cy + h / 2 + 12);
+      }
+      g.fillStyle(0xa82a1e, 1);
+      g.fillRect(cx - hw, cy - h / 2, hw * 2, h);
+      g.fillStyle(0xc8432f, 1);
+      g.fillRect(cx - hw, cy - h / 2, hw * 2, 7);
+      g.lineStyle(2, 0xf2c14e, 1);
+      g.lineBetween(cx - hw + 8, cy - h / 2 + 11, cx + hw - 8, cy - h / 2 + 11);
+      g.lineBetween(cx - hw + 8, cy + h / 2 - 7, cx + hw - 8, cy + h / 2 - 7);
+    }
+
     drawLaurel() {
       const g = this.laurel;
       const cx = WIDTH / 2, cy = 70;
