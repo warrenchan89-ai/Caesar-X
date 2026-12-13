@@ -2213,7 +2213,8 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
     RED, GOLD, SKIN, STR = hx('#b8322a'), hx('#e8b923'), hx('#e9b98f'), hx('#e8e0d0')
     def sh(c, k): return tuple(int(v * k) for v in c[:3])
     ux, uy = u; vx, vy = -uy, ux
-    def Q(a, b, z=0): return P(ci + ux*a + vx*b, cj + uy*a + vy*b, z)
+    KS = .7   # Warren 2026-12-14: the machine 30% smaller (its pusher stays a normal-sized man)
+    def Q(a, b, z=0): return P(ci + (ux*a + vx*b) * KS, cj + (uy*a + vy*b) * KS, z * KS)
     def depth(a, b): p = Q(a, b); return p[1]
     def poly(pts, fill, out=WD): d.polygon([R(p) for p in pts], fill=fill, outline=out)
     def line(p, q, col, w=1): d.line([R(p), R(q)], fill=col, width=w)
@@ -2245,7 +2246,7 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
             d.rectangle([x-3, y-12, x+3, y-4], fill=hx('#8f2620')); d.rectangle([x-1, y-14, x+1, y-12], fill=hx('#c9a24a'))
         d.line([(x-2, y-15), (x+2, y-15)], fill=hx('#c9a24a'))
         d.line([(x-3, y-17), (x+3, y-17)], fill=hx('#d8382a')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#d8382a'))
-        h = R(Q(-.62, 0, 9)); d.line([(x, y-9), h], fill=SKIN)
+        h = R(Q(-.62, 0, 11)); d.line([(x, y-9), h], fill=SKIN)
 
     roll = 0 if fire else f
     WR = 8   # wheel radius in px
@@ -2267,18 +2268,18 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
         pull = (-.4, 0) if not (fire and f >= 2) else (fa - .04, 0)
         def arm(ta, tb, sb):
             t = Q(ta, tb, Z - 3)                                           # tips sit a little lower: a flatter bow
-            line(Q(fa, sb, Z), t, WD, 6); line(Q(fa, sb, Z), t, hx('#a06a3a'), 3)   # slightly darker wood
+            line(Q(fa, sb, Z), t, WD, 4); line(Q(fa, sb, Z), t, hx('#a06a3a'), 2)   # slightly darker wood
             e = R(t); d.ellipse([e[0]-2, e[1]-2, e[0]+2, e[1]+2], fill=GOLD, outline=WD)
             line(t, Q(*pull, Z), STR, 1)                                     # thin string
         arms = sorted(zip(tip, (-.16, .16)), key=lambda a: depth(a[0][0], a[0][1]))   # far arm first
         (fta, ftb), fsb = arms[0]; arm(fta, ftb, fsb)                    # far arm BEHIND the stock, springs and bolt
-        line(Q(-.45, 0, Z), Q(.5, 0, Z), W_, 4)                            # stock
+        line(Q(-.45, 0, Z), Q(.5, 0, Z), W_, 3)                            # stock
         line(Q(fa, -.16, Z), Q(fa, .16, Z), WD, 3)
         for sb in sorted((-.16, .16), key=lambda b: depth(fa, b)):           # springs, far one first
             p0, p1 = R(Q(fa, sb, Z - 2)), R(Q(fa, sb, Z + 7))
             d.rectangle([p1[0]-2, p1[1], p1[0]+2, p0[1]], fill=RED, outline=WD); d.line([(p1[0]-2, p1[1]), (p1[0]+2, p1[1])], fill=GOLD)
         def bolt(a0, a1, z):
-            line(Q(a0, 0, z), Q(a1, 0, z), WD, 4); line(Q(a0, 0, z), Q(a1, 0, z), hx('#8a5a32'), 2)
+            line(Q(a0, 0, z), Q(a1, 0, z), WD, 3); line(Q(a0, 0, z), Q(a1, 0, z), hx('#8a5a32'), 1)
             h0, h1 = Q(a1, 0, z), Q(a1 + .14, 0, z)
             dx_, dy_ = h1[0] - h0[0], h1[1] - h0[1]; nx_, ny_ = -dy_ * .45, dx_ * .45
             d.polygon([R(h1), R((h0[0] + nx_, h0[1] + ny_)), R((h0[0] - nx_, h0[1] - ny_))], fill=hx('#dfe6ea'), outline=hx('#5a6066'))
@@ -2300,9 +2301,148 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
 def scorpion_grid(i, j, facing='e', f=0, fire=False):
     ux, uy = SCORP_FACE[facing]; vx, vy = -uy, ux
     def Q(a, b): return P(i + ux*a + vx*b, j + uy*a + vy*b)
-    sd.polygon([R(Q(-.9, -.4)), R(Q(.6, -.4)), R(Q(.6, .4)), R(Q(-.9, .4))], fill=255)
+    k = .7
+    sd.polygon([R(Q(-.9*k, -.4*k)), R(Q(.6*k, -.4*k)), R(Q(.6*k, .4*k)), R(Q(-.9*k, .4*k))], fill=255)
     def draw(): scorpion3d_draw(i, j, SCORP_FACE[facing], f, fire)
     return draw
+
+
+# ---------------- Carts and horses built in the map's own 3D grid (Warren 2026-12-14) ----------------
+# Like the scorpion: every part is placed with P(i, j, z) on the turned grid, so the carts' edges follow
+# the map's lines. Four facings = the four grid directions (e, w, s, n).
+CART_FACE = {'e': (1, 0), 'w': (-1, 0), 's': (0, 1), 'n': (0, -1)}
+
+def cart3d_draw(ci, cj, u, f=0, load='grain', animal='ox'):
+    WD, WL = hx('#3a2418'), hx('#c9a26b')
+    def shd(c, k): return tuple(int(v * k) for v in c[:3])
+    ux, uy = u; vx, vy = -uy, ux
+    KA, KZ = .62, .6     # the whole rig is drawn at this size (about one tile long, like the old carts)
+    def Q(a, b, z=0): return P(ci + (ux*a + vx*b) * KA, cj + (uy*a + vy*b) * KA, z * KZ)
+    def dep(a, b): return Q(a, b)[1]
+    def poly(pts, fill, out=WD): d.polygon([R(p) for p in pts], fill=fill, outline=out)
+    def line(p, q, col, w=1): d.line([R(p), R(q)], fill=col, width=w)
+    def box(a0, a1, b0, b1, z0, z1, col, out=WD):
+        faces = []
+        ctr = Q((a0+a1)/2, (b0+b1)/2)
+        for (pa, pb, qa, qb, k) in ((a0, b0, a1, b0, .72), (a1, b0, a1, b1, .86), (a1, b1, a0, b1, .72), (a0, b1, a0, b0, .86)):
+            mid = Q((pa+qa)/2, (pb+qb)/2)
+            if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
+        for _, pts, k in sorted(faces): poly(pts, shd(col, k), out)
+        poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col, out)
+    def ring(a, b, z, ra, rb, n=12):
+        return [Q(a + ra*math.cos(t), b + rb*math.sin(t), z) for t in [k*2*math.pi/n for k in range(n)]]
+    def wheel(a, b, r, roll):
+        T = TT * KA / KZ   # wheel px -> grid units (the wheel stays round)
+        pts = [Q(a + r*math.cos(t)/T, b, r + r*math.sin(t)) for t in [k*math.pi/8 for k in range(16)]]
+        poly(pts, hx('#6b4528'), hx('#2e1c12'))
+        for q in range(2):   # two spokes cross and turn
+            t = roll * math.pi / 4 + q * math.pi / 2
+            line(Q(a + (r-1)*math.cos(t)/T, b, r + (r-1)*math.sin(t)), Q(a - (r-1)*math.cos(t)/T, b, r - (r-1)*math.sin(t)), WL)
+        hub = R(Q(a, b, r)); d.point(hub, fill=hx('#2e1c12'))
+
+    big = animal == 'horse'
+    WR = 5 if not big else 5.5
+    BED = (-.62, -.06, -.18, .18)          # a0, a1, b0, b1 of the cart bed
+    ZB = WR + 1                            # bed floor height
+    bob = f % 2
+
+    def draw_load():
+        a0, a1, b0, b1 = BED; ac = (a0 + a1) / 2; zt = ZB + 3
+        if load == 'grain':   # a golden heap of grain
+            for k, (ra, rb, z, c) in enumerate(((.25, .16, zt, '#c99a2e'), (.2, .13, zt + 2.5, '#e2b23e'), (.12, .08, zt + 4.5, '#f0c85a'))):
+                poly(ring(ac, 0, z, ra, rb), hx(c), hx('#8a6a1c') if k == 0 else None)
+        elif load == 'stone':   # pale cut blocks
+            for (a, b, z) in ((ac - .12, -.07, zt), (ac + .1, -.07, zt), (ac - .01, .08, zt), (ac, 0, zt + 3.5)):
+                box(a - .09, a + .09, b - .06, b + .06, z, z + 3.5, hx('#e4ddd0'), hx('#8a8478'))
+        elif load == 'iron':    # dark rusty lumps
+            for (a, b, z) in ((ac - .14, -.06, zt), (ac + .1, -.05, zt), (ac - .02, .07, zt), (ac + .02, -.01, zt + 2.5)):
+                poly(ring(a, b, z + 1.5, .07, .05, 8), hx('#6a3c30'), hx('#2a1a18'))
+                d.point(R(Q(a - .02, b - .01, z + 2.5)), fill=hx('#c0603a'))
+        elif load == 'fish':    # wicker baskets of silver fish
+            for a in (ac - .12, ac + .12):
+                box(a - .1, a + .1, -.12, .12, zt, zt + 3, hx('#b8874f'), hx('#6b4528'))
+                for k in range(3): line(Q(a - .06 + k * .05, -.06, zt + 3.4), Q(a - .03 + k * .05, .06, zt + 3.4), hx('#c9d6dc'))
+        elif load == 'tools':   # a crate with handles sticking up
+            box(ac - .18, ac + .18, -.12, .12, zt, zt + 3.5, hx('#9a6a3e'), hx('#4a2e1c'))
+            for k, b in enumerate((-.06, 0, .06)):
+                p0 = Q(ac - .1 + k * .1, b, zt + 3.5); p1 = Q(ac - .1 + k * .1, b, zt + 9)
+                line(p0, p1, hx('#c9a26b')); d.point(R(p1), fill=hx('#8a8f96')); d.point(R(Q(ac - .1 + k * .1, b, zt + 9.8)), fill=hx('#8a8f96'))
+        elif load == 'weapons': # spears lying along the cart, a round red shield standing up
+            for b in (-.08, 0, .08):
+                line(Q(a0 - .05, b, zt + 1), Q(a1 + .08, b, zt + 1.5), hx('#6b4528')); d.point(R(Q(a1 + .1, b, zt + 1.5)), fill=hx('#c9ced4'))
+            sp = [Q(ac - .05, .13 + 0 * math.cos(t), zt + 4 + 4 * math.sin(t)) for t in [k*math.pi/6 for k in range(12)]]
+            sp = [Q(ac - .05 + .14 * math.cos(t), .13, zt + 4 + 4 * math.sin(t)) for t in [k*math.pi/6 for k in range(12)]]
+            poly(sp, hx('#b8322a'), hx('#5a1410')); d.point(R(Q(ac - .05, .13, zt + 4)), fill=hx('#e8b923'))
+        elif load == 'baggage': # a family's things: chest, rolled red blanket, pot, white bundle
+            box(ac - .2, ac + .02, -.13, .1, zt, zt + 4, hx('#8a5a30'), hx('#3a2214'))
+            line(Q(ac - .2, .1, zt + 2), Q(ac + .02, .1, zt + 2), hx('#e0b040'))
+            poly(ring(ac + .14, -.05, zt + 2.5, .08, .07, 10), hx('#b8322a'), hx('#5a1410'))
+            poly(ring(ac + .13, .08, zt + 2, .06, .05, 10), hx('#c8703a'), hx('#6b3418'))
+            poly(ring(ac - .08, 0, zt + 6, .09, .07, 10), hx('#e6dcc2'), hx('#8a7a5a'))
+        elif load == 'caravan': # trade goods: amphorae and sacks
+            for (a, b) in ((ac - .15, -.07), (ac - .15, .07), (ac + .02, -.07)):
+                poly(ring(a, b, zt + 2, .06, .05, 10), hx('#c8673a'), hx('#7a3b20'))
+                line(Q(a, b, zt + 3), Q(a, b, zt + 6), hx('#a8502a'), 2)
+            box(ac + .06, ac + .22, -.02, .13, zt, zt + 3.5, hx('#b8874f'), hx('#6b4528'))
+            poly(ring(ac + .14, .05, zt + 3.5, .08, .07, 8), hx('#7a3b8a'), hx('#3a1a4a'))
+
+    def draw_cart():
+        a0, a1, b0, b1 = BED
+        box(a0, a1, b0, b1, ZB, ZB + 3, hx('#9a6a3e'), hx('#4a2e1c'))
+        poly([Q(a0 + .03, b0 + .03, ZB + 3), Q(a1 - .03, b0 + .03, ZB + 3), Q(a1 - .03, b1 - .03, ZB + 3), Q(a0 + .03, b1 - .03, ZB + 3)], hx('#6b4528'), hx('#4a2e1c'))
+        draw_load()
+
+    def draw_shafts():
+        for b in (-.1, .1):
+            line(Q(BED[1], b, ZB + 1), Q(.3, b * .8, ZB + 3 if not big else ZB + 4), hx('#5a3a22'))
+
+    def draw_animal():
+        if big:   # horse: slimmer, taller, long neck, head held high
+            BA, BB, BW, ZL, ZT = .2, .6, .1, 8, 13
+            col, dark, mane = hx('#9a5a30'), hx('#3a2214'), hx('#2a1810')
+        else:     # ox: low, broad, horns
+            BA, BB, BW, ZL, ZT = .14, .52, .14, 5, 11
+            col, dark, mane = hx('#8b5a3a'), hx('#4a2e1c'), hx('#4a2e1c')
+        legs = [(BA + .04, -BW + .02), (BA + .04, BW - .02), (BB - .04, -BW + .02), (BB - .04, BW - .02)]
+        lift = [1 if ((k in (0, 3)) == (f % 2 == 0)) else 0 for k in range(4)]
+        for k, (a, b) in sorted(enumerate(legs), key=lambda e: dep(e[1][0], e[1][1])):
+            if dep(a, b) > dep((BA + BB) / 2, 0): continue   # near legs after the body
+            sw = (.04 if lift[k] else -.02) * (1 if k < 2 else -1)
+            line(Q(a + sw, b, lift[k]), Q(a, b, ZL), dark)
+        z0, z1 = ZL - bob * .5, ZT - bob * .5
+        tail = Q(BA, 0, z1 - 1); line(tail, Q(BA - .08, 0, z1 - 5 + (f in (1, 2))), mane)
+        box(BA, BB, -BW, BW, z0, z1, col, dark)
+        if big:
+            box(BB - .06, BB + .04, -.035, .035, z1 - 2, z1 + 5, col, dark)                # neck
+            box(BB + .0, BB + .17, -.035, .035, z1 + 3, z1 + 6, col, dark)                # head
+            line(Q(BB - .05, 0, z1 + 5.5), Q(BB - .02, 0, z1), mane, 1)                   # mane
+            d.point(R(Q(BB + .03, 0, z1 + 7)), fill=dark)                                 # ears
+        else:
+            box(BB - .02, BB + .12, -.05, .05, z1 - 4, z1, hx('#7a4b2e'), dark)             # head, low
+            for b in (-.08, .08): line(Q(BB + .02, b * .6, z1), Q(BB + .04, b, z1 + 2), hx('#efe6d2'))   # horns
+        for k, (a, b) in enumerate(legs):
+            if dep(a, b) <= dep((BA + BB) / 2, 0): continue
+            sw = (.04 if lift[k] else -.02) * (1 if k < 2 else -1)
+            line(Q(a + sw, b, lift[k]), Q(a, b, ZL), dark)
+
+    roll = f
+    far_b, near_b = (-.24, .24) if dep(-.34, -.24) < dep(-.34, .24) else (.24, -.24)
+    animal_far = dep(.35, 0) < dep(-.34, 0)
+    wheel(-.34, far_b, WR, roll)
+    if animal_far: draw_animal(); draw_shafts(); draw_cart()
+    else: draw_cart(); draw_shafts(); draw_animal()
+    line(Q(-.34, -.24, WR), Q(-.34, .24, WR), WD)   # axle
+    wheel(-.34, near_b, WR, roll)
+    if not animal_far: pass
+
+def cart_grid(i, j, facing='e', f=0, load='grain', animal='ox'):
+    ux, uy = CART_FACE[facing]; vx, vy = -uy, ux
+    def Q(a, b): return P(i + ux*a + vx*b, j + uy*a + vy*b)
+    k = .62
+    sd.polygon([R(Q(-.66*k, -.26*k)), R(Q(.62*k, -.12*k)), R(Q(.62*k, .12*k)), R(Q(-.66*k, .26*k))], fill=255)
+    def draw(): cart3d_draw(i, j, CART_FACE[facing], f, load, animal)
+    return draw
+
 
 def cheer(i, j, f=0):
     """Legionary celebrating: jumps, shield and javelin raised high."""
