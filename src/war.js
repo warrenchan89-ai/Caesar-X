@@ -376,7 +376,9 @@
       r.path = null; r.state = 'go'; r.target = 0; return;
     }
     r.state = 'leave'; r.target = 0;
-    r.path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y), (x, y) => x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1);
+    const ex = r.exitAt;   // fleeing invaders head for their own spot on their own edge (they fan out)
+    if (ex) r.path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y), (x, y) => (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1) && cheb(x, y, ex[0], ex[1]) <= 4, 8000);
+    if (!ex || !r.path) r.path = this.searchPath(r.x, r.y, (x, y) => this.raiderOpen(x, y), (x, y) => x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1);
     if (!r.path || r.path.length === 0) { r.gone = true; r.path = null; }
   };
 
@@ -671,6 +673,37 @@
       if (!B.path) { B.x = tgt.x + (tgt.x > B.x ? -reach : reach); B.y = tgt.y; continue; }   // no way found: they get there anyway
       this.moveLegion(B, B.kind === 'scorpion' ? v.rescueSpeed * 0.7 : v.rescueSpeed);
     }
+    this.elephantCharges();
+  };
+
+  // Every so often a column's war elephants rush a Roman band close by, smash into it (men knocked
+  // flying, extra losses), then walk back to their column while the Romans get up and re-form.
+  P.elephantCharges = function () {
+    const R = this.rescue, v = this.cfg.invasion;
+    if (!R || R.cheerUntil || !v.chargeEvery) return;
+    for (const col of this.invasionCols()) {
+      if (col.men <= 0.5 || col.fleeing || !col.elephants) continue;
+      if (col.charge) {
+        const age = this.stepCount - col.charge.start;
+        const B = R.bands.find(b => b.id === col.charge.target);
+        if (!col.charge.hit && age >= v.chargeSteps / 2 && B) {
+          col.charge.hit = true;
+          const ticks = v.battleSeconds / this.cfg.walkerStepSeconds / this.cfg.raids.fightEverySteps;
+          const rate = this.invasion.start * (1 - v.fleeAt) / ticks;
+          if (B.kind === 'roman') B.men = Math.max(B.size * v.romanFloor, B.men - rate * v.chargeHit);
+          B.knocked = this.stepCount;
+        }
+        if (age >= v.chargeSteps) col.charge = null;
+        continue;
+      }
+      if (col.nextCharge == null) col.nextCharge = this.stepCount + Math.round(v.chargeEvery * (0.4 + (col.col * 0.37) % 0.8));
+      if (this.stepCount < col.nextCharge) continue;
+      const near = R.bands.filter(b => b.men > 0.5 && cheb(b.x, b.y, col.x, col.y) <= v.chargeReach)
+        .sort((p, q) => cheb(p.x, p.y, col.x, col.y) - cheb(q.x, q.y, col.x, col.y))[0];
+      col.nextCharge = this.stepCount + v.chargeEvery;
+      if (!near) continue;
+      col.charge = { start: this.stepCount, target: near.id, hit: false };
+    }
   };
 
   // The big battle: a real fight that swings back and forth for about battleSeconds,
@@ -709,10 +742,25 @@
     const cols = this.invasionCols();
     if (left > inv.start * v.fleeAt && cols.some(r => r.men > 0.5)) return;
     inv.fled = true;
+    // They break up: each column splits into small groups that fan out toward their own map edge.
+    const side = inv.side, along = side === 'west' || side === 'east', len = along ? this.h : this.w;
+    const fan = v.fanGroups || 1;
     for (const r of cols) {
       if (r.men <= 0.5) { r.beaten = true; continue; }
-      r.fleeing = true; r.state = 'leave'; r.melee = false; r.path = null; r.speed = v.fleeSpeed; r.target = 0;
-      this.planRaid(r);
+      const groups = [r];
+      for (let g = 1; g < fan; g++) {
+        const twin = Object.assign({}, r, { id: this.nextRaidId++, elephants: 0, charge: null, path: null });
+        groups.push(twin); this.raids.push(twin);
+      }
+      const share = r.men / fan, sizeShare = r.size / fan;
+      groups.forEach((q, g) => {
+        q.men = share; q.size = sizeShare;
+        const mid = along ? q.y : q.x, off = (g - (fan - 1) / 2) * (v.fanSpread || 10) + (r.col - 3) * 3;
+        const t = Math.max(1, Math.min(len - 2, Math.round(mid + off)));
+        q.exitAt = along ? [side === 'west' ? 0 : this.w - 1, t] : [t, side === 'north' ? 0 : this.h - 1];
+        q.fleeing = true; q.state = 'leave'; q.melee = false; q.path = null; q.speed = v.fleeSpeed * (0.9 + g * 0.08); q.target = 0; q.charge = null;
+        this.planRaid(q);
+      });
     }
     const c = cols.find(r => r.men > 0.5) || cols[0] || { x: 0, y: 0 };
     this.events.push({ kind: 'invasionfled', player: -1, x: c.x, y: c.y, text: 'The Carthaginians FLEE!' + (this.rescue ? ' The legions cheer' : ' Your legions held') });

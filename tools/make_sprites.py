@@ -2203,6 +2203,107 @@ def scorpion(i, j, f=0, fire=False):
         d.line([(cx+2 + lean, y-9), (x-24, y-16)], fill=hx('#e9b98f'))   # arms on the handles
     return draw
 
+
+# ---- Scorpion on wheels, built in the map's own 3D grid (Warren 2026-12-13, mockup art/battle-fx v5).
+# Four facings along the grid: e (+i, down-right), w (-i, up-left), s (+j, down-left), n (-j, up-right).
+SCORP_FACE = {'e': (1, 0), 'w': (-1, 0), 's': (0, 1), 'n': (0, -1)}
+def scorpion3d_draw(ci, cj, u, f=0, fire=False):
+    """u = facing along the grid: (1,0), (-1,0), (0,1), (0,-1). Everything is placed with P(i, j, z)."""
+    W_, WD, WL = hx('#7c5230'), hx('#3a2418'), hx('#a8743f')
+    RED, GOLD, SKIN, STR = hx('#b8322a'), hx('#e8b923'), hx('#e9b98f'), hx('#e8e0d0')
+    def sh(c, k): return tuple(int(v * k) for v in c[:3])
+    ux, uy = u; vx, vy = -uy, ux
+    def Q(a, b, z=0): return P(ci + ux*a + vx*b, cj + uy*a + vy*b, z)
+    def depth(a, b): p = Q(a, b); return p[1]
+    def poly(pts, fill, out=WD): d.polygon([R(p) for p in pts], fill=fill, outline=out)
+    def line(p, q, col, w=1): d.line([R(p), R(q)], fill=col, width=w)
+    def box(a0, a1, b0, b1, z0, z1, col):
+        # draw the faces that face the viewer (screen-down): pick by which side is nearer
+        faces = []
+        for (pa, pb, qa, qb) in ((a0, b0, a1, b0), (a1, b0, a1, b1), (a1, b1, a0, b1), (a0, b1, a0, b0)):
+            mid = Q((pa+qa)/2, (pb+qb)/2); ctr = Q((a0+a1)/2, (b0+b1)/2)
+            if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)]))
+        for _, pts in sorted(faces): poly(pts, sh(col, .78))
+        poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col)
+    def wheel(a, b, z0, r, roll):
+        pts = [Q(a + r*math.cos(t)/28, b, z0 + r*math.sin(t)*1.0) for t in [k*math.pi/8 for k in range(16)]]
+        poly(pts, hx('#5a3a22'))
+        inner = [Q(a + (r-2)*math.cos(t)/28, b, z0 + (r-2)*math.sin(t)) for t in [k*math.pi/8 for k in range(16)]]
+        d.polygon([R(p) for p in inner], outline=WL)
+        for q in range(4):
+            t = roll * math.pi / 8 + q * math.pi / 4
+            line(Q(a + (r-2)*math.cos(t)/28, b, z0 + (r-2)*math.sin(t)), Q(a - (r-2)*math.cos(t)/28, b, z0 - (r-2)*math.sin(t)), WL)
+        hub = Q(a, b, z0); d.ellipse([hub[0]-1, hub[1]-1, hub[0]+1, hub[1]+1], fill=WD)
+    def pusher(a, b, toward):
+        x, y = R(Q(a, b)); leg = hx('#2b1f18')
+        d.line([(x-1, y-5), (x-1, y)], fill=leg); d.line([(x+1, y-5), (x+1, y)], fill=leg)
+        if toward:
+            d.polygon([(x-4, y-12), (x-2, y-12), (x-2, y-4), (x-5, y-4)], fill=hx('#8f2620'))
+            d.rectangle([x-2, y-11, x+2, y-5], fill=hx('#c8392c')); d.line([(x-2, y-7), (x+2, y-7)], fill=hx('#7a5230'))
+            d.rectangle([x-1, y-14, x+1, y-12], fill=SKIN)
+        else:
+            d.rectangle([x-3, y-12, x+3, y-4], fill=hx('#8f2620')); d.rectangle([x-1, y-14, x+1, y-12], fill=hx('#c9a24a'))
+        d.line([(x-2, y-15), (x+2, y-15)], fill=hx('#c9a24a'))
+        d.line([(x-3, y-17), (x+3, y-17)], fill=hx('#d8382a')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#d8382a'))
+        h = R(Q(-.62, 0, 9)); d.line([(x, y-9), h], fill=SKIN)
+
+    roll = 0 if fire else f
+    WR = 8   # wheel radius in px
+    toward = depth(1, 0) > depth(0, 0)            # moving down the screen = we see the pusher's face
+    pusher_first = depth(-.85, 0) < depth(0, 0)   # pusher is further away than the cart: draw him first
+    parts = []
+    def cart():
+        far_b, near_b = (-.34, .34) if depth(0, -.34) < depth(0, .34) else (.34, -.34)
+        wheel(.05, far_b, WR, WR, roll)
+        line(Q(-.45, 0, 9), Q(-.65, 0, 11), WD, 2)                        # push bar
+        box(-.45, .5, -.17, .17, WR, WR + 4, W_)                        # bed (thin)
+        for a in (-.25, 0, .25): line(Q(a, -.17, WR + 4), Q(a, .17, WR + 4), WD)
+        line(Q(.05, -.34, WR), Q(.05, .34, WR), WD, 2)                     # axle
+        # scorpion on top: short mount, stock along the shot, flat bow in the ground plane
+        Z = WR + 7
+        line(Q(0, 0, WR + 4), Q(0, 0, Z), W_, 2)
+        fa = .18
+        tip = [(-.12, -.78), (-.12, .78)]
+        pull = (-.4, 0) if not (fire and f >= 2) else (fa - .04, 0)
+        def arm(ta, tb, sb):
+            t = Q(ta, tb, Z - 3)                                           # tips sit a little lower: a flatter bow
+            line(Q(fa, sb, Z), t, WD, 6); line(Q(fa, sb, Z), t, hx('#a06a3a'), 3)   # slightly darker wood
+            e = R(t); d.ellipse([e[0]-2, e[1]-2, e[0]+2, e[1]+2], fill=GOLD, outline=WD)
+            line(t, Q(*pull, Z), STR, 1)                                     # thin string
+        arms = sorted(zip(tip, (-.16, .16)), key=lambda a: depth(a[0][0], a[0][1]))   # far arm first
+        (fta, ftb), fsb = arms[0]; arm(fta, ftb, fsb)                    # far arm BEHIND the stock, springs and bolt
+        line(Q(-.45, 0, Z), Q(.5, 0, Z), W_, 4)                            # stock
+        line(Q(fa, -.16, Z), Q(fa, .16, Z), WD, 3)
+        for sb in sorted((-.16, .16), key=lambda b: depth(fa, b)):           # springs, far one first
+            p0, p1 = R(Q(fa, sb, Z - 2)), R(Q(fa, sb, Z + 7))
+            d.rectangle([p1[0]-2, p1[1], p1[0]+2, p0[1]], fill=RED, outline=WD); d.line([(p1[0]-2, p1[1]), (p1[0]+2, p1[1])], fill=GOLD)
+        def bolt(a0, a1, z):
+            line(Q(a0, 0, z), Q(a1, 0, z), WD, 4); line(Q(a0, 0, z), Q(a1, 0, z), hx('#8a5a32'), 2)
+            h0, h1 = Q(a1, 0, z), Q(a1 + .14, 0, z)
+            dx_, dy_ = h1[0] - h0[0], h1[1] - h0[1]; nx_, ny_ = -dy_ * .45, dx_ * .45
+            d.polygon([R(h1), R((h0[0] + nx_, h0[1] + ny_)), R((h0[0] - nx_, h0[1] - ny_))], fill=hx('#dfe6ea'), outline=hx('#5a6066'))
+            f0 = Q(a0 + .05, 0, z); d.line([R((f0[0], f0[1] - 3)), R((f0[0], f0[1] + 3))], fill=hx('#5a3a22'), width=2)   # dark fletching (no white)
+        if not (fire and f >= 2):
+            bolt(-.35, .62, Z + 2)
+        wheel(.05, near_b, WR, WR, roll)
+        (nta, ntb), nsb = arms[1]; arm(nta, ntb, nsb)                    # near arm last, in front of everything
+        if fire and f >= 2:
+            s = 1.0 + .7 * (f - 2)
+            bolt(s, s + 1.0, Z + 2)   # shot bolt: longer
+            for n in range(3):
+                c = R(Q(.5 + n * .1, 0, Z + 4 + n * 3)); r = 3 + n
+                d.ellipse([c[0]-r, c[1]-r, c[0]+r, c[1]+r], fill=(205, 200, 190))
+    if pusher_first: pusher(-.85, 0, toward); cart()
+    else: cart(); pusher(-.85, 0, toward)
+
+
+def scorpion_grid(i, j, facing='e', f=0, fire=False):
+    ux, uy = SCORP_FACE[facing]; vx, vy = -uy, ux
+    def Q(a, b): return P(i + ux*a + vx*b, j + uy*a + vy*b)
+    sd.polygon([R(Q(-.9, -.4)), R(Q(.6, -.4)), R(Q(.6, .4)), R(Q(-.9, .4))], fill=255)
+    def draw(): scorpion3d_draw(i, j, SCORP_FACE[facing], f, fire)
+    return draw
+
 def cheer(i, j, f=0):
     """Legionary celebrating: jumps, shield and javelin raised high."""
     x, y = R(P(i, j))
@@ -2514,8 +2615,12 @@ for f in range(4):
     add('carthhit%d' % f, lambda i, j, f=f: carth(i+.5, j+.5, f, True))
     add('elephant%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f))
     add('elephanthit%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f, True))
-    add('scorpion%d' % f, lambda i, j, f=f: scorpion(i+.5, j+.5, f))
-    add('scorpionhit%d' % f, lambda i, j, f=f: scorpion(i+.5, j+.5, f, True))
+    # scorpion%d / scorpionhit%d = facing e (down-right); scorpion_w0, scorpion_s0, scorpion_n0 (+hit) the other ways
+    add('scorpion%d' % f, lambda i, j, f=f: scorpion_grid(i+.5, j+.5, 'e', f))
+    add('scorpionhit%d' % f, lambda i, j, f=f: scorpion_grid(i+.5, j+.5, 'e', f, True))
+    for fc in ('w', 's', 'n'):
+        add('scorpion_%s%d' % (fc, f), lambda i, j, f=f, fc=fc: scorpion_grid(i+.5, j+.5, fc, f))
+        add('scorpionhit_%s%d' % (fc, f), lambda i, j, f=f, fc=fc: scorpion_grid(i+.5, j+.5, fc, f, True))
     add('legioncheer%d' % f, lambda i, j, f=f: cheer(i+.5, j+.5, f))
     add('roman%d' % f, lambda i, j, f=f: rescue_legionary(i+.5, j+.5, f))
     add('romanhit%d' % f, lambda i, j, f=f: rescue_legionary(i+.5, j+.5, f, True))

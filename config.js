@@ -115,7 +115,8 @@ window.CONFIG = {
     rescueSpeed: 1.2,
     battleSeconds: 180,    // the battle lasts about 3 minutes (at normal speed)
     romanLossShare: 0.55,  // Roman losses compared with Carthage's (it swings back and forth)
-    helpShare: 0.15, romanFloor: 0.4,       // a Roman band never drops below this share (Rome always wins)
+    helpShare: 0.15, chargeEvery: 80, chargeSteps: 12, chargeReach: 6, chargeHit: 6, fanGroups: 3, fanSpread: 10,
+     romanFloor: 0.4,       // a Roman band never drops below this share (Rome always wins)
     fleeAt: 1 / 3,         // Carthage runs once down to a third
     fleeSpeed: 1.2,
     cheerSteps: 48,        // the legions cheer (about 12 s) before the victory screen

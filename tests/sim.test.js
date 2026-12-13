@@ -1464,7 +1464,17 @@ test('the great invasion: Carthage comes in columns along half a side; 8 wrecked
   assert.ok(sim.rescue.bands.some(B => B.kind === 'scorpion'));
   // the battle: count steps from the first blow to the flight
   let first = 0;
-  while (!sim.invasion.fled && steps < 200000) { sim.stepWalkers(); steps++; if (!first && sim.rescue.battleT > 0) first = steps; }
+  let charged = false, knocked = false;
+  while (!sim.invasion.fled && steps < 200000) {
+    sim.stepWalkers(); steps++; if (!first && sim.rescue.battleT > 0) first = steps;
+    if (sim.invasionCols().some(r => r.charge)) charged = true;
+    if (sim.rescue.bands.some(B => B.knocked)) knocked = true;
+  }
+  assert.ok(charged, 'elephants charge');
+  assert.ok(knocked, 'a Roman band is knocked flying');
+  const flee = sim.invasionCols().filter(r => r.fleeing);
+  assert.ok(flee.length % CONFIG.invasion.fanGroups === 0 && flee.length >= CONFIG.invasion.fanGroups, 'they scatter into groups: ' + flee.length);
+  assert.ok(new Set(flee.map(r => r.exitAt && r.exitAt.join(','))).size >= CONFIG.invasion.fanGroups, 'fanning out to many exits');
   const secs = (steps - first) * CONFIG.walkerStepSeconds;
   assert.ok(sim.invasion.fled, 'they flee');
   assert.ok(secs > 120 && secs < 260, 'a long battle: ' + secs + ' s');
