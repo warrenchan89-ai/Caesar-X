@@ -1,5 +1,5 @@
 // =====================================================================
-//  CAESAR X - GAME SETTINGS
+//  CIVITAS: TWO HILLS OF ROME - GAME SETTINGS
 // ---------------------------------------------------------------------
 //  This is the ONE file to edit when you want to tune the game.
 //  Change a number, save the file, then refresh the browser page.
@@ -44,6 +44,8 @@ window.CONFIG = {
 
   // ---------------- WIN AND LOSE ----------------
   winPopulation: 2500,      // both cities added together
+  // Map 1 on the title screen: learn the basics. No walls, army, bandits, raids or invasion.
+  tutorial: { winPopulation: 1500, noBuild: ['wall', 'barracks', 'fort_jav', 'fort_cav', 'fort_sco'] },
   brokeMonthsToLose: 12,    // you lose if BOTH players are in debt this many months in a row
 
   // ---------------- MONEY ----------------
@@ -90,6 +92,35 @@ window.CONFIG = {
   //  (at least wildDistance tiles from any Hovel or better, outside Senate areas), at the
   //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
+  // The great invasion: the end of the game. Beat the invaders (or let Rome's army do it) to win.
+  invasion: {
+    startPop: 2000,        // both cities together: Carthage's army is sighted...
+    warnMonths: 6,         // ...and arrives this many months later
+    men: 2000,             // Carthaginians (with war elephants)
+    columns: 7,            // marching in side by side...
+    frontShare: 0.5,       // ...spread along about half of one side of the map
+    elephantsPerColumn: 2, // (looks: elephants lead each column)
+    speed: 0.375,          // tiles per step: half a raid's speed
+    front: 150,            // only this many of a column fight a legion at once (so it can, in theory, be beaten)
+    wreckPerStep: 12,      // damage to a building per step per column (100 = a small building)
+    rescueAfter: 8,        // buildings wrecked before Rome sends its army...
+    rescueMonths: 30,      // ...or after this many months if they can't reach anything
+    rescueDelay: 2,        // months between the "Rome's army is coming" badge and its arrival
+    rescueMen: 2000,       // the Roman army: as big as Carthage's, and it always wins
+    rescueCohorts: 6,      // legionary bands
+    rescueScorpions: 2,    // scorpion batteries (shoot from afar)
+    scorpionShare: 0.15,   // share of the Roman army in the scorpion batteries
+    scorpionRange: 5,
+    rescueSpeed: 1.2,
+    battleSeconds: 180,    // the battle lasts about 3 minutes (at normal speed)
+    romanLossShare: 0.55,  // Roman losses compared with Carthage's (it swings back and forth)
+    helpShare: 0.15, romanFloor: 0.4,       // a Roman band never drops below this share (Rome always wins)
+    fleeAt: 1 / 3,         // Carthage runs once down to a third
+    fleeSpeed: 1.2,
+    cheerSteps: 48,        // the legions cheer (about 12 s) before the victory screen
+  },
+
+
   bandits: {
     startPop: 1500,        // no bandits until both cities together have this many people
     firstDelay: 3,         // ...then the first blockade comes this many months later
@@ -130,13 +161,15 @@ window.CONFIG = {
     finalWarnMonths: 3,    // a last reminder banner this many months before each raid
   },
   army: {
-    legion: 48,            // soldiers in a full legion (one legion per fort)
+    legion: 96,            // soldiers in a full legion (one legion per fort)
+    banditHit: 0.1,        // blockade strength a soldier takes off per fight
     trainPerMonth: 8,      // soldiers a fully staffed Barracks trains each month (one weapon each, from your warehouses)
     minSoldiers: 6,        // a legion marches out only with at least this many soldiers
     sight: 15,             // a legion attacks raiders that come within this many tiles of it or of its post (rally flag, or its fort)
     chaseFactor: 1.5,      // ...and gives up the chase once they are sight x this from the post
     javelin: { speed: 0.5, range: 3, attack: 1, hurt: 0.5 },     // slow, throws from 3 tiles away, pikes hurt them half as much
     cavalry: { speed: 1.5, range: 1, attack: 1.3, hurt: 1.2 },   // fast, hits hard up close, but pikes hurt them more
+    scorpion: { speed: 0.4, range: 6, attack: 1.1, hurt: 1.6, elephants: 1.5 },   // bolt-throwers: shoot from 6 tiles, very slow, weak up close, +50% vs Carthage's elephants
   },
 
   // ---------------- BUILDINGS ----------------
@@ -195,6 +228,7 @@ window.CONFIG = {
     barracks:   { name: 'Barracks',   cost: 150, w: 3, h: 3, workers: 10, fireRate: 1 },
     fort_jav:   { name: 'Javelin fort', cost: 150, w: 3, h: 6, unit: 'javelin' },   // fort + its drill square in front; no road needed, never burns
     fort_cav:   { name: 'Cavalry fort', cost: 200, w: 3, h: 6, unit: 'cavalry' },
+    fort_sco:   { name: 'Scorpion fort', cost: 250, w: 3, h: 6, unit: 'scorpion' },   // bolt-throwers on wheels: long range, slow
 
     // The port: only ONE on the map, on the harbour site (deep water, marked with an anchor).
     // Whoever builds it first owns it, but both players' warehouses cart spare goods to it to sell.
@@ -239,6 +273,7 @@ window.CONFIG = {
     saves: false,          // true = a prefect with water saves the building
   },
   // Secret test mode (type CAESAR on the title screen): the old, easy fires.
+  rainFireFactor: 0.25,   // RAIN cheat: fires start 4x less often
   testModeFire: { burnMonths: 3, riskFactor: 1, prefectCut: 0, crewRange: 40, saves: true },
 
   music: { volume: 0.22, tempo: 76 },  // background music loudness (0-1) and beats per minute; M turns it on/off

@@ -145,8 +145,8 @@ test('farm carts only reach markets within road distance', () => {
   assert.ok(sim.buildingAt(2, y + 1).noMarket);
 });
 
-test('win when combined population reaches the target', () => {
-  const sim = freshSim({ winPopulation: 50 });
+test('win when combined population reaches the target (no invasion set)', () => {
+  const sim = freshSim({ winPopulation: 50, invasion: null });
   buildTown(sim);
   run(sim, 100);
   assert.strictEqual(sim.state, 'won');
@@ -1392,4 +1392,129 @@ test('recruits walk as their unit; the legion lines up on the drill square in fr
   assert.ok([...sim.walkers.values()].some(w => w.kind === 'recruit' && w.unit === 'cavalry'));
   assert.deepStrictEqual(sim.fortTile(f), [21, y + 12], 'middle of the drill square');
 });
+
+test('legions hold 96; while the standard is out, recruits wait at the fort and join when it comes home', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  assert.strictEqual(CONFIG.army.legion, 96);
+  const f = sim.addBuilding('fort_jav', 0, 20, y + 3);
+  f.soldiers = 40;
+  sim.refreshAccess();
+  assert.ok(sim.setRally(0, 40, y + 10).ok);
+  for (let i = 0; i < 60; i++) sim.stepWalkers();
+  assert.ok(f.legion, 'out at the flag');
+  sim.recruitArrives({ target: f.id, count: 12 });
+  assert.strictEqual(f.soldiers, 40, 'recruits do not join the deployed legion');
+  assert.strictEqual(f.reserve, 12, 'they wait at the fort');
+  // R on the fort: all standards go home
+  const r = sim.setRally(0, f.x + 1, f.y + 1);
+  assert.ok(r.ok && r.home && !f.flag);
+  for (let i = 0; i < 400 && f.legion; i++) sim.stepWalkers();
+  assert.strictEqual(f.legion, null, 'home');
+  sim.stepLegion(f);
+  assert.strictEqual(f.soldiers, 52, 'merged at the fort');
+  assert.strictEqual(f.reserve, 0);
+});
+
+test('a legion moved near a bandit blockade fights it and clears the road', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const f = sim.addBuilding('fort_cav', 0, 20, y + 3);
+  f.soldiers = 96;
+  sim.refreshAccess();
+  sim.blockade = { x: 60, y, strength: sim.cfg.bandits.strength };
+  assert.ok(sim.setRally(0, 55, y + 2).ok);
+  let steps = 0;
+  while (sim.blockade && steps < 2000) { sim.stepWalkers(); steps++; }
+  assert.ok(!sim.blockade, 'bandits gone');
+  assert.ok(sim.events.some(e => e.kind === 'fled' && /legion/i.test(e.text)));
+});
+
+function invasionSim() {
+  const sim = freshSim({ raids: Object.assign({}, CONFIG.raids, { startPop: 999999 }) });
+  const y = sim.mainRoadY;
+  for (let i = 0; i < 24; i++) sim.addBuilding('farm', i % 2, 6 + (i % 8) * 20, y + 3 + Math.floor(i / 8) * 8);
+  sim.refreshAccess();
+  return sim;
+}
+
+test('the great invasion: Carthage comes in columns along half a side; 8 wrecked -> Rome is coming -> a long battle -> they flee -> cheer -> win', () => {
+  const sim = invasionSim();
+  sim.month = 1;
+  sim.totalPop = 1999; sim.tickWar();
+  assert.ok(!sim.invasionAt);
+  sim.totalPop = 2000; sim.tickWar();
+  assert.strictEqual(sim.invasionAt, sim.month + CONFIG.invasion.warnMonths);
+  assert.ok(sim.events.some(e => e.kind === 'invasionwarn'));
+  sim.month = sim.invasionAt; sim.tickWar();
+  const cols = sim.invasionCols();
+  assert.strictEqual(cols.length, CONFIG.invasion.columns, 'columns');
+  assert.ok(Math.abs(sim.invasionMen() - 2000) < 1, '2,000 Carthaginians');
+  const along = cols[0].side === 'west' || cols[0].side === 'east';
+  const spots = cols.map(r => along ? r.y : r.x);
+  const spread = Math.max(...spots) - Math.min(...spots), len = along ? sim.h : sim.w;
+  assert.ok(spread > len * 0.3, 'spread along the side: ' + spread + ' of ' + len);
+  assert.ok(cols.every(r => r.speed === CONFIG.raids.speed / 2), 'half speed');
+  let steps = 0;
+  while (!sim.rescueAt && steps < 40000) { sim.stepWalkers(); steps++; if (steps % 12 === 0) { sim.month++; sim.tickWar(); } }
+  assert.ok(sim.invasion.wrecked >= 8 || sim.month - sim.invasion.month >= CONFIG.invasion.rescueMonths, 'after 8 wrecked (or the time limit): ' + sim.invasion.wrecked);
+  assert.ok(sim.events.some(e => e.kind === 'rescuecoming'), 'Rome is coming');
+  while (!sim.rescue && steps < 60000) { sim.stepWalkers(); steps++; if (steps % 12 === 0) { sim.month++; sim.tickWar(); } }
+  assert.ok(sim.rescue && Math.round(sim.rescue.bands.reduce((t, B) => t + B.size, 0)) === 2000, 'as big as Carthage');
+  assert.ok(sim.rescue.bands.some(B => B.kind === 'scorpion'));
+  // the battle: count steps from the first blow to the flight
+  let first = 0;
+  while (!sim.invasion.fled && steps < 200000) { sim.stepWalkers(); steps++; if (!first && sim.rescue.battleT > 0) first = steps; }
+  const secs = (steps - first) * CONFIG.walkerStepSeconds;
+  assert.ok(sim.invasion.fled, 'they flee');
+  assert.ok(secs > 120 && secs < 260, 'a long battle: ' + secs + ' s');
+  assert.ok(sim.invasionMen() <= 2000 / 3 + 1);
+  assert.ok(sim.rescue.bands.every(B => B.kind !== 'roman' || B.men >= B.size * CONFIG.invasion.romanFloor - 0.01), 'Rome holds');
+  assert.strictEqual(sim.state, 'playing', 'cheering first');
+  while (sim.state === 'playing' && steps < 200100 + 100) { sim.stepWalkers(); steps++; }
+  assert.strictEqual(sim.state, 'won');
+});
+
+test('players can, in theory, beat the invaders themselves', () => {
+  const sim = invasionSim();
+  sim.month = 1; sim.totalPop = 2000; sim.tickWar();
+  sim.month = sim.invasionAt; sim.tickWar();
+  for (const r of sim.invasionCols()) r.men = 5;   // worn down
+  const r = sim.invasionCols()[3];
+  for (const q of sim.invasionCols()) if (q !== r) { q.x = r.x; q.y = r.y; }
+  const f = sim.addBuilding('fort_sco', 0, r.x < 90 ? r.x + 6 : r.x - 8, r.y < 60 ? r.y + 4 : r.y - 8);
+  f.soldiers = 96; sim.refreshAccess();
+  let steps = 0;
+  while (sim.state === 'playing' && steps < 5000) { sim.stepWalkers(); steps++; }
+  assert.strictEqual(sim.state, 'won');
+  assert.ok(!sim.rescue, 'won before Rome came');
+});
+
+test('R plants each legion its own standard, in the order the forts were built; R on a fort brings all home', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  const a = sim.addBuilding('fort_jav', 0, 20, y + 3), b = sim.addBuilding('fort_sco', 0, 30, y + 3);
+  a.soldiers = b.soldiers = 40; sim.refreshAccess();
+  assert.strictEqual(sim.setRally(0, 50, y + 10).n, 1);
+  assert.strictEqual(sim.setRally(0, 60, y + 12).n, 2);
+  assert.deepStrictEqual([a.flag, b.flag], [{ x: 50, y: y + 10 }, { x: 60, y: y + 12 }]);
+  assert.strictEqual(sim.setRally(0, 55, y + 8).n, 1, 'wraps round');
+  assert.deepStrictEqual(a.flag, { x: 55, y: y + 8 });
+  assert.strictEqual(sim.legionNumber(b), 2);
+  assert.ok(sim.setRally(0, b.x, b.y).home);
+  assert.ok(!a.flag && !b.flag);
+});
+
+test('tutorial map: no walls or forts, no raids, bandits or invasion; win at 1,500', () => {
+  const T = CONFIG.tutorial;
+  const sim = freshSim({ tutorialMap: true, invasion: null, winPopulation: T.winPopulation, noBuild: T.noBuild,
+    raids: Object.assign({}, CONFIG.raids, { off: true }), bandits: Object.assign({}, CONFIG.bandits, { off: true }) });
+  sim.players[0].money = 99999;
+  for (const type of T.noBuild) assert.ok(!sim.canPlace(0, type, 10, 10).ok, type + ' should be refused');
+  assert.ok(sim.canPlace(0, 'prefecture', 10, 10).ok);
+  sim.totalPop = 5000; sim.month = 30;
+  for (let m = 0; m < 6; m++) { sim.tickWar(); sim.tickBandits(); }
+  assert.ok(!sim.raidsActive && !sim.invasionAt && !sim.blockade);
+});
+
 console.log(passed + ' tests passed');

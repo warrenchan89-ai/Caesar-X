@@ -1027,7 +1027,8 @@ def wharf(i, j):
 
 def boat(f=0, facing='r', big=False):
     """Fishing boat seen from above at an angle (Caesar 3 style): a long pointed hull with a
-    curled prow, open deck with benches, a fisherman, and a curved white sail with a red cross."""
+    curled prow, open deck with benches, a fisherman, and a Roman rig: a square linen sail
+    (red band at the foot) with a small triangular topsail (supparum) above the yard."""
     import math
     def draw():
         cx, cy = R(P(.5, .5)); cy += 2
@@ -1059,7 +1060,7 @@ def boat(f=0, facing='r', big=False):
         m = R(at(-8, -1, 3)); d.rectangle([m[0]-1, m[1]-6, m[0]+1, m[1]-1], fill=hx('#d8cdb0')); d.rectangle([m[0]-1, m[1]-8, m[0]+1, m[1]-7], fill=hx('#e9b98f'))
         o = (0, -1, -2, -1)[f]; d.line([(m[0], m[1]-4), R(at(-14, 5 + o, -1))], fill=hx('#c9a26b'))
         # mast, yard and curved sail
-        mb = at(1, 0, 2); mt = at(1, 0, 26)
+        mb = at(1, 0, 2); mt = at(1, 0, 30)
         d.line([R(mb), R(mt)], fill=hx('#3a2418'))
         bl = (3, 4, 3, 2)[f]
         y0, y1 = at(-6, -2, 23), at(8, 2, 23)
@@ -1068,7 +1069,10 @@ def boat(f=0, facing='r', big=False):
         belly = (fl*bl, -1)
         sail = [y0, y1, (y1[0]+belly[0], y1[1]+7), (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1]), (y0[0]+belly[0], y0[1]+7)]
         d.polygon([R(q) for q in sail], fill=hx('#e8d9b0') if big else hx('#f1ead6'), outline=hx('#7a6a4a'))
-        # red cross on the sail, mapped onto the sail's own (slanted, bellied) shape
+        # Roman topsail: a small linen triangle from the yard's ends up to the masthead
+        top_sail = [at(-5, -1.7, 23), at(7, 1.7, 23), at(1, 0, 29)]
+        d.polygon([R(q) for q in top_sail], fill=hx('#efe4c4'), outline=hx('#7a6a4a'))
+        # bands on the sail, mapped onto the sail's own (slanted, bellied) shape
         TL, TR = y0, y1
         BR, BL = (lo1[0]+belly[0], lo1[1]), (lo0[0]+belly[0], lo0[1])
         def on_sail(u, v):
@@ -1076,10 +1080,14 @@ def boat(f=0, facing='r', big=False):
             return (q[0] + belly[0]*.5*math.sin(math.pi*v), q[1])
         def patch(u0, u1, v0, v1):
             d.polygon([R(on_sail(u0, v0)), R(on_sail(u1, v0)), R(on_sail(u1, v1)), R(on_sail(u0, v1))], fill=hx('#6a3fa8') if big else hx('#b8322a'))
-        if big:   # merchant ship: purple and gold stripes, oars along the side
+        if big:   # merchant ship: purple stripes, oars along the side
             for v0 in (.15, .45, .75): patch(0, 1, v0, v0 + .12)
+            # artemon: the small foresail on a raked spar over the prow
+            fa, fb = at(11, 0, 6), at(17, 0, 15)
+            d.line([R(fa), R(fb)], fill=hx('#3a2418'))
+            d.polygon([R(at(13, -2, 14)), R(at(17, 0, 15)), R(at(16, 2, 8)), R(at(12, 0, 8))], fill=hx('#efe4c4'), outline=hx('#7a6a4a'))
             for a in range(-8, 10, 3): d.line([R(at(a, 6, 1)), R(at(a - 2, 10, -2))], fill=hx('#4a2e1c'))
-        else: patch(.43, .57, .1, .9); patch(.1, .9, .42, .56)
+        else: patch(0, 1, .8, .95)   # a plain linen sail with a red band near its foot
         # shading on the sail's lee side
         d.line([R((y1[0]+belly[0], y1[1]+7)), R((lo1[0]+belly[0], lo1[1]))], fill=hx('#cfc4a6'))
         d.polygon([R(mt), R((mt[0]+5*fl, mt[1]+1 + f % 2)), R((mt[0], mt[1]+2))], fill=hx('#b8322a'))
@@ -1688,8 +1696,11 @@ def ruined(i, j):
 EMB = hx('#e8b923'); RED = hx('#b8322a'); DRK = hx('#6a1a14')
 
 def emblem(x, y, cav):
-    # small gold device on a red field: cavalry = horseshoe, javelins = two crossed javelins
-    if cav:
+    # small gold device on a red field: cavalry = horseshoe, javelins = two crossed javelins, scorpions = a bolt
+    if cav == 'sco':
+        d.line([(x-4, y+3), (x+3, y-3)], fill=EMB); d.polygon([(x+4, y-4), (x+1, y-3), (x+3, y-1)], fill=hx('#f4f1ea'))
+        d.line([(x-4, y+3), (x-4, y+1)], fill=EMB); d.line([(x-4, y+3), (x-2, y+3)], fill=EMB)
+    elif cav:
         d.arc([x-3, y-3, x+3, y+4], 200, 340, fill=EMB, width=2)
         d.line([(x-3, y), (x-3, y+3)], fill=EMB); d.line([(x+3, y), (x+3, y+3)], fill=EMB)
     else:
@@ -1743,16 +1754,19 @@ def stone_fort(i, j, cav):
         # buildings inside: long barracks at the back, headquarters (or stable) at the front left
         wall_box(i+.55, j+.45, 1.9, .75, 0, 12, 'plaster')
         gable_i(i+.5, j+.4, 2.0, .85, 12, 7, col=hx('#c0503a'))
-        if cav:
+        if cav is True:
             wall_box(i+.5, j+1.45, 1.1, .9, 0, 10, 'wood')
             gable_i(i+.45, j+1.4, 1.2, 1.0, 10, 6, col=hx('#c0503a'), wall=WD)
             h = R(P(i+2.0, j+2.0)); d.ellipse([h[0]-5, h[1]-5, h[0]+5, h[1]+1], fill=hx('#e0c050'), outline=hx('#a08020'))
         else:
             wall_box(i+.55, j+1.45, .95, .95, 0, 11, 'plaster')
             pyramid(i+.5, j+1.4, 1.05, 11, 7, col=hx('#c0503a'))
-            a = P(i+1.9, j+1.6); b = P(i+2.3, j+2.3)
-            ln((a[0], a[1]-7), (b[0], b[1]-7), hx('#5a3a22'))
-            for k in range(5): q = lerp(a, b, k/4); ln((q[0], q[1]+1), (q[0]+2, q[1]-13), hx('#cfd6da'))
+            if cav == 'sco':
+                scorpion_machine(*R(P(i+2.05, j+2.05)), 0, small=True)
+            else:
+                a = P(i+1.9, j+1.6); b = P(i+2.3, j+2.3)
+                ln((a[0], a[1]-7), (b[0], b[1]-7), hx('#5a3a22'))
+                for k in range(5): q = lerp(a, b, k/4); ln((q[0], q[1]+1), (q[0]+2, q[1]-13), hx('#cfd6da'))
         # right + front walls, front towers
         wall_box(i+2.62, j+.45, .3, 2.1, 0, Z, 'stone', top='#e6dec8', band=False); merlons(i+2.82, j+.45, .1, 2.1, Z, False)
         wall_box(i+.45, j+2.62, 2.1, .3, 0, Z, 'stone', top='#e6dec8', band=False)
@@ -2072,6 +2086,166 @@ def jav2_throw(i, j, f=0):
             d.line([(x+8, y-15), (x+17, y-13)], fill=hx('#8a6a3a')); d.line([(x+17, y-13), (x+19, y-13)], fill=hx('#dfe6ea'))
     return draw
 
+
+# ---- Invasion v2 (Warren 2026-12-13): Carthaginian army, war elephants, Roman scorpions, cheering legionaries
+PURP, PURD, BRZ, BRZD, SKIN2 = hx('#6a2c8a'), hx('#43195a'), hx('#c9973a'), hx('#7a5a1c'), hx('#c48a5c')
+
+def carth(i, j, f=0, fight=False):
+    """Carthaginian spearman: purple tunic with white hem, bronze crested helmet with white plume,
+    big round bronze shield, long spear."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+6, y+2], fill=255)
+    def draw():
+        leg = hx('#2b1f18'); st = f % 2
+        d.line([(x-1, y-5), (x-2 + st, y)], fill=leg); d.line([(x+1, y-5), (x+2 - st, y)], fill=leg)
+        d.rectangle([x-2, y-11, x+2, y-5], fill=PURP); d.line([(x-2, y-5), (x+2, y-5)], fill=hx('#f1ead8'))
+        d.line([(x+2, y-11), (x+2, y-6)], fill=PURD)
+        d.rectangle([x-1, y-14, x+1, y-12], fill=SKIN2); d.point((x-1, y-12), fill=hx('#3a2418'))   # beard
+        d.line([(x-2, y-15), (x+2, y-15)], fill=BRZ); d.line([(x-1, y-16), (x+1, y-16)], fill=BRZ); d.point((x, y-17), fill=BRZ)
+        d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#f4f1ea')); d.point((x-3, y-17), fill=hx('#f4f1ea'))       # plume
+        d.ellipse([x-7, y-12, x-1, y-5], fill=BRZ, outline=BRZD); d.point((x-4, y-9), fill=hx('#f0d070'))      # aspis
+        d.arc([x-6, y-11, x-2, y-6], 200, 300, fill=hx('#e8c060'))
+        if fight and f >= 2:
+            d.line([(x+1, y-9), (x+13, y-11)], fill=hx('#6b4528')); d.line([(x+13, y-11), (x+15, y-11)], fill=hx('#dfe6ea'))
+        else:
+            d.point((x+3, y-8), fill=SKIN2)
+            d.line([(x+3, y-3), (x+6, y-24)], fill=hx('#6b4528')); d.line([(x+6, y-24), (x+6, y-27)], fill=hx('#dfe6ea'))
+    return draw
+
+def elephant(i, j, f=0, fight=False):
+    """War elephant: grey, big ears, tusks, purple and gold blanket, a small tower with a spearman.
+    fight: trunk up, rearing a little."""
+    x, y = R(P(i, j)); x -= 12
+    sd.ellipse([x, y-3, x+28, y+3], fill=255)
+    def draw():
+        G1, G2, G3 = hx('#8f8a84'), hx('#6e6a64'), hx('#4a4642')
+        rear = 2 if fight and f >= 2 else 0
+        st = f % 2
+        # legs (two pairs, stepping)
+        for k, lift in ((4, st), (9, 1 - st), (17, 1 - st), (22, st)):
+            d.rectangle([x+k, y-9 - (rear if k > 14 else 0), x+k+3, y - lift*2 - (rear if k > 14 else 0)], fill=G2, outline=G3)
+        # body
+        d.ellipse([x+1, y-22 - rear, x+26, y-6 - rear//2], fill=G1, outline=G3)
+        d.arc([x+3, y-20 - rear, x+24, y-8], 20, 160, fill=G2)
+        # head, ear, trunk, tusk
+        hy = y - 20 - rear
+        d.ellipse([x+21, hy-4, x+31, hy+9], fill=G1, outline=G3)
+        d.ellipse([x+19, hy-2, x+25, hy+8], fill=G2, outline=G3)                       # ear
+        if fight and f >= 2:
+            d.line([(x+30, hy+2), (x+34, hy-4), (x+33, hy-9)], fill=G1, width=2)         # trunk raised
+        else:
+            d.line([(x+30, hy+4), (x+32, hy+12), (x+31, hy+17)], fill=G1, width=2)
+        d.line([(x+28, hy+8), (x+33, hy+10)], fill=hx('#f1ead8'))                         # tusk
+        d.point((x+27, hy+1), fill=hx('#1a1410'))
+        d.line([(x+1, y-14 - rear), (x-2, y-8 - rear)], fill=G3)                         # tail
+        # blanket
+        d.polygon([(x+6, y-21 - rear), (x+20, y-21 - rear), (x+21, y-12 - rear), (x+5, y-12 - rear)], fill=PURP, outline=PURD)
+        d.line([(x+5, y-12 - rear), (x+21, y-12 - rear)], fill=BRZ)
+        for k in range(7, 21, 3): d.point((x+k, y-13 - rear), fill=hx('#f0d070'))
+        # tower (howdah) with a spearman
+        d.rectangle([x+8, y-29 - rear, x+18, y-21 - rear], fill=hx('#9a6a3e'), outline=hx('#4a2e1c'))
+        for k in range(9, 18, 3): d.point((x+k, y-30 - rear), fill=hx('#9a6a3e'))
+        d.rectangle([x+12, y-33 - rear, x+14, y-30 - rear], fill=SKIN2)
+        d.line([(x+11, y-34 - rear), (x+15, y-34 - rear)], fill=BRZ); d.point((x+13, y-35 - rear), fill=hx('#f4f1ea'))
+        d.ellipse([x+7, y-29 - rear, x+11, y-24 - rear], fill=BRZ, outline=BRZD)
+        d.line([(x+15, y-28 - rear), (x+20, y-45 - rear + (6 if fight and f >= 2 else 0))], fill=hx('#6b4528'))
+    return draw
+
+def scorpion_machine(x, y, f=0, small=False, k=None):
+    """Roman scorpion: a bolt-thrower on a post, bow arms, a bolt loaded (f 2: just fired)."""
+    k = k or (.6 if small else 1)
+    W = hx('#7c5230'); WD2 = hx('#4a2e1c'); w2 = max(1, int(k))
+    d.line([(x, y), (x - 5*k, y + 3*k)], fill=WD2, width=w2); d.line([(x, y), (x + 5*k, y + 3*k)], fill=WD2, width=w2); d.line([(x, y), (x, y + 4*k)], fill=WD2, width=w2)
+    d.line([(x, y), (x, y - 8*k)], fill=W, width=w2)
+    d.rectangle([x - 9*k, y - 10*k, x + 9*k, y - 8*k], fill=W, outline=WD2)                    # stock
+    d.rectangle([x + 2*k, y - 13*k, x + 5*k, y - 6*k], fill=hx('#b8322a'), outline=WD2)        # frame (red, metal shield)
+    d.point((x + 3.5*k, y - 9.5*k), fill=hx('#e8b923'))
+    d.line([(x + 3*k, y - 13*k), (x - 2*k, y - 17*k)], fill=W, width=w2); d.line([(x + 3*k, y - 6*k), (x - 2*k, y - 2*k)], fill=W, width=w2)   # arms
+    d.line([(x - 2*k, y - 17*k), (x - 7*k, y - 9*k)], fill=hx('#d8d0c0')); d.line([(x - 2*k, y - 2*k), (x - 7*k, y - 9*k)], fill=hx('#d8d0c0'))
+    if f < 2:
+        d.line([(x - 6*k, y - 9*k), (x + 11*k, y - 9*k)], fill=hx('#5a3a22'), width=w2); d.point((x + 11*k, y - 9*k), fill=hx('#dfe6ea'))
+
+def scorpion(i, j, f=0, fire=False):
+    """Scorpion on wheels (carroballista), about 4x the size of a soldier: a two-wheeled cart with the
+    bolt-thrower on top, a legionary pushing it from behind. fire: the pusher stands, the bolt flies (f 2-3)."""
+    x, y = R(P(i, j)); x += 4
+    sd.ellipse([x-22, y-2, x+20, y+5], fill=255)
+    def draw():
+        W, WD2, WL = hx('#7c5230'), hx('#3a2418'), hx('#a8743f')
+        roll = 0 if fire else f
+        # cart bed with planks and an iron band
+        d.rectangle([x-16, y-17, x+16, y-10], fill=W, outline=WD2)
+        for k in range(-12, 16, 5): d.line([(x+k, y-16), (x+k, y-11)], fill=WD2)
+        d.line([(x-16, y-14), (x+16, y-14)], fill=hx('#5a5a5a'))
+        d.line([(x-16, y-13), (x-24, y-17)], fill=WD2, width=2)                     # push handles
+        # two big spoked wheels; the spokes turn as it rolls
+        for wx, col in ((x+9, hx('#5a3a22')), (x-8, WL)):
+            d.ellipse([wx-8, y-15, wx+8, y+1], outline=WD2, width=2)
+            d.ellipse([wx-6, y-13, wx+6, y-1], outline=col)
+            ang = (roll % 4) * math.pi / 8
+            for q in range(4):
+                t = ang + q * math.pi / 4
+                d.line([(wx - 6*math.cos(t), y-7 - 6*math.sin(t)), (wx + 6*math.cos(t), y-7 + 6*math.sin(t))], fill=col)
+            d.ellipse([wx-1, y-8, wx+1, y-6], fill=WD2)
+        # the machine on top, twice the old size
+        scorpion_machine(x + 2, y - 17, 2 if fire and f >= 2 else 0, k=2)
+        if fire and f >= 2:
+            bx = x + 30 + 8*(f-2)
+            d.line([(bx, y - 35), (bx + 12, y - 36)], fill=hx('#5a3a22'), width=2); d.point((bx + 13, y - 36), fill=hx('#dfe6ea'))
+        # the legionary pushing (leaning in, striding) or standing to shoot
+        cx = x - 28
+        st = f % 2
+        lean = 0 if fire else 2
+        d.line([(cx-1, y-5), (cx-3 + (0 if fire else st*2), y)], fill=hx('#2b1f18')); d.line([(cx+1, y-5), (cx+2 - (0 if fire else st), y)], fill=hx('#2b1f18'))
+        d.rectangle([cx-2 + lean, y-11, cx+2 + lean, y-5], fill=hx('#c8392c'))
+        d.rectangle([cx-1 + lean*2, y-14, cx+1 + lean*2, y-12], fill=hx('#e9b98f'))
+        d.line([(cx-2 + lean*2, y-15), (cx+2 + lean*2, y-15)], fill=hx('#c9a24a')); d.line([(cx-3 + lean*2, y-17), (cx+3 + lean*2, y-17)], fill=hx('#d8382a'))
+        d.line([(cx+2 + lean, y-9), (x-24, y-16)], fill=hx('#e9b98f'))   # arms on the handles
+    return draw
+
+def cheer(i, j, f=0):
+    """Legionary celebrating: jumps, shield and javelin raised high."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+6, y+2], fill=255)
+    def draw():
+        up = 2 if f % 2 else 0
+        yy = y - up
+        leg = hx('#2b1f18')
+        d.line([(x-1, yy-5), (x-2, yy)], fill=leg); d.line([(x+1, yy-5), (x+2, yy)], fill=leg)
+        d.polygon([(x-4, yy-12), (x-2, yy-12), (x-2, yy-4), (x-5, yy-4)], fill=hx('#8f2620'))
+        d.rectangle([x-2, yy-11, x+2, yy-5], fill=hx('#c8392c'))
+        d.rectangle([x-1, yy-14, x+1, yy-12], fill=hx('#e9b98f'))
+        d.line([(x-2, yy-15), (x+2, yy-15)], fill=hx('#c9a24a')); d.line([(x-3, yy-17), (x+3, yy-17)], fill=hx('#d8382a'))
+        # both arms up: shield high on the left, javelin waved on the right
+        d.line([(x-2, yy-11), (x-4, yy-17)], fill=hx('#e9b98f')); d.line([(x+2, yy-11), (x+4, yy-17)], fill=hx('#e9b98f'))
+        d.rectangle([x-8, yy-24, x-3, yy-17], fill=hx('#b8322a'), outline=hx('#e8b923')); d.point((x-6, yy-21), fill=hx('#e8b923'))
+        tilt = 3 if f >= 2 else -2
+        d.line([(x+4, yy-16), (x+4 + tilt, yy-30)], fill=hx('#8a6a3a')); d.point((x+4 + tilt, yy-31), fill=hx('#dfe6ea'))
+    return draw
+
+def rescue_legionary(i, j, f=0, fight=False):
+    """Roman rescue legionary: like the javelin man, with a big curved red scutum, fighting with a sword."""
+    x, y = R(P(i, j))
+    sd.ellipse([x-2, y-1, x+6, y+2], fill=255)
+    def draw():
+        leg = hx('#2b1f18'); st = f % 2
+        d.line([(x-1, y-5), (x-2 + st, y)], fill=leg); d.line([(x+1, y-5), (x+2 - st, y)], fill=leg)
+        d.rectangle([x-2, y-11, x+2, y-5], fill=hx('#9aa2a8')); d.line([(x-2, y-9), (x+2, y-9)], fill=hx('#6a7278'))   # mail
+        d.rectangle([x-1, y-14, x+1, y-12], fill=hx('#e9b98f'))
+        d.line([(x-2, y-15), (x+2, y-15)], fill=hx('#c9a24a')); d.line([(x-3, y-17), (x+3, y-17)], fill=hx('#d8382a')); d.line([(x-2, y-18), (x+2, y-18)], fill=hx('#d8382a'))
+        d.rectangle([x-6, y-13, x-2, y-3], fill=hx('#b8322a'), outline=hx('#e8b923')); d.line([(x-4, y-12), (x-4, y-4)], fill=hx('#e8b923'))
+        if fight and f >= 2: d.line([(x+2, y-9), (x+9, y-11)], fill=hx('#dfe6ea'))
+        else: d.line([(x+3, y-6), (x+3, y-11)], fill=hx('#dfe6ea'))
+    return draw
+
+def fort_sco(i, j):
+    sq = drill_square(i+.08, j+3.08, 2.84, 2.84)
+    ft = stone_fort(i, j, 'sco')
+    pole = lambda: banner_pole(i+2.75, j+3.25, 'sco')
+    def draw():
+        sq(); ft(); pole()
+    return draw
+
 def fort3(i, j, cav):
     """Fort (3x3) with its drill square in front (3x3): footprint 3 wide, 6 deep."""
     sq = drill_square(i+.08, j+3.08, 2.84, 2.84)
@@ -2324,7 +2498,7 @@ for f in range(2): add('villa_fire%d' % f, lambda i, j: villa1(i, j, True), 1, s
 # walls, raids and the army (new art 2026-12-10)
 for m in range(16): add('wall%d' % m, lambda i, j, m=m: wall2(i, j, bits(m)), seed=300+m)
 add('gate_x', lambda i, j: gate_tunnel(i, j, True)); add('gate_y', lambda i, j: gate_tunnel(i, j, False))
-FORT_ART = {'barracks': (barracks2, 3), 'fort_jav': (lambda i, j: fort3(i, j, False), 3), 'fort_cav': (lambda i, j: fort3(i, j, True), 3)}
+FORT_ART = {'barracks': (barracks2, 3), 'fort_jav': (lambda i, j: fort3(i, j, False), 3), 'fort_cav': (lambda i, j: fort3(i, j, True), 3), 'fort_sco': (fort_sco, 3)}
 for name, (mk, n) in FORT_ART.items():
     add(name, mk, n, seed=5)
 add('barracks_fire0', with_fire(barracks2, 3), 3, seed=70); add('barracks_fire1', with_fire(barracks2, 3), 3, seed=71)
@@ -2336,6 +2510,15 @@ for f in range(4):
     add('legionthrow%d' % f, lambda i, j, f=f: jav2_throw(i+.5, j+.5, f))
     add('rider%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f))
     add('riderhit%d' % f, lambda i, j, f=f: rider(i+.5, j+.5, f, True))
+    add('carth%d' % f, lambda i, j, f=f: carth(i+.5, j+.5, f))
+    add('carthhit%d' % f, lambda i, j, f=f: carth(i+.5, j+.5, f, True))
+    add('elephant%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f))
+    add('elephanthit%d' % f, lambda i, j, f=f: elephant(i+.5, j+.5, f, True))
+    add('scorpion%d' % f, lambda i, j, f=f: scorpion(i+.5, j+.5, f))
+    add('scorpionhit%d' % f, lambda i, j, f=f: scorpion(i+.5, j+.5, f, True))
+    add('legioncheer%d' % f, lambda i, j, f=f: cheer(i+.5, j+.5, f))
+    add('roman%d' % f, lambda i, j, f=f: rescue_legionary(i+.5, j+.5, f))
+    add('romanhit%d' % f, lambda i, j, f=f: rescue_legionary(i+.5, j+.5, f, True))
 
 # walkers
 # walkers: 4 animation frames each (prefect0 .. prefect3 and so on)

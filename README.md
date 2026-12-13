@@ -1,9 +1,11 @@
-# Caesar X
+# Civitas: Two Hills of Rome
+
+(Formerly "Caesar X".)
 
 A two-player, same-keyboard Roman city builder that runs in a web browser.
 Each player governs their own city on one shared map. Build roads, houses,
 farms, markets, prefectures and wells; settlers move in by themselves when your city is a
-good place to live. Grow both cities to **1,000 people in total** to win.
+good place to live. Grow both cities to 2,000 people, then beat the great invasion to win.
 
 This is **Phase 1**: a small playable version to check the core idea is fun.
 
