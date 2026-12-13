@@ -2444,6 +2444,76 @@ def cart_grid(i, j, facing='e', f=0, load='grain', animal='ox'):
     return draw
 
 
+def rider3d_draw(ci, cj, u, f=0, fight=False):
+    """Cavalryman on the map grid: the horse is a 3D box model like the cart horses; the rider sits upright
+    (people stay upright pixel figures), shield on his left, spear raised (or thrust when fighting)."""
+    ux, uy = u; vx, vy = -uy, ux
+    KA, KZ = .62, .6
+    def Q(a, b, z=0): return P(ci + (ux*a + vx*b) * KA, cj + (uy*a + vy*b) * KA, z * KZ)
+    def dep(a, b): return Q(a, b)[1]
+    def poly(pts, fill, out=hx('#2a1810')): d.polygon([R(p) for p in pts], fill=fill, outline=out)
+    def line(p, q, col, w=1): d.line([R(p), R(q)], fill=col, width=w)
+    def shd(c, k): return tuple(int(v * k) for v in c[:3])
+    def box(a0, a1, b0, b1, z0, z1, col, out=hx('#2a1810')):
+        faces = []; ctr = Q((a0+a1)/2, (b0+b1)/2)
+        for (pa, pb, qa, qb, k) in ((a0, b0, a1, b0, .72), (a1, b0, a1, b1, .86), (a1, b1, a0, b1, .72), (a0, b1, a0, b0, .86)):
+            mid = Q((pa+qa)/2, (pb+qb)/2)
+            if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
+        for _, pts, k in sorted(faces): poly(pts, shd(col, k), out)
+        poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col, out)
+    col, dark, mane = hx('#7a4424'), hx('#2a1810'), hx('#1a1010')
+    BA, BB, BW, ZL, ZT = -.25, .25, .11, 9, 15          # a gallop: legs stretch out in turn
+    bob = f % 2
+    gal = [(.08, -.06), (.02, .02), (-.06, .08), (.02, .02)][f % 4]    # front / back leg reach per frame
+    legs = [(BA + .05, -BW + .03, gal[1]), (BA + .05, BW - .03, gal[1] * .6), (BB - .05, -BW + .03, gal[0]), (BB - .05, BW - .03, gal[0] * .6)]
+    mid = dep(0, 0)
+    def leg(a, b, s):
+        line(Q(a + s, b, 0 if abs(s) < .05 else 1.5), Q(a, b, ZL), dark)
+    for a, b, s in legs:
+        if dep(a, b) <= mid: leg(a, b, s)
+    z0, z1 = ZL - bob * .6, ZT - bob * .6
+    line(Q(BA, 0, z1 - 1), Q(BA - .14, 0, z1 - 5 + bob), mane, 2)     # tail streams out
+    shield_far = dep(0, .2) < dep(0, -.2)                            # shield on the rider's left (+b side)
+    def shield():
+        sp = [Q(-.02 + .1 * math.cos(t), .17, z1 + 6 + 4.5 * math.sin(t)) for t in [k*math.pi/6 for k in range(12)]]
+        poly(sp, hx('#3b7fc4'), hx('#e8b923')); d.point(R(Q(-.02, .17, z1 + 6)), fill=hx('#e8b923'))
+    if shield_far: shield()
+    box(BA, BB, -BW, BW, z0, z1, col, dark)
+    box(BA + .14, BA + .36, -BW - .01, BW + .01, z1, z1 + 1.5, hx('#b8322a'), hx('#6a1a14'))   # red saddle cloth
+    box(BB - .07, BB + .05, -.045, .045, z1 - 2, z1 + 6, col, dark)                             # neck
+    box(BB - .01, BB + .2, -.04, .04, z1 + 4, z1 + 8, col, dark)                                # head
+    line(Q(BB - .06, 0, z1 + 6.5), Q(BB - .03, 0, z1 + 1), mane, 1)
+    d.point(R(Q(BB + .02, 0, z1 + 9.5)), fill=dark)
+    # rider: upright pixel figure sitting on the saddle (same build as the other soldiers)
+    x, y = R(Q(BA + .25, 0, z1 + 1.5)); y -= bob
+    toward = dep(1, 0) > dep(0, 0) + .5            # riding down the screen: we see his face
+    away = dep(1, 0) < dep(0, 0) - .5
+    side = 1 if Q(1, 0)[0] >= Q(0, 0)[0] else -1   # which way he faces on screen
+    d.line([(x - 1, y), (x - 2 * side, y + 3)], fill=hx('#3a2214'))   # leg over the side
+    d.rectangle([x - 1, y - 6, x + 1, y - 1], fill=hx('#b8322a'))
+    d.point((x - side * 2, y - 5), fill=hx('#8f2620')); d.point((x - side * 2, y - 3), fill=hx('#8f2620'))   # cloak
+    if away: d.rectangle([x - 1, y - 8, x + 1, y - 7], fill=hx('#c9a24a'))
+    else:
+        d.rectangle([x - 1, y - 8, x + 1, y - 7], fill=hx('#e9b98f'))
+        if toward: d.point((x - 1, y - 8), fill=hx('#3a2214')); d.point((x + 1, y - 8), fill=hx('#3a2214'))
+    d.line([(x - 1, y - 9), (x + 1, y - 9)], fill=hx('#c9a24a')); d.point((x, y - 10), fill=hx('#d8382a'))
+    hand = (x + side, y - 4)
+    if fight and f >= 2:   # thrust the spear forward
+        tip = Q(BB + .75, 0, z1 + 4); d.line([hand, R(tip)], fill=hx('#cfd6da'))
+    else:                  # spear held high, leaning forward
+        tip = Q(BA + .55, 0, z1 + 22); d.line([hand, R(tip)], fill=hx('#8a6a3a')); d.point(R(tip), fill=hx('#cfd6da'))
+    if not shield_far: shield()
+    for a, b, s in legs:
+        if dep(a, b) > mid: leg(a, b, s)
+
+def rider_grid(i, j, facing='e', f=0, fight=False):
+    ux, uy = CART_FACE[facing]; vx, vy = -uy, ux
+    def Q(a, b): return P(i + (ux*a + vx*b) * .62, j + (uy*a + vy*b) * .62)
+    sd.polygon([R(Q(-.35, -.14)), R(Q(.42, -.1)), R(Q(.42, .1)), R(Q(-.35, .14))], fill=255)
+    def draw(): rider3d_draw(i, j, CART_FACE[facing], f, fight)
+    return draw
+
+
 def cheer(i, j, f=0):
     """Legionary celebrating: jumps, shield and javelin raised high."""
     x, y = R(P(i, j))
