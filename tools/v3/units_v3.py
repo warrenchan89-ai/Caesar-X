@@ -14,9 +14,9 @@ SKIN = real.SKIN; STEEL = real.STEEL; BRONZE = real.BRONZE; GOLD = hx('#c9a04a')
 LEATHER = hx('#6a4a2e'); SANDAL = hx('#4e3826')
 
 KITS = {
-    'prefect':  dict(tunic=hx('#a83a2c'), helm='bronze', belt=LEATHER),
-    'firefighter': dict(tunic=hx('#a83a2c'), helm='bronze', belt=LEATHER, carry='bucket'),
-    'fighter':  dict(tunic=hx('#a83a2c'), helm='bronze', belt=LEATHER, weapon='sword', shield=('round', hx('#8e3528'), GOLD)),
+    'prefect':  dict(tunic=hx('#a83a2c'), helm='galea', belt=LEATHER, weapon='gladius'),
+    'firefighter': dict(tunic=hx('#a83a2c'), helm='galea', belt=LEATHER, carry='bucket'),
+    'fighter':  dict(tunic=hx('#a83a2c'), helm='galea', belt=LEATHER, weapon='sword', shield=('round', hx('#8e3528'), GOLD)),
     'settler':  dict(tunic=hx('#8a6a4a'), hair='#3a2a20', carry='bundle'),
     'bandit':   dict(tunic=hx('#2e2a30'), helm='hood', hood=hx('#3a3438'), weapon='dagger', legs=hx('#3a3034'), mask=True),
     'roman':    dict(tunic=hx('#9a3428'), armour='lorica', helm='transverse', weapon='pilum', shield=('scutum', hx('#9a3428'), GOLD)),
@@ -106,6 +106,18 @@ def figure(kind, view, f=0, act=None):
                 cr = hx('#a8352a')
                 if view == 'side': d.rectangle([X-1, hy-5, X+1, hy-1], fill=cr)
                 else: d.rectangle([X-5, hy-5, X+5, hy-2], fill=cr); d.line([(X-5, hy-5), (X+1, hy-5)], fill=mul(cr, 1.25))
+        elif h == 'galea':      # legionary helmet (Warren 2026-12-15): steel bowl, brow ridge, wide neck guard, cheek guards
+            S_ = STEEL
+            d.chord([X-5, hy-4, X+5, hy+7], 180, 360, fill=S_); d.line([(X-3, hy-3), (X, hy-3)], fill=mul(S_, 1.35)); d.line([(X+2, hy-2), (X+4, hy)], fill=mul(S_, .7))
+            d.line([(X-4, hy+1), (X+4, hy+1)], fill=BRONZE)
+            d.rectangle([X-1, hy-7, X+1, hy-4], fill=BRONZE)
+            if view == 'side':
+                d.polygon([(X-4, hy+1), (X-7, hy+5), (X-6, hy+6), (X-2, hy+3)], fill=mul(S_, .8))      # neck guard
+                d.rectangle([X+1, hy+2, X+2, hy+6], fill=mul(BRONZE, .9))                             # cheek guard
+            elif view == 'front':
+                d.rectangle([X-4, hy+2, X-3, hy+6], fill=mul(BRONZE, .9)); d.rectangle([X+3, hy+2, X+4, hy+6], fill=mul(BRONZE, .75))
+            else:
+                d.polygon([(X-5, hy+2), (X+5, hy+2), (X+6, hy+5), (X-6, hy+5)], fill=mul(S_, .8)); d.rectangle([X-4, hy, X+4, hy+2], fill=mul(S_, .85))
         elif h == 'wrap':
             w_ = hx('#e8dcc4'); d.chord([X-4, hy-3, X+4, hy+6], 180, 360, fill=w_); d.line([(X-4, hy+2), (X+4, hy+2)], fill=mul(w_, .8))
             if view == 'side': d.polygon([(X-4, hy+1), (X-7, hy+6), (X-3, hy+5)], fill=mul(w_, .85))
@@ -172,10 +184,14 @@ def figure(kind, view, f=0, act=None):
             d.line([(tx, ty), tip], fill=hx('#c8ced2'), width=2 if w == 'pilum' else 1)
         elif w == 'sword':
             if view == 'side':
-                ex = 12 if thrust else 8
-                d.line([(hx_, hy), (hx_+ex, hy-(1 if thrust else 8))], fill=hx('#d8dde0'), width=2); d.line([(hx_-1, hy-2), (hx_+1, hy+2)], fill=GOLD)
+                ex = 20 if thrust else 13
+                d.line([(hx_, hy), (hx_+ex, hy-(2 if thrust else 13))], fill=hx('#d8dde0'), width=2); d.line([(hx_-1, hy-2), (hx_+1, hy+2)], fill=GOLD)
             else:
-                d.line([(hx_, hy), (hx_, hy-12 - (3 if thrust else 0))], fill=hx('#d8dde0'), width=2); d.line([(hx_-2, hy), (hx_+2, hy)], fill=GOLD)
+                d.line([(hx_, hy), (hx_, hy-19 - (4 if thrust else 0))], fill=hx('#d8dde0'), width=2); d.line([(hx_-2, hy), (hx_+2, hy)], fill=GOLD)
+        elif w == 'gladius':      # walking prefect: sword in its scabbard on the hip
+            sx0 = X+3 if view == 'side' else (X-6 if view == 'front' else X+6)
+            d.line([(sx0, y0-22), (sx0-5 if view == 'side' else sx0, y0-9)], fill=hx('#4e3826'), width=2)
+            d.point((sx0, y0-23), fill=GOLD)
         elif w == 'dagger':
             if view == 'side': d.line([(hx_, hy), (hx_+(8 if thrust else 5), hy-(1 if thrust else 4))], fill=hx('#c8ced2'), width=1)
             else: d.line([(hx_, hy), (hx_, hy-6)], fill=hx('#c8ced2'))
@@ -254,31 +270,197 @@ def figure(kind, view, f=0, act=None):
     return im
 
 
+PK = .4     # people are drawn in detail then shrunk to about a house door's height (Warren 2026-12-15)
+
+def shrink(im, k=None):
+    k = k or PK
+    w, h = im.size
+    out = im.resize((max(1, round(w*k)), max(1, round(h*k))), Image.LANCZOS)
+    a = out.split()[3].point(lambda v: 255 if v > 70 else 0); out.putalpha(a)
+    return out
+
+
 def walker(i, j, kind, facing='e', f=0, act=None):
     """Maker for one sprite: the figure standing on tile (i, j)'s centre."""
     x, y = R(P(i, j))
     real.SH and None
     from PIL import ImageDraw as _D
-    _D.Draw(real.SH).ellipse([x-6, y-2, x+12, y+3], fill=255)
+    _D.Draw(real.SH).ellipse([x-3, y-1, x+6, y+2], fill=255)
     def draw():
         view = 'side' if facing in ('e', 'w') else ('front' if facing == 's' else 'back')
-        im = figure(kind, view, f, act)
+        im = shrink(figure(kind, view, f, act))
         if facing == 'w': im = im.transpose(Image.FLIP_LEFT_RIGHT)
-        real.img.alpha_composite(im, (x - 32, y - 76))
+        real.img.alpha_composite(im, (x - im.width//2, y - im.height + 8 if False else y - int(76*PK)))
         real.d = ImageDraw.Draw(real.img)
     return draw
 
 
 def paste_figure(kind, x, y, view, flip=False, part='full'):
-    """Hook for make_sprites' carts and mounts: feet at (x, y), or for part 'upper' the hips at (x, y)."""
+    """Hook for make_sprites' carts and mounts: feet at (x, y), or for part 'upper' the hips at (x, y). Same scale as walkers."""
     im = figure(kind, view, 0, None)
-    if part == 'upper':     # a rider: upper body only, a bit smaller so he sits in scale on the mount
-        im = im.crop((0, 0, 64, 76 - 15))
-        k = .72
-        im = im.resize((int(64*k), int(61*k)), Image.LANCZOS)
-        a = im.split()[3].point(lambda v: 255 if v > 110 else 0); im.putalpha(a)
-        x += 32 - int(32*k); oy = int(61*k)
+    if part == 'upper': im = im.crop((0, 0, 64, 76 - 15)); oy = 61
     else: oy = 76
+    im = shrink(im)
     if flip: im = im.transpose(Image.FLIP_LEFT_RIGHT)
-    real.img.alpha_composite(im, (int(x) - 32, int(y) - oy))
+    real.img.alpha_composite(im, (int(x) - im.width//2, int(y) - round(oy*PK)))
     real.d = ImageDraw.Draw(real.img)
+
+
+# ================================================================ animals (rounded, painted, at the people's scale)
+SS = 3     # animals are painted 3x larger then shrunk, for smooth rounded shapes
+
+class _Scaled:
+    """ImageDraw stand-in that scales every coordinate and width by k."""
+    def __init__(self, d, k): self.d, self.k = d, k
+    def _xy(self, xy):
+        k = self.k
+        if len(xy) == 4 and not isinstance(xy[0], (tuple, list)): return [v*k for v in xy]
+        return [(p[0]*k, p[1]*k) for p in xy]
+    def line(self, xy, fill=None, width=1): self.d.line(self._xy(xy), fill=fill, width=max(1, int(width*self.k)), joint='curve')
+    def ellipse(self, xy, fill=None, outline=None): self.d.ellipse(self._xy(xy), fill=fill, outline=outline)
+    def polygon(self, xy, fill=None, outline=None): self.d.polygon(self._xy(xy), fill=fill, outline=outline)
+    def rectangle(self, xy, fill=None, outline=None):
+        x0, y0, x1, y1 = xy; k = self.k; self.d.rectangle([x0*k, y0*k, (x1+1)*k-1, (y1+1)*k-1], fill=fill, outline=outline)
+    def rounded(self, xy, r, fill=None):
+        x0, y0, x1, y1 = xy; k = self.k; self.d.rounded_rectangle([x0*k, y0*k, (x1+1)*k-1, (y1+1)*k-1], radius=r*k, fill=fill)
+    def point(self, xy, fill=None):
+        x, y = xy; k = self.k; self.d.rectangle([x*k, y*k, x*k+k-1, y*k+k-1], fill=fill)
+    def arc(self, xy, a0, a1, fill=None): self.d.arc(self._xy(xy), a0, a1, fill=fill, width=self.k)
+    def chord(self, xy, a0, a1, fill=None): self.d.chord(self._xy(xy), a0, a1, fill=fill)
+
+
+def blob(d, cx, cy, rx, ry, col, light=1.18, dark=.74):
+    """Rounded body part: a soft ellipse lit from the upper left."""
+    n = max(2, int(max(rx, ry)))
+    for k in range(n, 0, -1):
+        t = k/n
+        f = dark + (light - dark)*(1 - t)**.8
+        ox, oy = -(1-t)*rx*.35, -(1-t)*ry*.4
+        d.ellipse([cx+ox-rx*t, cy+oy-ry*t, cx+ox+rx*t, cy+oy+ry*t], fill=mul(col, f))
+
+
+def leg(d, x0, y0, x1, y1, col, w=2, hoof=None):
+    d.line([(x0, y0), (x1, y1)], fill=col, width=w)
+    if hoof: d.line([(x1-1, y1), (x1+1, y1)], fill=hoof)
+
+
+def animal(kind, view, f=0, act=None, rider=None):
+    """kind horse / ox / elephant. Canvas 96x96, feet centre at (48, 88). Facing right for 'side'.
+    Returns (image, saddle point) - the saddle is where a rider's hips sit."""
+    big = Image.new('RGBA', (96*SS, 96*SS), (0, 0, 0, 0)); d = _Scaled(ImageDraw.Draw(big), SS)
+    X, Y = 48, 88
+    sw = [2, 0, -2, 0][f % 4]
+    bob = 0 if sw else -1
+    saddle = (X, Y-15)
+    if kind == 'horse':
+        C, D, M = hx('#7a4a2a'), hx('#3a2214'), hx('#24160e')
+        gal = act == 'gallop'
+        if view == 'side':
+            s2 = sw * (1.6 if gal else 1)
+            for (lx, s, far) in ((-5, -s2, True), (6, s2, True)):
+                leg(d, X+lx, Y-8+bob, X+lx+s, Y, mul(D, .8), 2, hx('#1a1210'))
+            d.line([(X-10, Y-13+bob), (X-13, Y-6+bob + (1 if f % 2 else 0))], fill=M, width=2)     # tail
+            blob(d, X-5, Y-12+bob, 5, 4.5, C); blob(d, X+5, Y-12+bob, 5, 4.6, C); blob(d, X, Y-12+bob, 8, 4, C)
+            d.polygon([(X+6, Y-15+bob), (X+10, Y-14+bob), (X+13, Y-21+bob), (X+9, Y-22+bob)], fill=mul(C, 1.05))     # neck
+            d.line([(X+6, Y-16+bob), (X+9, Y-22+bob)], fill=M, width=2)                                           # mane
+            blob(d, X+13, Y-20+bob, 3.6, 2.2, C)
+            d.ellipse([X+14, Y-20+bob, X+18, Y-17+bob], fill=mul(C, .9))                                          # muzzle
+            d.point((X+13, Y-21+bob), fill=hx('#120c08')); d.line([(X+10, Y-24+bob), (X+11, Y-22+bob)], fill=D)  # eye, ear
+            for (lx, s) in ((-3, s2*.8), (8, -s2*.8)):
+                leg(d, X+lx, Y-9+bob, X+lx+s, Y, C, 2, hx('#1a1210'))
+            saddle = (X-1, Y-15+bob)
+        elif view == 'front':
+            for lx, s in ((-3, sw*.5), (3, -sw*.5)): leg(d, X+lx, Y-8+bob, X+lx, Y - (abs(s) > 0)*1, mul(C, .85), 2, hx('#1a1210'))
+            blob(d, X, Y-12+bob, 5, 5, C)
+            d.polygon([(X-2, Y-15+bob), (X+2, Y-15+bob), (X+2, Y-18+bob), (X-2, Y-18+bob)], fill=C)
+            blob(d, X, Y-19+bob, 2.8, 3.8, C); d.line([(X, Y-23+bob), (X, Y-18+bob)], fill=M)
+            d.point((X-2, Y-23+bob), fill=D); d.point((X+2, Y-23+bob), fill=D); d.point((X-1, Y-19+bob), fill=hx('#120c08')); d.point((X+1, Y-19+bob), fill=hx('#120c08'))
+            saddle = (X, Y-15+bob)
+        else:
+            blob(d, X, Y-20+bob, 2.2, 2.4, mul(C, .9)); d.point((X-2, Y-23+bob), fill=D); d.point((X+2, Y-23+bob), fill=D)
+            for lx, s in ((-3, sw*.5), (3, -sw*.5)): leg(d, X+lx, Y-8+bob, X+lx, Y - (abs(s) > 0)*1, mul(C, .85), 2, hx('#1a1210'))
+            blob(d, X, Y-12+bob, 5.5, 5, C)
+            d.line([(X, Y-14+bob), (X + (1 if f % 2 else -1), Y-5+bob)], fill=M, width=2)
+            saddle = (X, Y-15+bob)
+    elif kind == 'ox':
+        C, D = hx('#8b5a3a'), hx('#4a2e1c'); HORN = hx('#efe6d2')
+        if view == 'side':
+            for (lx, s) in ((-6, -sw), (5, sw)): leg(d, X+lx, Y-5, X+lx+s*.6, Y, mul(D, .9), 2, hx('#1a1210'))
+            d.line([(X-11, Y-9), (X-12, Y-3)], fill=D)
+            blob(d, X-5, Y-8+bob, 5, 4.5, C); blob(d, X+4, Y-8+bob, 6, 5, C); blob(d, X, Y-8+bob, 9, 4, C)
+            blob(d, X+6, Y-12+bob, 3, 2, mul(C, 1.05))                       # hump
+            blob(d, X+11, Y-8+bob, 3.2, 2.6, mul(C, .92)); d.ellipse([X+12, Y-8+bob, X+15, Y-5+bob], fill=mul(C, .78))
+            d.line([(X+10, Y-10+bob), (X+9, Y-13+bob)], fill=HORN); d.line([(X+12, Y-10+bob), (X+13, Y-13+bob)], fill=HORN)
+            d.point((X+11, Y-9+bob), fill=hx('#120c08'))
+            for (lx, s) in ((-4, sw), (7, -sw)): leg(d, X+lx, Y-6, X+lx+s*.6, Y, C, 2, hx('#1a1210'))
+        elif view == 'front':
+            for lx in (-3, 3): leg(d, X+lx, Y-5, X+lx, Y, mul(C, .85), 2, hx('#1a1210'))
+            blob(d, X, Y-8+bob, 6, 5, C)
+            blob(d, X, Y-8+bob, 3, 3.4, mul(C, .9)); d.ellipse([X-2, Y-6+bob, X+2, Y-4+bob], fill=mul(C, .75))
+            d.arc([X-7, Y-15+bob, X-1, Y-9+bob], 180, 300, fill=HORN); d.arc([X+1, Y-15+bob, X+7, Y-9+bob], 240, 360, fill=HORN)
+            d.point((X-1, Y-9+bob), fill=hx('#120c08')); d.point((X+1, Y-9+bob), fill=hx('#120c08'))
+        else:
+            d.arc([X-6, Y-15+bob, X-1, Y-10+bob], 180, 300, fill=HORN); d.arc([X+1, Y-15+bob, X+6, Y-10+bob], 240, 360, fill=HORN)
+            for lx in (-3, 3): leg(d, X+lx, Y-5, X+lx, Y, mul(C, .85), 2, hx('#1a1210'))
+            blob(d, X, Y-8+bob, 6, 5, C); d.line([(X, Y-9+bob), (X, Y-3+bob)], fill=D)
+    else:   # elephant with a tower and its spearman
+        C, D = hx('#8a8680'), hx('#5a5650'); TUSK = hx('#f2ecdc'); BL = hx('#5a3a72')
+        up = act == 'charge' and f % 2 == 0
+        if view == 'side':
+            for (lx, s) in ((-9, -sw), (8, sw)): d.rounded([X+lx-2+s*.4, Y-11, X+lx+2+s*.4, Y], 1.5, fill=mul(D, .9))
+            d.line([(X-16, Y-18), (X-17, Y-9)], fill=D)
+            blob(d, X-7, Y-19+bob, 9, 9, C); blob(d, X+5, Y-19+bob, 9, 9.5, C); blob(d, X-1, Y-18+bob, 14, 8, C)
+            for k in range(5): d.line([(X-10+k*4, Y-25+bob), (X-11+k*4, Y-12+bob)], fill=mul(C, .86))
+            d.polygon([(X-9, Y-27+bob), (X+7, Y-28+bob), (X+8, Y-18+bob), (X-9, Y-17+bob)], fill=BL); d.line([(X-9, Y-18+bob), (X+8, Y-19+bob)], fill=GOLD)
+            blob(d, X+15, Y-21+bob, 6, 6.5, C)
+            blob(d, X+11, Y-19+bob, 4, 6, mul(C, .82), 1.05, .7)                                # ear
+            if up: d.line([(X+20, Y-20+bob), (X+24, Y-26+bob), (X+26, Y-31+bob)], fill=C, width=3)
+            else: d.line([(X+20, Y-18+bob), (X+22, Y-10+bob), (X+21, Y-3+bob)], fill=C, width=3)
+            d.line([(X+18, Y-16+bob), (X+24, Y-14+bob)], fill=TUSK, width=2); d.point((X+17, Y-23+bob), fill=hx('#1a1410'))
+            for (lx, s) in ((-6, sw), (11, -sw)): d.rounded([X+lx-2+s*.4, Y-12, X+lx+2+s*.4, Y], 1.5, fill=C); d.line([(X+lx-2+s*.4, Y), (X+lx+2+s*.4, Y)], fill=TUSK)
+            tower = (X-1, Y-28+bob)
+        elif view == 'front':
+            for lx in (-5, 5): d.rounded([X+lx-2, Y-11, X+lx+2, Y], 1.5, fill=mul(C, .9))
+            blob(d, X, Y-19+bob, 11, 9, C)
+            for sx_ in (-1, 1): blob(d, X+sx_*9, Y-21+bob, 5, 7, mul(C, .82), 1.05, .7)
+            blob(d, X, Y-22+bob, 6.5, 7, C)
+            if up: d.line([(X, Y-20+bob), (X+1, Y-30+bob), (X+3, Y-34+bob)], fill=C, width=3)
+            else: d.line([(X, Y-18+bob), (X, Y-6+bob), (X+2, Y-3+bob)], fill=C, width=3)
+            d.line([(X-3, Y-17+bob), (X-5, Y-12+bob)], fill=TUSK, width=2); d.line([(X+3, Y-17+bob), (X+5, Y-12+bob)], fill=TUSK, width=2)
+            d.point((X-3, Y-24+bob), fill=hx('#1a1410')); d.point((X+3, Y-24+bob), fill=hx('#1a1410'))
+            tower = (X, Y-29+bob)
+        else:
+            for lx in (-5, 5): d.rounded([X+lx-2, Y-11, X+lx+2, Y], 1.5, fill=mul(C, .9))
+            for sx_ in (-1, 1): blob(d, X+sx_*9, Y-22+bob, 4, 6, mul(C, .8), 1.0, .7)
+            blob(d, X, Y-18+bob, 11, 10, C); d.line([(X, Y-14+bob), (X+1, Y-6+bob)], fill=D)
+            d.polygon([(X-9, Y-27+bob), (X+9, Y-27+bob), (X+10, Y-18+bob), (X-10, Y-18+bob)], fill=BL)
+            tower = (X, Y-29+bob)
+        tx, ty = tower
+        d.rectangle([tx-6, ty-7, tx+6, ty], fill=hx('#8a6a44')); d.rectangle([tx+2, ty-7, tx+6, ty], fill=hx('#6a4e30'))
+        d.line([(tx-6, ty-7), (tx+6, ty-7)], fill=hx('#b08a5a'))
+        saddle = tower
+    k = {'elephant': .85}.get(kind, 1.0)     # elephants a touch smaller so units stay close to the people's scale
+    n = round(96*k)
+    sm = big.resize((n, n), Image.LANCZOS)
+    im = Image.new('RGBA', (96, 96), (0, 0, 0, 0)); im.alpha_composite(sm, (48 - round(48*k), 88 - round(88*k)))
+    saddle = (48 + (saddle[0]-48)*k, 88 + (saddle[1]-88)*k)
+    a = im.split()[3].point(lambda v: 255 if v > 90 else 0); im.putalpha(a)
+    if kind == 'elephant' and rider: rider(im, saddle[0], saddle[1] - 5)
+    return im, saddle
+
+
+def paste_animal(kind, x, y, view, flip=False, f=0, act=None, crew=None):
+    """Hook for make_sprites: the animal's feet centre at (x, y). crew = (kit, view, flip) for a rider in the saddle /
+    tower. Returns the saddle point on the sprite (for the rider's spear and shield)."""
+    def rider(canvas, sx, sy):
+        kit, rv, rflip = crew
+        fig = figure(kit, rv, 0, None).crop((0, 0, 64, 76 - 15))
+        fig = shrink(fig)
+        if rflip != flip: fig = fig.transpose(Image.FLIP_LEFT_RIGHT)
+        canvas.alpha_composite(fig, (int(sx - fig.width/2), int(sy - fig.height)))
+    im, saddle = animal(kind, view, f, act, rider if crew and kind == 'elephant' else None)
+    if crew and kind != 'elephant': rider(im, saddle[0], saddle[1] + 2)
+    if flip: im = im.transpose(Image.FLIP_LEFT_RIGHT); saddle = (96 - saddle[0], saddle[1])
+    real.img.alpha_composite(im, (int(x) - 48, int(y) - 88))
+    real.d = ImageDraw.Draw(real.img)
+    return (int(x) - 48 + saddle[0], int(y) - 88 + saddle[1])

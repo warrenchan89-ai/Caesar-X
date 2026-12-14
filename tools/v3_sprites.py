@@ -84,7 +84,7 @@ def ms_grid(fn_name, *args):
     def mk(i, j):
         G = G_MS
         G['TT'], G['ZS'], G['OX'], G['OY'] = real.TT, real.ZS, real.OX, real.OY
-        G['sd'] = ImageDraw.Draw(real.SH); G['d'] = real.d; G['img'] = real.img; G['FIG'] = U3.paste_figure
+        G['sd'] = ImageDraw.Draw(real.SH); G['d'] = real.d; G['img'] = real.img; G['FIG'] = U3.paste_figure; G['ANIMAL'] = U3.paste_animal
         inner = G[fn_name](i+.5, j+.5, *args)
         def draw():
             G['d'] = real.d; G['img'] = real.img
@@ -152,7 +152,7 @@ OBSOLETE = ('prefectu', 'prefectd', 'settleru', 'settlerd', 'firefighteru', 'fir
 def apply(SPRITES, only=None, ms_globals=None):
     global G_MS
     G_MS = ms_globals
-    saved = {k: ms_globals[k] for k in ('TT', 'ZS', 'OX', 'OY', 'd', 'sd', 'img', 'FIG')} if ms_globals else None
+    saved = {k: ms_globals[k] for k in ('TT', 'ZS', 'OX', 'OY', 'd', 'sd', 'img', 'FIG', 'ANIMAL')} if ms_globals else None
     for name in list(SPRITES):
         if name.rstrip('0123456789') in OBSOLETE: del SPRITES[name]
     for name, (mk, w, seed, kw) in table().items():

@@ -21,6 +21,13 @@ SCALE = 2                # sprites are saved at 2x so they stay crisp when zoome
 BG = (0, 0, 0, 0)
 OX, OY = 0, 0
 img = d = smask = sd = None
+def anim_view(Q):
+    """Screen view for a V3 animal walking along grid +a: 'side' when it moves mostly across the screen."""
+    dx, dy = Q(1, 0)[0] - Q(0, 0)[0], Q(1, 0)[1] - Q(0, 0)[1]
+    if abs(dy) > abs(dx): return ('front' if dy > 0 else 'back'), False
+    return 'side', dx < 0
+
+ANIMAL = None   # V3: draws a rounded, painted animal (horse / ox / elephant) instead of the box models
 FIG = None   # V3: draws a hi-res person instead of the small pixel figures (set by v3_sprites)
 
 def hx(h): h = h.lstrip('#'); return tuple(int(h[k:k+2], 16) for k in (0, 2, 4))
@@ -2399,6 +2406,12 @@ def cart3d_draw(ci, cj, u, f=0, load='grain', animal='ox'):
             line(Q(BED[1], b, ZB + 1), Q(.3, b * .8, ZB + 3 if not big else ZB + 4), hx('#5a3a22'))
 
     def draw_animal():
+        if ANIMAL:
+            ba, bb = (.22, .62) if big else (.14, .52)
+            x, y = R(Q((ba + bb) / 2, 0))
+            view, flip = anim_view(Q)
+            ANIMAL('horse' if big else 'ox', x, y, view, flip, f)
+            return
         if big:   # horse: same build as the cavalry horse (long legs, neck up, head forward)
             BA, BB, BW, ZL, ZT = .22, .62, .11, 9, 15
             col, dark, mane = hx('#9a5a30'), hx('#3a2214'), hx('#2a1810')
@@ -2463,6 +2476,25 @@ def rider3d_draw(ci, cj, u, f=0, fight=False):
             if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
         for _, pts, k in sorted(faces): poly(pts, shd(col, k), out)
         poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col, out)
+    if ANIMAL:
+        x, y = R(Q(0, 0))
+        view, fl = anim_view(Q); aw = view == 'back'
+        side = -1 if fl else 1
+        def shield2(sx, sy):
+            d.ellipse([sx - 3, sy - 4, sx + 3, sy + 3], fill=hx('#3b7fc4'), outline=hx('#e8b923')); d.point((sx, sy), fill=hx('#e8b923'))
+        shield_far = view == 'side' or aw
+        if view == 'front': pass
+        sx, sy = ANIMAL('horse', x, y, view, side < 0, f, 'gallop', ('cav', view, side < 0))
+        hand = (sx + side * 3, sy - 6)
+        zl = 0
+        if fight and f >= 2:
+            tip = R(Q(.75, 0, 0)); tip = (tip[0], hand[1] - 1)
+        else:
+            tip = (hand[0] + side * 4, hand[1] - 16)
+        d.line([hand, tip], fill=hx('#8a6a3a')); d.point(tip, fill=hx('#cfd6da'))
+        if view == 'side': shield2(sx - side * 1, sy - 4)
+        elif view == 'front': shield2(sx + 4, sy - 4)
+        return
     col, dark, mane = hx('#7a4424'), hx('#2a1810'), hx('#1a1010')
     BA, BB, BW, ZL, ZT = -.25, .25, .11, 9, 15          # a gallop: legs stretch out in turn
     bob = f % 2
@@ -2519,7 +2551,9 @@ def rider3d_draw(ci, cj, u, f=0, fight=False):
 def rider_grid(i, j, facing='e', f=0, fight=False):
     ux, uy = CART_FACE[facing]; vx, vy = -uy, ux
     def Q(a, b): return P(i + (ux*a + vx*b) * .62, j + (uy*a + vy*b) * .62)
-    sd.polygon([R(Q(-.35, -.14)), R(Q(.42, -.1)), R(Q(.42, .1)), R(Q(-.35, .14))], fill=255)
+    if ANIMAL:
+        x, y = R(P(i, j)); sd.ellipse([x - 8, y - 2, x + 10, y + 3], fill=255)
+    else: sd.polygon([R(Q(-.35, -.14)), R(Q(.42, -.1)), R(Q(.42, .1)), R(Q(-.35, .14))], fill=255)
     def draw(): rider3d_draw(i, j, CART_FACE[facing], f, fight)
     return draw
 
@@ -2655,6 +2689,15 @@ def elephant3d_draw(ci, cj, u, f=0, fight=False):
             if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
         for _, pts, k in sorted(faces): poly(pts, shd(col, k), out)
         if top: poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], col, out)
+    if ANIMAL:
+        x, y = R(Q(0, 0))
+        view, flip = anim_view(Q)
+        tx, ty = ANIMAL('elephant', x, y, view, flip, f, 'charge' if fight and f >= 2 else None, ('crew', view, flip))
+        side = -1 if flip else 1
+        h = (tx + side * 2, ty - 9)
+        tip = (h[0] + side * (12 if fight and f >= 2 else 6), h[1] - (2 if fight and f >= 2 else 12)) if view == 'side' else (h[0], h[1] - 14)
+        d.line([h, tip], fill=hx('#6b4528')); d.point(tip, fill=hx('#dfe6ea'))
+        return
     rear = 3 if fight and f >= 2 else 0
     st = f % 2
     legs = [(-.28, -.13, st), (-.28, .13, 1 - st), (.22, -.13, 1 - st), (.22, .13, st)]
@@ -2709,7 +2752,9 @@ def elephant3d_draw(ci, cj, u, f=0, fight=False):
 def elephant_grid(i, j, facing='e', f=0, fight=False):
     ux, uy = CART_FACE[facing]; vx, vy = -uy, ux
     def Q(a, b): return P(i + (ux*a + vx*b) * 1.15, j + (uy*a + vy*b) * 1.15)
-    sd.polygon([R(Q(-.46, -.22)), R(Q(.6, -.16)), R(Q(.6, .16)), R(Q(-.46, .22))], fill=255)
+    if ANIMAL:
+        x, y = R(P(i, j)); sd.ellipse([x - 13, y - 4, x + 15, y + 4], fill=255)
+    else: sd.polygon([R(Q(-.46, -.22)), R(Q(.6, -.16)), R(Q(.6, .16)), R(Q(-.46, .22))], fill=255)
     return lambda: elephant3d_draw(i, j, CART_FACE[facing], f, fight)
 
 
