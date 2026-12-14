@@ -3088,6 +3088,11 @@ def shoal(f):
     return draw
 for f in range(2): add('shoal%d' % f, lambda f=f: shoal(f), flat=True)
 
+# V3 realistic art (Warren 2026-12-14): replaces the pictures it has drawings for. V3=0 keeps the old pixel art.
+if os.environ.get('V3', '1') != '0':
+    import v3_sprites
+    v3_sprites.apply(SPRITES)
+
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)
 with open(out, 'w') as f:
