@@ -10,7 +10,7 @@ import os, sys, io, base64, math, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v3'))
-import real, real2, bld5, bld6, game_v3 as G3
+import real, real2, bld5, bld6, game_v3 as G3, units_v3 as U3
 from real import P, R, hx, mul
 
 SHADOW_A, SHADOW_BLUR = .5, 2.6
@@ -77,6 +77,22 @@ def encode(im):
 
 
 # name: (maker, footprint, seed, options)
+G_MS = None    # make_sprites' globals, given by apply(): its grid-built carts and mounts are redrawn at V3 density
+
+def ms_grid(fn_name, *args):
+    """Maker that runs one of make_sprites' grid-built models (carts, horses, elephants, scorpions) at 2x density."""
+    def mk(i, j):
+        G = G_MS
+        G['TT'], G['ZS'], G['OX'], G['OY'] = real.TT, real.ZS, real.OX, real.OY
+        G['sd'] = ImageDraw.Draw(real.SH); G['d'] = real.d; G['img'] = real.img; G['FIG'] = U3.paste_figure
+        inner = G[fn_name](i+.5, j+.5, *args)
+        def draw():
+            G['d'] = real.d; G['img'] = real.img
+            inner()
+        return draw
+    return mk
+
+
 def table():
     T = {}
     def put(name, maker, w=1, seed=1, **kw): T[name] = (maker, w, seed, kw)
@@ -88,6 +104,36 @@ def table():
     put('tradepost', bld6.trading_post, 2); put('quarry', bld6.quarry, 2); put('mine', G3.mine, 2)
     put('wharf', bld6.wharf, 2); put('smithery', bld6.smithery, 2); put('barracks', bld6.barracks, 3)
     put('farm_tools', G3.farm_tools, 3)
+    for k in range(3): put('rock%d' % k, lambda i, j, k=k: G3.rock(i, j, k), 1, 95+k)
+    for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): put('tree%d' % k, lambda i, j, kind=kind, k=k: G3.tree(i, j, kind, k), 1, 50+k)
+    for m in range(16):
+        bits = tuple(bool(m & (1 << k)) for k in range(4))
+        put('road%d' % m, lambda bits=bits: G3.dirt_road(bits), 1, 30+m, flat=True)
+        put('pave%d' % m, lambda bits=bits: G3.paved(tuple(not b for b in bits)), 1, 130+m, flat=True)
+    # people and foot soldiers: name%d = e, name_w%d / _s%d / _n%d (4 walk or action frames)
+    WALK = {'prefect': ('prefect', None), 'settler': ('settler', None), 'firefighter': ('firefighter', None), 'bandit': ('bandit', None),
+            'roman': ('roman', None), 'romanhit': ('roman', 'fight'), 'legion': ('jav', None), 'legionthrow': ('jav', 'throw'),
+            'raider': ('raider', None), 'raiderhit': ('raider', 'fight'), 'carth': ('carth', None), 'carthhit': ('carth', 'fight')}
+    for name, (kit, act) in WALK.items():
+        for fc in ('e', 'w', 's', 'n'):
+            for f in range(4):
+                put('%s%s%d' % (name, '' if fc == 'e' else '_' + fc, f), lambda i, j, kit=kit, fc=fc, f=f, act=act: U3.walker(i+.5, j+.5, kit, fc, f, act), 1, 1, units=True)
+    if G_MS is not None:
+        for fc in ('e', 'w', 's', 'n'):
+            sfx = '' if fc == 'e' else '_' + fc
+            for f in range(4):
+                put('rider%s%d' % (sfx, f), ms_grid('rider_grid', fc, f), 1, 1, units=True)
+                put('riderhit%s%d' % (sfx, f), ms_grid('rider_grid', fc, f, True), 1, 1, units=True)
+                put('elephant%s%d' % (sfx, f), ms_grid('elephant_grid', fc, f), 2, 1, units=True)
+                put('elephanthit%s%d' % (sfx, f), ms_grid('elephant_grid', fc, f, True), 2, 1, units=True)
+                put('scorpion%s%d' % (sfx, f), ms_grid('scorpion_grid', fc, f), 2, 1, units=True)
+                put('scorpionhit%s%d' % (sfx, f), ms_grid('scorpion_grid', fc, f, True), 2, 1, units=True)
+                for name, load, animal in (('cart', 'grain', 'ox'), ('stonecart', 'stone', 'ox'), ('ironcart', 'iron', 'ox'), ('fishcart', 'fish', 'ox'),
+                                           ('toolscart', 'tools', 'ox'), ('weaponscart', 'weapons', 'ox'), ('baggage', 'baggage', 'horse'), ('caravan', 'caravan', 'horse')):
+                    put('%s%s%d' % (name, sfx, f), ms_grid('cart_grid', fc, f, load, animal), 1, 1, units=True)
+    # standing still in one place (side view, mirrored by the game): fight, cheer, dance
+    for name, (kit, act) in {'fighter': ('fighter', 'fight'), 'cheer': ('prefect', 'cheer'), 'dance': ('prefect', 'cheer'), 'legioncheer': ('jav', 'cheer')}.items():
+        for f in range(4): put('%s%d' % (name, f), lambda i, j, kit=kit, f=f, act=act: U3.walker(i+.5, j+.5, kit, 'e', f, act), 1, 1, units=True)
     for kind in ('jav', 'cav', 'sco'): put('fort_' + kind, lambda i, j, kind=kind: G3.fort(i, j, kind), 3, 5)
     for m in range(16): put('wall%d' % m, lambda i, j, m=m: G3.wall(i, j, tuple(bool(m & (1 << k)) for k in range(4))), 1, 300+m)
     put('gate_x', lambda i, j: G3.gate(i, j, True)); put('gate_y', lambda i, j: G3.gate(i, j, False))
@@ -101,9 +147,17 @@ def table():
     return T
 
 
-def apply(SPRITES, only=None):
+OBSOLETE = ('prefectu', 'prefectd', 'settleru', 'settlerd', 'firefighteru', 'firefighterd')
+
+def apply(SPRITES, only=None, ms_globals=None):
+    global G_MS
+    G_MS = ms_globals
+    saved = {k: ms_globals[k] for k in ('TT', 'ZS', 'OX', 'OY', 'd', 'sd', 'img', 'FIG')} if ms_globals else None
+    for name in list(SPRITES):
+        if name.rstrip('0123456789') in OBSOLETE: del SPRITES[name]
     for name, (mk, w, seed, kw) in table().items():
         if only and name not in only: continue
         im, ax, ay = render(mk, w, seed, **kw)
         extra = {k: v for k, v in SPRITES.get(name, {}).items() if k not in ('src', 'ax', 'ay')}
         SPRITES[name] = dict({'src': encode(im), 'ax': ax, 'ay': ay}, **extra)
+    if saved: ms_globals.update(saved)

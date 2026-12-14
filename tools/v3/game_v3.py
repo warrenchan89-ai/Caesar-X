@@ -288,3 +288,123 @@ def mine(i, j):
         dd().ellipse([top[0]-5, top[1]-5, top[0]+5, top[1]+5], outline=real.DWOOD, width=2); dd().point(top, fill=hx('#2a1a12'))
         dd().line([(top[0]+5, top[1]), (top[0]+5, top[1]+30)], fill=hx('#3a2a1e'))
     return draw
+
+
+# ---------------------------------------------------------------- roads (flat, one tile, by neighbour mask)
+def _tile_pixels(fn, pad=.02):
+    """Call fn(x, y, u, v) for every pixel whose tile-space point (u, v) is inside the tile (plus pad)."""
+    q = [P(0, 0), P(1, 0), P(1, 1), P(0, 1)]
+    x0, x1 = int(min(p[0] for p in q))-2, int(max(p[0] for p in q))+3
+    y0, y1 = int(min(p[1] for p in q))-2, int(max(p[1] for p in q))+3
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            a, b = (x+.5-real.OX)/real.TT, (y+.5-real.OY)/(real.TT*real.TK)
+            u, v = a*real.TC + b*real.TS, -a*real.TS + b*real.TC
+            if -pad <= u <= 1+pad and -pad <= v <= 1+pad: fn(x, y, u, v)
+
+
+def dirt_road(conn):
+    """Rutted dirt track: packed earth about 0.6 tile wide with two wheel ruts, edges feathered into the grass."""
+    def draw():
+        h, feather = .31, .08
+        ends = [(.5, -.25), (1.25, .5), (.5, 1.25), (-.25, .5)]
+        segs = [e for on, e in zip(conn, ends) if on] or [(.5, .5)]
+        rnd = random.Random(sum(1 << k for k, c in enumerate(conn) if c))
+        px = real.img.load()
+        def fn(x, y, u, v):
+            best = 9
+            for ex, ey in segs:
+                dx, dy = ex-.5, ey-.5; L = dx*dx + dy*dy
+                t = 0 if L == 0 else max(0, min(1, ((u-.5)*dx + (v-.5)*dy)/L))
+                best = min(best, math.hypot(.5 + dx*t - u, .5 + dy*t - v))
+            wob = .02*math.sin(u*17 + v*11)
+            r = best + wob
+            if r > h: return
+            a = 1.0 if r < h - feather else (h - r)/feather
+            k = 1 + .08*(rnd.random()*2-1)
+            if abs(r - .12) < .022: k *= .8            # wheel ruts
+            elif r < .05: k *= 1.04                     # hump between them
+            c = (int(170*k), int(140*k), int(100*k))
+            if rnd.random() < .015: c = rnd.choice(((150, 140, 120), (210, 200, 176), (120, 110, 96)))
+            al = int(255*min(1, a)**.8)
+            if al > 0: px[x, y] = c + (al,)
+        _tile_pixels(fn)
+    return draw
+
+
+def paved(edge):
+    """Main road: stone setts in staggered courses, a pale kerb along the open sides."""
+    def draw():
+        rnd = random.Random(sum(1 << k for k, c in enumerate(edge) if c) + 50)
+        px = real.img.load()
+        def fn(x, y, u, v):
+            uu, vv = min(max(u, 0), .9999), min(max(v, 0), .9999)
+            row = math.floor(vv*6)
+            setts = (((uu*6 + row*.5) % 1) < .12) or ((vv*6) % 1 < .12)
+            k = 1 + .07*(rnd.random()*2-1) + .05*math.sin(math.floor(uu*6 + row*.5)*7.3 + row*3.1)
+            c = [168*k, 160*k, 140*k]
+            if setts: c = [v_*.76 for v_ in c]
+            for on, dist in zip(edge, (vv, 1-uu, 1-vv, uu)):
+                if on and dist < .08: c = [200*k, 192*k, 172*k] if dist > .015 else [120, 114, 100]
+            px[x, y] = tuple(int(min(255, v_)) for v_ in c) + (255,)
+        _tile_pixels(fn)
+    return draw
+
+
+# ---------------------------------------------------------------- trees
+def tree(i, j, kind='olive', seed=1):
+    x, y = R(P(i+.5, j+.5))
+    ImageDraw.Draw(real.SH).ellipse([x-4, y-6, x+(30 if kind == 'olive' else 22), y+6], fill=255)
+    def draw():
+        rnd = random.Random(seed); d = real.d
+        if kind == 'olive':
+            d.line([(x, y), (x, y-16)], fill=hx('#5a4028'), width=3); d.line([(x+1, y), (x+1, y-16)], fill=hx('#3a2a1a'))
+            base = hx('#5d7a3e') if seed % 2 else hx('#6a7e48')
+            blobs = [(rnd.randint(-10, 10), 22 + rnd.randint(-6, 10), rnd.randint(7, 11)) for _ in range(9)]
+            for (dx, dy, r) in blobs:
+                cx, cy = x+dx, y-dy
+                for rr in range(r, 0, -1):
+                    t = rr/r
+                    d.ellipse([cx-rr-(1-t)*2, cy-rr*.85-(1-t)*2, cx+rr-(1-t)*2, cy+rr*.85-(1-t)*2], fill=mul(base, .7 + .5*(1-t)))
+            for k in range(40): d.point((x + rnd.randint(-16, 16), y - 12 - rnd.randint(0, 30)), fill=mul(base, rnd.choice((.6, 1.25))))
+        elif kind == 'cypress':
+            d.line([(x, y), (x, y-6)], fill=hx('#4a3424'), width=2)
+            base = hx('#3e5e34')
+            for k in range(46):
+                t = k/46; w = 7*math.sin(min(1, t*1.25)*math.pi)**.8 + 1
+                yy = y-4-k
+                for xx in range(int(-w), int(w)+1):
+                    s_ = .75 + .45*(1 - (xx + w)/(2*w+1)) + rnd.uniform(-.08, .08)
+                    d.point((x+xx, yy), fill=mul(base, s_))
+        else:   # pine: stacked dark-green tiers on a straight trunk
+            d.line([(x, y), (x, y-40)], fill=hx('#5a3e28'), width=2)
+            base = hx('#40603a')
+            for k, (yy, w) in enumerate(((14, 15), (22, 12), (30, 9), (37, 6), (43, 3))):
+                pts = [(x-w, y-yy+3), (x, y-yy-9), (x+w, y-yy+3)]
+                d.polygon(pts, fill=mul(base, .8)); d.polygon([(x-w, y-yy+3), (x, y-yy-9), (x+1, y-yy+3)], fill=mul(base, 1.12))
+                for _ in range(12): d.point((x + rnd.randint(-w+1, w-1), y - yy + rnd.randint(-5, 2)), fill=mul(base, rnd.choice((.65, 1.3))))
+    return draw
+
+
+# ---------------------------------------------------------------- boulders on rock land
+def rock(i, j, k=0):
+    rnd = random.Random(95 + k)
+    stones = sorted([(rnd.uniform(.25, .75), rnd.uniform(.25, .75), rnd.randint(13, 22), rnd.randint(16, 30)) for _ in range(2 + k % 2)], key=lambda s: s[0]*real.TS + s[1]*real.TC)
+    for (a, b, rx, h) in stones:
+        x, y = R(P(i+a, j+b)); ImageDraw.Draw(real.SH).polygon([(x-rx, y), (x-rx//2+h, y-h//3), (x+rx+h, y+2), (x+rx, y+4)], fill=255)
+    def draw():
+        base = hx('#a89e8c')
+        shade_poly([P(i+.05, j+.05), P(i+.95, j+.05), P(i+.95, j+.95), P(i+.05, j+.95)], hx('#8a8a64'), 1.03, .95, noise=.12)
+        for _ in range(40):
+            x, y = R(P(i+rnd.uniform(.08, .92), j+rnd.uniform(.08, .92))); dd().point((x, y), fill=rnd.choice((hx('#b4aa96'), hx('#787062'), hx('#6a7a48'))))
+        for (a, b, rx, h) in stones:
+            x, y = R(P(i+a, j+b))
+            j1 = [rnd.uniform(.8, 1.1) for _ in range(6)]
+            pts = [(x-rx, y), (x-rx*.85, y-h*.6*j1[0]), (x-rx*.35, y-h*j1[1]), (x+rx*.3, y-h*.95*j1[2]), (x+rx*.9, y-h*.5*j1[3]), (x+rx, y), (x+rx*.4, y+3), (x-rx*.5, y+3)]
+            shade_poly(pts, base, 1.22, .78, noise=.09)
+            dd().polygon([(x+rx*.05, y-h*.95), (x+rx*.3, y-h*.95*j1[2]), (x+rx*.9, y-h*.5*j1[3]), (x+rx, y), (x+rx*.4, y+3), (x+rx*.05, y+3)], fill=mul(base, .7))
+            dd().line([(x-rx*.85, y-h*.6*j1[0]), (x-rx*.35, y-h*j1[1]), (x+rx*.3, y-h*.95*j1[2])], fill=mul(base, 1.3))
+            for _ in range(int(rx*.8)):
+                dd().point((x + rnd.randint(-rx+2, rx-2), y - rnd.randint(1, max(2, h-2))), fill=rnd.choice((mul(base, .6), hx('#7a8a5a'), mul(base, 1.25))))
+            dd().line([(x-rx*.3, y-h*.5), (x-rx*.1, y-h*.2)], fill=mul(base, .6))
+    return draw

@@ -55,17 +55,19 @@
     return a;
   }
   const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  // V3 palette (Warren 2026-12-14): muted, earthy, real colours.
   const C = {
-    grass: ['#93a65a', '#86994f', '#a3b56a', '#8c9f55'].map(rgb),
-    fertBase: rgb('#7f9a45'),
-    wheat: ['#d6cf7a', '#c8c06a', '#e4dc9a', '#b9b25c', '#a9b25a'].map(rgb),
-    sand: ['#cdbd8c', '#bfae7c', '#d9cb9c'].map(rgb),
-    peb: ['#8f8a80', '#a9a397', '#6f6b63', '#c2bcae'].map(rgb),
-    deep: rgb('#3f7fb8'), mid: rgb('#4a8fc4'), shal: rgb('#6fb2d6'), foam: rgb('#a8d4e2'),
-    gravel: rgb('#b9b09a'),
-    ore: rgb('#8f8a55'), oreSpeck: ['#6a3a2c', '#a0502e', '#3e2a26', '#7d6a44'].map(rgb),
-    rockTop: ['#b3a794', '#a49884', '#bdb29f', '#9c8f7a'].map(rgb),
-    cliff: rgb('#958874'), cliffD: rgb('#6c6152'), cliffL: rgb('#b3a690'),
+    grass: rgb('#768c48'), dry: rgb('#a49e60'), lush: rgb('#527036'),
+    tuft: ['#46642e', '#60803c', '#8ca050'].map(rgb), flower: ['#ecdc78', '#f0f0e6', '#c878a0'].map(rgb),
+    fertBase: rgb('#6c8a3a'),
+    wheat: ['#c9b866', '#b8a85a', '#d8c88a', '#a89a50', '#9aa050'].map(rgb),
+    sand: ['#c4b48c', '#b8a882', '#d0c29e'].map(rgb),
+    peb: ['#968c78', '#dcd2ba', '#787062', '#b4aa96'].map(rgb),
+    deep: rgb('#3a708c'), mid: rgb('#4f8a9c'), shal: rgb('#70a4ac'), foam: rgb('#b0ced8'), glint: rgb('#b0ced8'),
+    gravel: rgb('#aca48e'),
+    ore: rgb('#847a52'), oreSpeck: ['#6a3a2c', '#9a5030', '#3e2a26', '#7a6844'].map(rgb),
+    rockTop: ['#b0a690', '#a2967e', '#bab09a', '#988c76'].map(rgb),
+    cliff: rgb('#8e8270'), cliffD: rgb('#665c4e'), cliffL: rgb('#ada28c'),
   };
 
   /**
@@ -153,11 +155,17 @@
           else {
             set(...C.shal); mixIn(C.mid, t);
             if (w > 0.85) mixIn(C.deep, Math.min(1, (w - 0.85) * 4));
-            if (r1 < 0.05) { col[0] += 18; col[1] += 18; col[2] += 18; }
+            col[0] *= 1 + 0.05 * vnoise(px, py, 7, 33) * 2; col[1] *= 1 + 0.05 * vnoise(px, py, 7, 33) * 2; col[2] *= 1 + 0.05 * vnoise(px, py, 7, 33) * 2;
+            if (w > 0.7 && hash(Math.floor(px / 4), py, 34) < 0.025) set(...C.glint);   // short sun glints
             if (w < 0.53 && r3 < 0.6) set(...C.foam);
           }
         } else {
-          set(...(r1 < 0.35 ? pick(C.grass, r2) : C.grass[0]));
+          // Patchy grass: big dry and lush patches, a mid-size mottle and a fine grain.
+          const n1 = vnoise(px, py, 30, 31) * 2, n2 = vnoise(px, py, 7, 32) * 2, n3 = r1 * 2 - 1;
+          const gk = 1 + 0.06 * n2 + 0.05 * n3;
+          set(C.grass[0] * gk, C.grass[1] * gk, C.grass[2] * gk);
+          if (n1 > 0.35) mixIn(C.dry, 0.5 * Math.min(1, (n1 - 0.35) * 3));
+          else if (n1 < -0.3) mixIn(C.lush, 0.5 * Math.min(1, (-n1 - 0.3) * 3));
           const f = Math.min(1, Math.max(0, (field(fer, u, v) - 0.2) * 2.2));
           if (f > 0) { mixIn(C.fertBase, f * 0.7); if (r3 < f * 0.4) set(...pick(C.wheat, r2)); }
           const o = Math.min(1, Math.max(0, (ore[sy * FW + sx] - 0.3) * 3));
@@ -177,6 +185,20 @@
         const o4 = (py * W + px) * 4;
         data[o4] = col[0]; data[o4 + 1] = col[1]; data[o4 + 2] = col[2]; data[o4 + 3] = 255;
       }
+    }
+
+    // --- 1b) grass tufts and a few flowers (on plain grass only, judged by colour being green)
+    for (let py = 3; py < H; py++) for (let px = 1; px < W - 1; px++) {
+      const r = hash(px, py, 41);
+      if (r > 0.03) continue;
+      const o4 = (py * W + px) * 4;
+      if (!data[o4 + 3] || !(data[o4 + 1] > data[o4] + 12 && data[o4 + 1] > data[o4 + 2] + 30)) continue;
+      const c = C.tuft[(hash(px, py, 42) * 3) | 0], hgt = 2 + ((hash(px, py, 43) * 2) | 0);
+      for (let k = 0; k < hgt; k++) {
+        const q = ((py - k) * W + px + (k === hgt - 1 && r < 0.012 ? 1 : 0)) * 4;
+        data[q] = c[0]; data[q + 1] = c[1]; data[q + 2] = c[2];
+      }
+      if (r < 0.0016) { const f = C.flower[(hash(px, py, 44) * 3) | 0], q = ((py - hgt) * W + px) * 4; data[q] = f[0]; data[q + 1] = f[1]; data[q + 2] = f[2]; }
     }
 
     // --- 2) rock outcrops: thin columns, back to front

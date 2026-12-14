@@ -21,6 +21,7 @@ SCALE = 2                # sprites are saved at 2x so they stay crisp when zoome
 BG = (0, 0, 0, 0)
 OX, OY = 0, 0
 img = d = smask = sd = None
+FIG = None   # V3: draws a hi-res person instead of the small pixel figures (set by v3_sprites)
 
 def hx(h): h = h.lstrip('#'); return tuple(int(h[k:k+2], 16) for k in (0, 2, 4))
 def sh(c, f):
@@ -2237,6 +2238,7 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
         hub = Q(a, b, z0); d.ellipse([hub[0]-1, hub[1]-1, hub[0]+1, hub[1]+1], fill=WD)
     def pusher(a, b, toward):
         x, y = R(Q(a, b)); leg = hx('#2b1f18')
+        if FIG: FIG('pusher', x, y, 'front' if toward else 'back', False, 'full'); return
         d.line([(x-1, y-5), (x-1, y)], fill=leg); d.line([(x+1, y-5), (x+1, y)], fill=leg)
         if toward:
             d.polygon([(x-4, y-12), (x-2, y-12), (x-2, y-4), (x-5, y-4)], fill=hx('#8f2620'))
@@ -2484,26 +2486,32 @@ def rider3d_draw(ci, cj, u, f=0, fight=False):
     box(BB - .01, BB + .2, -.04, .04, z1 + 4, z1 + 8, col, dark)                                # head
     line(Q(BB - .06, 0, z1 + 6.5), Q(BB - .03, 0, z1 + 1), mane, 1)
     d.point(R(Q(BB + .02, 0, z1 + 9.5)), fill=dark)
-    # rider: upright pixel figure sitting on the saddle (same build as the other soldiers)
+    # rider: upright pixel figure sitting on the saddle (same build as the other soldiers); k scales it with TT
+    k = TT / 28
     x, y = R(Q(BA + .25, 0, z1 + 1.5)); y -= bob
     toward = dep(1, 0) > dep(0, 0) + .5            # riding down the screen: we see his face
     away = dep(1, 0) < dep(0, 0) - .5
     side = 1 if Q(1, 0)[0] >= Q(0, 0)[0] else -1   # which way he faces on screen
-    d.line([(x - 1, y), (x - 2 * side, y + 3)], fill=hx('#3a2214'))   # leg over the side
-    d.rectangle([x - 1, y - 6, x + 1, y - 1], fill=hx('#b8322a'))
-    d.point((x - side * 2, y - 5), fill=hx('#8f2620')); d.point((x - side * 2, y - 3), fill=hx('#8f2620'))   # cloak
-    if away: d.rectangle([x - 1, y - 8, x + 1, y - 7], fill=hx('#c9a24a'))
+    def o(dx, dy): return (x + dx * k, y + dy * k)
+    def rect(x0, y0, x1, y1, c): d.rectangle([o(x0, y0), (o(x1, y1)[0] + k - 1, o(x1, y1)[1] + k - 1)], fill=c)
+    W = max(1, int(k))
+    if FIG: FIG('cav', x, y, 'back' if away else 'front' if toward else 'side', side < 0, 'upper')
     else:
-        d.rectangle([x - 1, y - 8, x + 1, y - 7], fill=hx('#e9b98f'))
-        if toward: d.point((x - 1, y - 8), fill=hx('#3a2214')); d.point((x + 1, y - 8), fill=hx('#3a2214'))
-    d.line([(x - 1, y - 9), (x + 1, y - 9)], fill=hx('#c9a24a')); d.point((x, y - 10), fill=hx('#d8382a'))
-    hand = (x + side, y - 4)
+      d.line([o(-1, 0), o(-2 * side, 3)], fill=hx('#3a2214'), width=W)   # leg over the side
+      rect(-1, -6, 1, -1, hx('#b8322a'))
+      rect(-side * 2, -5, -side * 2, -5, hx('#8f2620')); rect(-side * 2, -3, -side * 2, -3, hx('#8f2620'))   # cloak
+      if away: rect(-1, -8, 1, -7, hx('#c9a24a'))
+      else:
+        rect(-1, -8, 1, -7, hx('#e9b98f'))
+        if toward: rect(-1, -8, -1, -8, hx('#3a2214')); rect(1, -8, 1, -8, hx('#3a2214'))
+      rect(-1, -9, 1, -9, hx('#c9a24a')); rect(0, -10, 0, -10, hx('#d8382a'))
+    hand = o(side, -4) if not FIG else (x + side * 5, y - 11)
     if fight and f >= 2:   # thrust the spear forward
-        tip = Q(BB + .75, 0, z1 + 4); d.line([hand, R(tip)], fill=hx('#8a6a3a')); d.point(R(tip), fill=hx('#cfd6da'))
-        t2 = Q(BB + .7, 0, z1 + 4.2); d.point(R(t2), fill=hx('#cfd6da'))   # silver tip, two pixels long
+        tip = Q(BB + .75, 0, z1 + 4); d.line([hand, R(tip)], fill=hx('#8a6a3a'), width=W); d.point(R(tip), fill=hx('#cfd6da'))
+        t2 = Q(BB + .7, 0, z1 + 4.2); d.line([R(t2), R(tip)], fill=hx('#cfd6da'), width=W)   # silver tip
     else:                  # spear held high, leaning forward
-        tip = Q(BA + .55, 0, z1 + 22); d.line([hand, R(tip)], fill=hx('#8a6a3a')); d.point(R(tip), fill=hx('#cfd6da'))
-        t2 = Q(BA + .54, 0, z1 + 21); d.point(R(t2), fill=hx('#cfd6da'))
+        tip = Q(BA + .55, 0, z1 + 22); d.line([hand, R(tip)], fill=hx('#8a6a3a'), width=W); d.point(R(tip), fill=hx('#cfd6da'))
+        t2 = Q(BA + .54, 0, z1 + 21); d.line([R(t2), R(tip)], fill=hx('#cfd6da'), width=W)
     if not shield_far: shield()
     for a, b, s in legs:
         if dep(a, b) > mid: leg(a, b, s)
@@ -2679,9 +2687,13 @@ def elephant3d_draw(ci, cj, u, f=0, fight=False):
         box(-.16, .16, -.15, .15, z, z + 7, hx('#9a6a3e'), hx('#4a2e1c'))
         # spearman standing in the tower (upright pixel figure), spear leaning forward along the grid
         x, y = R(Q(0, 0, z + 7))
-        d.rectangle([x - 1, y - 4, x + 1, y], fill=hx('#6a2c8a'))
-        d.rectangle([x - 1, y - 7, x + 1, y - 5], fill=hx('#c48a5c'))
-        d.line([(x - 2, y - 8), (x + 2, y - 8)], fill=hx('#c9973a')); d.point((x, y - 9), fill=hx('#f4f1ea'))
+        if FIG:
+            tw, aw = dep(1, 0) > dep(0, 0) + .5, dep(1, 0) < dep(0, 0) - .5
+            FIG('crew', x, y + 4, 'back' if aw else 'front' if tw else 'side', Q(1, 0)[0] < Q(0, 0)[0], 'upper')
+        else:
+            d.rectangle([x - 1, y - 4, x + 1, y], fill=hx('#6a2c8a'))
+            d.rectangle([x - 1, y - 7, x + 1, y - 5], fill=hx('#c48a5c'))
+            d.line([(x - 2, y - 8), (x + 2, y - 8)], fill=hx('#c9973a')); d.point((x, y - 9), fill=hx('#f4f1ea'))
         a, b = Q(-.05, 0, z + 10), Q(.4 + (.2 if fight and f >= 2 else 0), 0, z + (16 if not (fight and f >= 2) else 11))
         line(a, b, hx('#6b4528')); d.point(R(b), fill=hx('#dfe6ea'))
     far_ear = min((-.13, .13), key=ear_side); near_ear = -far_ear
@@ -3091,7 +3103,7 @@ for f in range(2): add('shoal%d' % f, lambda f=f: shoal(f), flat=True)
 # V3 realistic art (Warren 2026-12-14): replaces the pictures it has drawings for. V3=0 keeps the old pixel art.
 if os.environ.get('V3', '1') != '0':
     import v3_sprites
-    v3_sprites.apply(SPRITES)
+    v3_sprites.apply(SPRITES, ms_globals=globals())
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'sprites.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)

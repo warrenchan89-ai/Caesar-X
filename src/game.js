@@ -62,8 +62,8 @@
     : Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 'e' : 'w') : (d[1] >= 0 ? 's' : 'n');
   const scoKey = (base, d, f) => { const fc = gridFace(d); return base + (fc === 'e' ? '' : '_' + fc) + f; };
   // Soldiers, elephants and carts are drawn on the grid in the same 4 facings.
-  const GRID_KINDS = new Set(['scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart']);
-  const GRID_KEY = /^(scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
+  const GRID_KINDS = new Set(['prefect', 'settler', 'firefighter', 'bandit', 'roman', 'scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart']);
+  const GRID_KEY = /^(prefect|settler|firefighter|bandit|roman|romanhit|scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
@@ -127,12 +127,12 @@
   const A = CFG.army, SIDE_ONLY = 'Front/back: side view (as in game)';
   const GALLERY_CARDS = {
     'People': [
-      { name: 'Prefect', side: 'Your city', walk: 'prefect', ud: true, stats: 'Walks the roads · halves fire risk · slows raiders', scale: 3 },
-      { name: 'Prefect with water', side: 'Your city', walk: 'firefighter', ud: true, stats: 'Fetches a bucket from a well and ends a fire', scale: 3 },
-      { name: 'Settler', side: 'Your city', walk: 'settler', ud: true, stats: 'Walks in along the main road to a house', scale: 3 },
-      { name: 'Prefects vs bandits', side: 'Your city', walk: 'prefect', ud: true, stats: 'Band together at a roadblock · weapons double their blows', scale: 3,
+      { name: 'Prefect', side: 'Your city', walk: 'prefect', grid: true, stats: 'Walks the roads · halves fire risk · slows raiders', scale: 3 },
+      { name: 'Prefect with water', side: 'Your city', walk: 'firefighter', grid: true, stats: 'Fetches a bucket from a well and ends a fire', scale: 3 },
+      { name: 'Settler', side: 'Your city', walk: 'settler', grid: true, stats: 'Walks in along the main road to a house', scale: 3 },
+      { name: 'Prefects vs bandits', side: 'Your city', walk: 'prefect', grid: true, stats: 'Band together at a roadblock · weapons double their blows', scale: 3,
         acts: [{ label: 'fight', key: 'fighter', rate: 120 }, { label: 'dance', key: 'dance', hop: true }] },
-      { name: 'Bandit', side: 'Enemy', walk: 'bandit', stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3, note: SIDE_ONLY },
+      { name: 'Bandit', side: 'Enemy', walk: 'bandit', grid: true, stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3 },
     ],
     'Soldiers': [
       { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', grid: true, stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
@@ -141,8 +141,8 @@
         acts: [{ label: 'fight', key: 'riderhit' }] },
       { name: 'Scorpion', side: 'Your legion', walk: 'scorpion', grid: true, stats: 'Speed ' + A.scorpion.speed + ' · range ' + A.scorpion.range + ' · attack ' + A.scorpion.attack + ' · x' + A.scorpion.elephants + ' vs elephants', scale: 1,
         acts: [{ label: 'fire', key: 'scorpionhit', rate: 120 }] },
-      { name: 'Legionary', side: 'Rome', walk: 'roman', stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
-        acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
+      { name: 'Legionary', side: 'Rome', walk: 'roman', grid: true, stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
+        acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }] },
       { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', grid: true, stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
         acts: [{ label: 'fight', key: 'raiderhit' }] },
       { name: 'Carthaginian', side: 'Enemy', walk: 'carth', grid: true, stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
@@ -1070,13 +1070,13 @@
           const sx = m.getData('mx'), sy = m.getData('my');
           const ex = away < 0 ? -3 : MW + 3, ey = Math.max(0, Math.min(MH - 1, sy + (k - 1.5) * 3));
           const to = iso(ex, ey), tiles = Math.hypot(ex - sx, ey - sy);
-          m.setFlipX(away < 0).setTint(0xffffff);
+          m.setFlipX(false).setTint(0xffffff);
           const run = { t: 0 };
           this.tweens.add({
             targets: run, t: 1, duration: tiles * 90 / this.speed, delay: k * 140,
             onUpdate: () => {
               const x = sx + (ex - sx) * run.t, y = sy + (ey - sy) * run.t;
-              this.place(m, 'bandit' + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
+              this.place(m, (away < 0 ? 'bandit_w' : 'bandit') + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
               m.setAlpha(run.t > 0.9 ? (1 - run.t) * 10 : 1);
             },
             onComplete: () => m.destroy(),
@@ -1094,7 +1094,7 @@
         const sway = Math.sin(now / 420 + k * 1.7) * 0.15, lunge = Math.max(0, Math.sin(now / 130 + k)) * 0.1;
         const x = sp.x + 0.5 + 0.28 - lunge + sway * 0.4, y = sp.y + 0.5 + sway;
         m.setData('mx', x).setData('my', y);
-        this.place(m, 'bandit' + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(true);
+        this.place(m, 'bandit_w' + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(false);
         m.setTint(hit && k === Math.floor(now / 100) % men.length ? 0xff9a9a : 0xffffff);
       });
       // Strength bar above the barricade (red), and clash sparks over the scuffle when blows land.
@@ -1265,10 +1265,14 @@
         let w = this.warImgs.get(id);
         if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
         const moving = Math.hypot(x - w.x, y - w.y) > 0.02;
-        // Scorpions face one of the four grid directions: at their target, else the way they roll.
-        if (kind === 'scorpion') {
+        // Grid-drawn units face one of the four grid directions: at their target, else the way they move;
+        // fighting without a target point, toward the enemy's side; standing still at first, toward us.
+        if (GRID_KINDS.has(kind)) {
           const aim = form && form.aim;
-          if (aim) w.face = [aim.x - x, aim.y - y]; else if (moving) w.face = [x - w.x, y - w.y];
+          if (aim) w.face = [aim.x - x, aim.y - y];
+          else if (moving) w.face = [x - w.x, y - w.y];
+          else if (fighting) w.face = [faceLeft ? -1 : 1, 0];
+          else if (!w.face) w.face = [0, 1];
         }
         if (form && form.snap) { w.x = x; w.y = y; } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
         if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
