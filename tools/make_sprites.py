@@ -3002,6 +3002,8 @@ def render(maker, w=1, seed=1, flat=False):
     ax, ay = OX - bb[0], OY - bb[1]
     return img.resize((img.width*SCALE, img.height*SCALE), Image.NEAREST), ax*SCALE, ay*SCALE
 
+import old_fixes as OF   # approved previous-style fixes (Warren 2026-12-15); patches the makers above
+
 SPRITES = {}
 def add(name, maker, w=1, seed=1, flat=False):
     im, ax, ay = render(maker, w, seed, flat)
@@ -3020,7 +3022,9 @@ for m in range(16):
 for kind in ('up', 'mid', 'dn'): add('bridge_' + kind, lambda kind=kind: bridge(kind), flat=True)
 SPRITES['bridge_mid']['lift'] = BRIDGE_Z * ZS * SCALE   # how far walkers on the deck are lifted
 for k in range(2): add('water%d' % k, water, flat=True, seed=40+k)
-for k, kind in enumerate(('olive', 'pine', 'cypress', 'olive')): add('tree%d' % k, tree(kind), seed=50+k)
+# trees (Warren 2026-12-15): broadleaf, fir, cypress, round tree
+add('tree0', lambda i, j: OF.broadleaf(i+.5, j+.5, 1, 1), seed=50); add('tree1', lambda i, j: OF.fir(i+.5, j+.5, 1, 2), seed=51)
+add('tree2', lambda i, j: cypress(i+.5, j+.5, 30), seed=52); add('tree3', lambda i, j: OF.roundtree(i+.5, j+.5, 1, 3), seed=53)
 for k in range(2): add('ore%d' % k, ore_tile, flat=True, seed=90+k)
 for k in range(3): add('rock%d' % k, lambda i, j, k=k: rock(i, j, k), seed=95+k)
 
@@ -3103,7 +3107,7 @@ for name, load, animal in (('cart', 'grain', 'ox'), ('stonecart', 'stone', 'ox')
                            ('toolscart', 'tools', 'ox'), ('weaponscart', 'weapons', 'ox'), ('baggage', 'baggage', 'horse'), ('caravan', 'caravan', 'horse')):
     for f in range(4):
         for fc in ('e', 'w', 's', 'n'):
-            add('%s%s%d' % (name, '' if fc == 'e' else '_' + fc, f), lambda i, j, f=f, fc=fc, load=load, animal=animal: cart_grid(i+.5, j+.5, fc, f, load, animal))
+            add('%s%s%d' % (name, '' if fc == 'e' else '_' + fc, f), lambda i, j, f=f, fc=fc, load=load, animal=animal: OF.grid_cart(i+.5, j+.5, fc, f, animal == 'horse', load))
 
 # birds (white gulls, wings up / level / down) and their small shadow
 def bird(f):
