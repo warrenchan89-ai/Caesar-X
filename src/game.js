@@ -62,7 +62,9 @@
     : Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 'e' : 'w') : (d[1] >= 0 ? 's' : 'n');
   const scoKey = (base, d, f) => { const fc = gridFace(d); return base + (fc === 'e' ? '' : '_' + fc) + f; };
   // Soldiers, elephants and carts are drawn on the grid in the same 4 facings.
-  const GRID_KINDS = new Set(['prefect', 'settler', 'firefighter', 'bandit', 'roman', 'scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart']);
+  // A kind is drawn by grid facing only when the sprite set has its other facings (the pixel art has
+  // side / up / down people, the V3 art 4 grid facings).
+  const GRID_KINDS = new Set(['prefect', 'settler', 'firefighter', 'bandit', 'roman', 'scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart'].filter(k => SPR[k + '_w0']));
   const GRID_KEY = /^(prefect|settler|firefighter|bandit|roman|romanhit|scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
@@ -1076,7 +1078,8 @@
             targets: run, t: 1, duration: tiles * 90 / this.speed, delay: k * 140,
             onUpdate: () => {
               const x = sx + (ex - sx) * run.t, y = sy + (ey - sy) * run.t;
-              this.place(m, (away < 0 ? 'bandit_w' : 'bandit') + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
+              const bw = away < 0 && SPR.bandit_w0;
+              this.place(m, (bw ? 'bandit_w' : 'bandit') + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(away < 0 && !bw);
               m.setAlpha(run.t > 0.9 ? (1 - run.t) * 10 : 1);
             },
             onComplete: () => m.destroy(),
@@ -1094,7 +1097,7 @@
         const sway = Math.sin(now / 420 + k * 1.7) * 0.15, lunge = Math.max(0, Math.sin(now / 130 + k)) * 0.1;
         const x = sp.x + 0.5 + 0.28 - lunge + sway * 0.4, y = sp.y + 0.5 + sway;
         m.setData('mx', x).setData('my', y);
-        this.place(m, 'bandit_w' + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(false);
+        this.place(m, (SPR.bandit_w0 ? 'bandit_w' : 'bandit') + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(!SPR.bandit_w0);
         m.setTint(hit && k === Math.floor(now / 100) % men.length ? 0xff9a9a : 0xffffff);
       });
       // Strength bar above the barricade (red), and clash sparks over the scuffle when blows land.
@@ -2364,6 +2367,7 @@
     galPanes(c) {
       const out = [];
       if (c.one) return [{ label: 'stands still', key: c.walk, still: true, rate: 999 }];
+      if (c.grid && !SPR[c.walk + '_w0']) c = Object.assign({}, c, { grid: false, ud: !!SPR[c.walk + 'u0'] });
       if (c.grid) {
         // Scorpions are built on the map's grid: 4 real facings.
         [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: c.rate || 160 }));
@@ -2402,7 +2406,8 @@
     galSpr(key, x, y, sc = 2, flip = false, ang = 0, alpha = 1) {
       const G = this.gal;
       // Grid-drawn units face the other way with their own picture, not a mirror.
-      const gm = flip && GRID_KEY.exec(key);
+      let gm = flip && GRID_KEY.exec(key);
+      if (gm && !SPR[gm[1] + '_w' + gm[2]]) gm = null;
       if (gm) { key = gm[1] + '_w' + gm[2]; flip = false; }
       const s = SPR[key];
       if (!s) return null;

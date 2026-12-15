@@ -3145,8 +3145,8 @@ def shoal(f):
     return draw
 for f in range(2): add('shoal%d' % f, lambda f=f: shoal(f), flat=True)
 
-# V3 realistic art (Warren 2026-12-14): replaces the pictures it has drawings for. V3=0 keeps the old pixel art.
-if os.environ.get('V3', '1') != '0':
+# V3 realistic art (Warren 2026-12-14), switched OFF 2026-12-15 at Warren's request (back to the pixel art). V3=1 turns it on.
+if os.environ.get('V3', '0') == '1':
     import v3_sprites
     v3_sprites.apply(SPRITES, ms_globals=globals())
 
