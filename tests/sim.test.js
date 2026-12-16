@@ -1439,12 +1439,25 @@ function invasionSim() {
   return sim;
 }
 
+test('barracks with a mine and a smithery in Senate auras trains 5x faster', () => {
+  const sim = new Sim(CONFIG);
+  const bk = { id: 9001, type: 'barracks', owner: 0, x: 1, y: 1, w: 3, h: 3, road: true, staff: 1, aura: true };
+  sim.buildings.set(bk.id, bk);
+  sim.buildings.set(9002, { id: 9002, type: 'mine', owner: 0, x: 5, y: 5, w: 2, h: 2, aura: true });
+  sim.buildings.set(9003, { id: 9003, type: 'smithery', owner: 0, x: 8, y: 8, w: 2, h: 2, aura: true });
+  sim.forts = () => [];
+  sim.trainSoldiers();
+  assert.ok(bk.forge, 'forge on');
+  sim.buildings.get(9002).aura = false; sim.trainSoldiers();
+  assert.ok(!bk.forge, 'mine outside the aura: no forge');
+});
+
 test('the great invasion: Carthage comes in columns along half a side; 8 wrecked -> Rome is coming -> a long battle -> they flee -> cheer -> win', () => {
   const sim = invasionSim();
   sim.month = 1;
-  sim.totalPop = 1999; sim.tickWar();
+  sim.totalPop = CONFIG.invasion.startPop - 1; sim.tickWar();
   assert.ok(!sim.invasionAt);
-  sim.totalPop = 2000; sim.tickWar();
+  sim.totalPop = CONFIG.invasion.startPop; sim.tickWar();
   assert.strictEqual(sim.invasionAt, sim.month + CONFIG.invasion.warnMonths);
   assert.ok(sim.events.some(e => e.kind === 'invasionwarn'));
   sim.month = sim.invasionAt; sim.tickWar();
@@ -1488,7 +1501,7 @@ test('the great invasion: Carthage comes in columns along half a side; 8 wrecked
 
 test('players can, in theory, beat the invaders themselves', () => {
   const sim = invasionSim();
-  sim.month = 1; sim.totalPop = 2000; sim.tickWar();
+  sim.month = 1; sim.totalPop = CONFIG.invasion.startPop; sim.tickWar();
   sim.month = sim.invasionAt; sim.tickWar();
   for (const r of sim.invasionCols()) r.men = 5;   // worn down
   const r = sim.invasionCols()[3];

@@ -94,8 +94,14 @@ window.CONFIG = {
   //  spot nearest a city. Carts and traders stop there. Prefects band together, fight
   //  (weapons from a warehouse make each blow count double) until the bandits flee.
   // The great invasion: the end of the game. Beat the invaders (or let Rome's army do it) to win.
+  // Units shown bigger than drawn (Warren 2026-12-16): people at a legionary's size, carts filling the road, elephants 1.5x.
+  unitScale: {
+    prefect: 1.7, firefighter: 1.7, settler: 1.7, fighter: 1.7, cheer: 1.7, dance: 1.7, bandit: 1.7,
+    cart: 1.5, stonecart: 1.5, ironcart: 1.5, fishcart: 1.5, toolscart: 1.5, weaponscart: 1.5, baggage: 1.5, caravan: 1.5,
+    elephant: 1.5, elephanthit: 1.5,
+  },
   invasion: {
-    startPop: 2000,        // both cities together: Carthage's army is sighted...
+    startPop: 3000,        // both cities together: Carthage's army is sighted... (Warren 2026-12-16: was 2000)
     warnMonths: 6,         // ...and arrives this many months later
     men: 2000,             // Carthaginians (with war elephants)
     columns: 7,            // marching in side by side...
@@ -166,6 +172,7 @@ window.CONFIG = {
     legion: 96,            // soldiers in a full legion (one legion per fort)
     banditHit: 0.1,        // blockade strength a soldier takes off per fight
     trainPerMonth: 8,      // soldiers a fully staffed Barracks trains each month (one weapon each, from your warehouses)
+    forgeFactor: 5,        // ...this many times faster when the Barracks, a mine and a smithery all stand in Senate auras
     minSoldiers: 6,        // a legion marches out only with at least this many soldiers
     sight: 15,             // a legion attacks raiders that come within this many tiles of it or of its post (rally flag, or its fort)
     chaseFactor: 1.5,      // ...and gives up the chase once they are sight x this from the post

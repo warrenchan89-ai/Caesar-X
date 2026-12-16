@@ -65,6 +65,10 @@
   // A kind is drawn by grid facing only when the sprite set has its other facings (the pixel art has
   // side / up / down people, the V3 art 4 grid facings).
   const GRID_KINDS = new Set(['prefect', 'settler', 'firefighter', 'bandit', 'roman', 'scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart'].filter(k => SPR[k + '_w0']));
+  // Shown bigger than drawn (Warren 2026-12-16): people at a legionary's size, carts filling the road, elephants 1.5x.
+  const UNIT_SCALE = CFG.unitScale || {};
+  const UNIT_KEY = /^([a-z]+?)(?:_[wsn])?[ud]?\d+$/;
+  const unitScale = key => { const m = UNIT_KEY.exec(key); return (m && UNIT_SCALE[m[1]]) || 1; };
   const GRID_KEY = /^(prefect|settler|firefighter|bandit|roman|romanhit|scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
@@ -658,7 +662,7 @@
     place(img, key, x, y) {
       const s = SPR[key];
       const p = iso(x, y);
-      img.setTexture(key).setPosition(p.x, p.y).setOrigin(s.ax / img.width, s.ay / img.height);
+      img.setTexture(key).setPosition(p.x, p.y).setOrigin(s.ax / img.width, s.ay / img.height).setScale(unitScale(key));
       return img;
     }
 
@@ -1253,6 +1257,20 @@
     }
 
     // Raiders, legions, rally flags and the scouts' warning marker.
+    // A cavalry legion charging into a band throws men back (rag dolls, up to 1.5 tiles), now and then while it fights.
+    cavKnock(id, r, fighting, now) {
+      const sim = this.sim;
+      const o = sim.forts().find(f => f.legion && f.legion.raid === r.id && CFG.buildings[f.type].unit === 'cavalry'
+        && f.legion.fighting && sim.stepCount - f.legion.fighting < 4);
+      this.knocks = this.knocks || new Map();
+      let k = this.knocks.get(id);
+      const dur = 1800 / Math.max(0.25, this.speed || 1);
+      if (o && (!k || now - k.t0 > dur + 1500)) { k = { t0: now, dir: [r.x - o.legion.x, r.y - o.legion.y], dist: 1.5 }; this.knocks.set(id, k); }
+      if (!k) return null;
+      const p = (now - k.t0) / dur;
+      return p < 1 ? { p, dir: k.dir, dist: k.dist } : null;
+    }
+
     drawWar() {
       const sim = this.sim;
       if (!sim || !sim.raids) return;
@@ -1277,26 +1295,46 @@
           else if (fighting) w.face = [faceLeft ? -1 : 1, 0];
           else if (!w.face) w.face = [0, 1];
         }
-        if (form && form.snap) { w.x = x; w.y = y; } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
-        if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
+        if (form && form.snap) { w.x = x; w.y = y; }
+        else if (form && form.glide) {
+          // Columns that move a little every step glide at an even pace from one step to the next (no stutter).
+          if (w.tx !== x || w.ty !== y) { w.fx = w.x; w.fy = w.y; w.tx = x; w.ty = y; w.t0 = now; }
+          const dur = CFG.walkerStepSeconds * 1000 / Math.max(0.25, this.speed || 1);
+          const t = this.paused ? 0 : Math.min(1, (now - w.t0) / dur);
+          w.x = w.fx + (x - w.fx) * t; w.y = w.fy + (y - w.fy) * t;
+        } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
+        if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; w.fx = x; w.fy = y; }
         while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
         while (w.imgs.length > n) w.imgs.pop().destroy();
         // Legions keep a 4-wide formation (like on their drill square); raiders a loose mob.
         const cols = form ? (form.cols || 4) : Math.ceil(Math.sqrt(n)), rows = form ? Math.ceil(Math.max(n, size || 16) / (form.cols || 4)) : cols;
-        const sx = form ? form.sx : 0.55, sy = form ? form.sy : 0.55;
+        // Fighting bands open their ranks and stand back from the enemy a little, so the two sides overlap less.
+        const spread = fighting ? 1.35 : 1;
+        const sx = (form ? form.sx : 0.55) * spread, sy = (form ? form.sy : 0.55) * spread;
+        const back = fighting && !(form && form.aim) ? (faceLeft ? 0.45 : -0.45) : 0;
         w.imgs.forEach((img, m) => {
           const ox = (m % cols - (cols - 1) / 2) * sx, oy = (Math.floor(m / cols) - (rows - 1) / 2) * sy + (form ? 0 : (m % 2) * 0.15);
-          let fx = w.x + ox, fy = w.y + oy, ang = 0;
+          let fx = w.x + ox + back, fy = w.y + oy, ang = 0, hop = 0;
           if (form && form.loose) { fx += Math.sin(m * 2.3) * 0.5; fy += Math.cos(m * 1.7) * 0.4; }
-          // Knocked flying by an elephant: half the men are thrown aside and lie down, then get up and re-form.
-          const kn = form && form.knock != null && m % 2 === 0 ? 1 - form.knock : 0;
-          if (kn > 0) { const a = m * 2.4; fx += Math.cos(a) * 0.9 * kn; fy += Math.sin(a) * 0.6 * kn; ang = (m % 4 ? 80 : -80) * Math.min(1, kn * 1.6); }
+          // Knocked flying by a charge (Warren 2026-12-16): like rag dolls, two in three men are thrown back in a fan,
+          // up to 3 tiles from an elephant or 1.5 from cavalry, tumbling through the air; they lie a moment, then walk back.
+          const K = form && form.knock;
+          if (K && K.p < 1 && m % 3 !== 2) {
+            const p = K.p, fly = Math.min(1, p / 0.3), e = 1 - (1 - fly) * (1 - fly);
+            const out = p < 0.75 ? e : 1 - (p - 0.75) / 0.25;
+            const a = Math.atan2(K.dir[1], K.dir[0]) + (((m * 0.618) % 1) - 0.5) * 1.7;
+            const dist = K.dist * (0.55 + 0.45 * ((m * 0.37) % 1));
+            fx += Math.cos(a) * dist * out; fy += Math.sin(a) * dist * out;
+            hop = p < 0.3 ? Math.sin(Math.PI * fly) * 10 * (1 + K.dist) : 0;
+            ang = p < 0.3 ? fly * (m % 2 ? 540 : -540) : p < 0.75 ? (m % 2 ? 90 : -90) : 0;
+          }
           const anim = (moving || fighting || cheering) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
           const base = fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind;
           const grid = GRID_KINDS.has(kind);
           const key = grid ? scoKey(base, w.face, f) : base + f;
           this.place(img, key, fx, fy);
+          if (hop) img.y -= hop;
           img.setFlipX(grid ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
         });
         // strength bar
@@ -1313,10 +1351,11 @@
         const fighting = !r.fleeing && (r.melee || r.state === 'wreck' || (r.hit && sim.stepCount - r.hit < 4));
         const w = this.warImgs.get('r' + r.id);
         const left = near && !r.fleeing ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
-        if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size)); continue; }
+        const kn = this.cavKnock('r' + r.id, r, fighting, now);
+        if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size), kn ? { sx: 0.55, sy: 0.55, cols: Math.ceil(Math.sqrt(n)), knock: kn } : undefined); continue; }
         // A Carthaginian column: spearmen in a block, war elephants out in front.
         // Fleeing: the ranks break and the men scatter.
-        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, r.fleeing ? { sx: 0.95, sy: 0.85, cols: 4, loose: true } : { sx: 0.5, sy: 0.45, cols: 4 });
+        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, r.fleeing ? { sx: 0.95, sy: 0.85, cols: 4, loose: true, glide: true } : { sx: 0.62, sy: 0.55, cols: 4, glide: true, knock: kn });
         const el = Math.ceil((r.elephants || 0) * r.men / r.size);
         if (el > 0) {
           // Elephant charge: out to the Roman band and back again.
@@ -1327,7 +1366,7 @@
             const d = p < 0.5 ? p * 2 : 2 - p * 2;
             ex += (B.x - ex) * d * 0.95; ey += (B.y - ey) * d * 0.95; charging = p < 0.5; eLeft = p < 0.5 ? B.x < r.x : B.x > r.x;
           }
-          band('e' + r.id, el, ex, ey, 'elephant', fighting || charging, eLeft, r.elephants, { sx: 1.4, sy: 1.2, cols: 2, snap: !!B });
+          band('e' + r.id, el, ex, ey, 'elephant', fighting || charging, eLeft, r.elephants, { sx: 1.6, sy: 1.4, cols: 2, snap: !!B, glide: !B });
         }
       }
       // Rome's army: legionary cohorts and scorpion batteries; they cheer when Carthage flees.
@@ -1339,8 +1378,10 @@
         const fighting = !cheering && !!(B.fighting && sim.stepCount - B.fighting < 4);
         const n = sco ? Sim.figures(B.men, B.size / 3, 3) : Sim.figures(B.men, B.size / 16, 16);
         const kind = cheering && !sco ? 'legioncheer' : sco ? 'scorpion' : 'roman';
-        const knock = B.knocked && sim.stepCount - B.knocked < 16 ? (sim.stepCount - B.knocked) / 16 : null;
-        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3, aim: fighting && tgt ? tgt : null } : { sx: 0.5, sy: 0.45, cols: 4, knock }, cheering);
+        const kp = B.knocked != null ? (sim.stepCount - B.knocked + Math.min(1, sim.stepClock / CFG.walkerStepSeconds)) / 16 : 1;
+        const ch = kp < 1 && sim.raids.find(r => r.charge && r.charge.target === B.id) || tgt;
+        const knock = kp < 1 ? { p: kp, dist: 3, dir: ch ? [B.x - ch.x, B.y - ch.y] : [1, 0] } : null;
+        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3, aim: fighting && tgt ? tgt : null } : { sx: 0.7, sy: 0.62, cols: 4, knock }, cheering);
         g.fillStyle(0xffd23f, 1); g.fillCircle(c.x - 32, c.top + 3, 5);
         if (sco && fighting && tgt) this.volley(B.id, 'bolt', B, tgt, 3);
       }
@@ -2416,7 +2457,7 @@
       let img = G.pool[G.n];
       if (!img) { img = this.add.image(0, 0, key); G.spr.add(img); G.pool.push(img); }
       G.n++;
-      img.setTexture(key).setScale(sc).setFlipX(flip).setAngle(ang).setAlpha(alpha).setVisible(true);
+      img.setTexture(key).setScale(sc * unitScale(key)).setFlipX(flip).setAngle(ang).setAlpha(alpha).setVisible(true);
       const w = img.width, h = img.height;
       const ox = flip ? 1 - s.ax / w : s.ax / w;
       const dx = (rw / 2 - r.ax) * sc * (flip ? -1 : 1), dy = (rh - r.ay) * sc;

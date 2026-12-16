@@ -2298,8 +2298,7 @@ def scorpion3d_draw(ci, cj, u, f=0, fire=False):
         wheel(.05, near_b, WR, WR, roll)
         (nta, ntb), nsb = arms[1]; arm(nta, ntb, nsb)                    # near arm last, in front of everything
         if fire and f >= 2:
-            s = 1.0 + .7 * (f - 2)
-            bolt(s, s + 1.0, Z + 2)   # shot bolt: longer
+            # (Warren 2026-12-16) no bolt in the firing picture: the game's own bolt flies from here to the enemy
             for n in range(3):
                 c = R(Q(.5 + n * .1, 0, Z + 4 + n * 3)); r = 3 + n
                 d.ellipse([c[0]-r, c[1]-r, c[0]+r, c[1]+r], fill=(205, 200, 190))
