@@ -303,7 +303,6 @@
         if (t === ROCK) return { ok: false, reason: 'Rocks' };
         const b = this.buildingAt(tx, ty);
         if (b) return { ok: false, reason: b.type === 'rubble' ? 'Rubble - clear it first' : 'Occupied' };
-        if (d.needsFertile && t !== FERTILE) return { ok: false, reason: 'Farms need fertile soil' };
       }
       if (d.needsHarbour) {
         if (!this.harbour || x !== this.harbour.x || y !== this.harbour.y) return { ok: false, reason: 'The port goes on the gold PORT SITE' };
@@ -317,6 +316,8 @@
       if (d.needsRock && !this.sideTiles({ x, y, w: d.w, h: d.h }).some(([tx, ty]) => this.terrainAt(tx, ty) === ROCK)) {
         return { ok: false, reason: 'Quarries must touch grey rocks' };
       }
+      // Farms: at least one square must be on fertile land (Warren 2026-12-14).
+      if (d.needsFertile && !this.footprintHas(x, y, d.w, d.h, FERTILE)) return { ok: false, reason: 'Farms need at least one square on fertile land' };
       if (d.needsOre && !this.footprintHas(x, y, d.w, d.h, ORE)) {
         return { ok: false, reason: 'Mines must stand on iron ore' };
       }
@@ -1297,8 +1298,8 @@
         if (b.burning) {
           this.sendFireCrew(b);
           b.burning--;
-          // Fire makes the neighbours more likely to catch.
-          for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
+          // Fire makes the neighbours more likely to catch (not the tutorial's lesson fire).
+          if (!b.lesson) for (const n of this.neighbours(b)) if (n.type !== 'road' && n.type !== 'rubble') n.risk += cfg.fire.spreadRisk;
           if (b.burning <= 0) this.burnDown(b);
           continue;
         }
@@ -1315,6 +1316,18 @@
             text: coming ? 'Fire! A prefect is fetching water' : 'Fire! No prefect can bring water - it will spread' });
         }
       }
+    }
+
+    // Tutorial: set one random lived-in house alight so the players learn what a prefecture is for.
+    lessonFire() {
+      const houses = [...this.buildings.values()].filter(b => b.type === 'house' && b.owner >= 0 && !b.burning);
+      if (!houses.length) return null;
+      const lived = houses.filter(b => b.pop > 0);
+      const pool = lived.length ? lived : houses;
+      const b = pool[Math.floor(this.rnd() * pool.length)];
+      b.burning = this.cfg.fire.burnMonths + 1; b.lesson = true;
+      this.events.push({ kind: 'fire', player: b.owner, x: b.x, y: b.y, text: 'Fire! Build a prefecture: its prefects bring water from a well and put the fire out' });
+      return b;
     }
 
     neighbours(b) {

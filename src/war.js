@@ -185,13 +185,15 @@
     for (const wk of this.walkers.values()) if (wk.kind === 'recruit') { const f = this.buildings.get(wk.target); if (f) f.coming += wk.count; }
     for (const bk of this.buildings.values()) {
       if (bk.type !== 'barracks' || !bk.road || bk.burning || !(bk.staff > 0)) continue;
+      // In a Senate aura: x1.5. With a mine and a smithery in a Senate aura too (Warren 2026-12-16): x5.
+      bk.forge = !!bk.aura && ['mine', 'smithery'].every(t => [...this.buildings.values()].some(m => m.type === t && m.aura && !m.burning && this.ally(m.owner, bk.owner)));
       const forts = this.forts().filter(f => f.owner === bk.owner && !f.burning)
         .map(f => ({ f, room: a.legion - f.soldiers - (f.reserve || 0) - f.coming }))
         .filter(o => o.room > 0)
         .sort((u, v) => u.f.soldiers + (u.f.reserve || 0) + u.f.coming - (v.f.soldiers + (v.f.reserve || 0) + v.f.coming));
       if (!forts.length) { bk.noFort = true; continue; }
       bk.noFort = false;
-      let can = Math.floor(a.trainPerMonth * bk.staff * (bk.aura ? 1.5 : 1));
+      let can = Math.floor(a.trainPerMonth * bk.staff * (bk.forge ? (a.forgeFactor || 5) : bk.aura ? 1.5 : 1));
       const weapons = Math.floor(this.goodsFor(bk.owner, 'weapons'));
       bk.noWeapons = weapons < 1;
       can = Math.min(can, weapons);

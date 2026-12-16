@@ -61,6 +61,15 @@
   const gridFace = d => !d || (Math.abs(d[0]) < 1e-6 && Math.abs(d[1]) < 1e-6) ? 'e'
     : Math.abs(d[0]) >= Math.abs(d[1]) ? (d[0] >= 0 ? 'e' : 'w') : (d[1] >= 0 ? 's' : 'n');
   const scoKey = (base, d, f) => { const fc = gridFace(d); return base + (fc === 'e' ? '' : '_' + fc) + f; };
+  // Soldiers, elephants and carts are drawn on the grid in the same 4 facings.
+  // A kind is drawn by grid facing only when the sprite set has its other facings (the pixel art has
+  // side / up / down people, the V3 art 4 grid facings).
+  const GRID_KINDS = new Set(['prefect', 'settler', 'firefighter', 'bandit', 'roman', 'scorpion', 'legion', 'rider', 'raider', 'carth', 'elephant', 'cart', 'caravan', 'baggage', 'stonecart', 'ironcart', 'fishcart', 'toolscart', 'weaponscart'].filter(k => SPR[k + '_w0']));
+  // Shown bigger than drawn (Warren 2026-12-16): people at a legionary's size, carts filling the road, elephants 1.5x.
+  const UNIT_SCALE = CFG.unitScale || {};
+  const UNIT_KEY = /^([a-z]+?)(?:_[wsn])?[ud]?\d+$/;
+  const unitScale = key => { const m = UNIT_KEY.exec(key); return (m && UNIT_SCALE[m[1]]) || 1; };
+  const GRID_KEY = /^(prefect|settler|firefighter|bandit|roman|romanhit|scorpion|scorpionhit|legion|legionthrow|rider|riderhit|raider|raiderhit|carth|carthhit|elephant|elephanthit|cart|caravan|baggage|stonecart|ironcart|fishcart|toolscart|weaponscart)(\d)$/;
   // Pictures for the build bar.
   const ICON_ART = { clear: 'tree1', road: 'road10', house: 'house', wall: 'wall10' };
   const BAYS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];   // warehouse bays (the gatehouse is 0,0)
@@ -102,15 +111,17 @@
     { pic: 'road5', key: '2', next: 'build a road', text: 'Build a road off the main road. Hold Space to drag it along.', done: s => own(s, 'road') },
     { pic: 'tent', key: '3', next: 'mark out houses', text: 'Houses can be up to 2 tiles away from a road. Most other buildings must touch a road (wells don\'t need one).', done: s => own(s, 'house') },
     { pic: 'well', key: '7', next: 'build a well', text: 'Tents need water: build a well close by.', done: s => own(s, 'well') },
-    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm on the fertile land.', sub: NEXT_TO_ROAD, done: s => own(s, 'farm') },
-    { pic: 'market', key: '5', next: 'build a market', text: 'A market brings the farm\'s grain to houses near it by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
-    { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'Fires start as towns grow: a prefecture sends out prefects.', done: s => own(s, 'prefecture') },
+    { pic: 'farm', key: '4', next: 'plant a farm', text: 'Grow grain: a farm needs at least one square on fertile land (gold outline).', sub: NEXT_TO_ROAD, pic2: 'fertile_sample', pic2label: 'fertile land', hint: ['FERTILE', 'FERTILE LAND'], done: s => own(s, 'farm') },
+    { pic: 'market', key: '5', next: 'build a market', text: 'Build markets near your houses: they hand out the farm\'s grain to houses close by road.', sub: NEXT_TO_ROAD, done: s => own(s, 'market') },
+    { pic: 'prefecture', key: '6', next: 'build a prefecture', text: 'FIRE! A house is burning. Build a prefecture near it: prefects bring water from a well and put fires out.', fire: true, done: s => own(s, 'prefecture') },
     { pic: 'hovel', key: '', next: 'grow a Hovel', text: 'Wait: a tent with water and grain grows into a Hovel (II).', done: s => own(s, 'house', b => b.level >= 1) },
-    { pic: 'warehouse', key: '8', next: 'build a warehouse', text: 'A warehouse keeps spare food and goods.', done: s => own(s, 'warehouse') },
+    { pic: 'warehouse', key: '8', next: 'build a store', text: 'Build a store (warehouse) near markets and farms: it keeps spare food and hands out goods needed nearby.', sub: 'Stores send goods to each other on fast carts, any distance.', done: s => own(s, 'warehouse') },
     { pic: 'wharf', key: '4 4', next: 'catch fish', text: 'Fish: a wharf on the shore. Houses (III) need grain AND fish.', done: s => own(s, 'wharf') },
-    { pic: 'quarry', key: '9', next: 'dig for stone', text: 'Stone: a quarry touching grey rocks, near your warehouse.', done: s => own(s, 'quarry') },
-    { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything near it.', done: s => own(s, 'senate') },
-    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your warehouse. Earns once both cities have one.', solo: 'A trading post near your warehouse. Traders pay you.', done: s => own(s, 'tradepost') },
+    { pic: 'quarry', key: '9', next: 'dig for stone', text: 'A quarry touching grey rocks (in gold) gives stone for your Senate (and walls in the full game).', sub: 'Quarries and mines only work with a store (warehouse) within 5 road tiles.', pic2: 'rock0', pic2label: 'grey rocks', hint: ['ROCK', 'GREY ROCKS'], done: s => own(s, 'quarry') },
+    { pic: 'mine', key: '9 9', next: 'dig for iron', text: 'An iron mine sits on rusty ore (in gold). Iron is the raw material for the smithery.', sub: 'It needs a store within 5 road tiles too: build one nearby.', pic2: 'ore0', pic2label: 'iron ore', hint: ['ORE', 'IRON ORE'], done: s => own(s, 'mine') },
+    { pic: 'smithery', key: '9 9 9', next: 'build a smithery', text: 'A smithery turns iron into tools (farms grow 50% more) and weapons for soldiers.', sub: 'Build it within 10 road tiles of a store with iron.', done: s => own(s, 'smithery') },
+    { pic: 'senate', key: '0', next: 'build your Senate', text: 'Your Senate, in the middle of town, boosts everything in its gold circle: tax, mood, house levels, farm and quarry output.', sub: 'Two players: let both Senates\' circles touch to LINK the cities, sharing prefects, water, markets and stores.', soloSub: '', done: s => own(s, 'senate') },
+    { pic: 'tradepost', key: '0 0', next: 'start trading', text: 'A trading post near your store: traders ride the main road to both players\' posts and sell each one grain and fish.', sub: 'Markets near the post fetch that food for their houses. Once both cities have a post, both earn money every month (more the further apart).', solo: 'A trading post near your store: traders pay you, and sell it grain and fish.', soloSub: 'Markets near the post fetch that food for their houses.', done: s => own(s, 'tradepost') },
     { pic: 'port', key: '0 0 0', next: 'build the port', text: 'Optional: the port at the gold PORT SITE sells spare goods.', done: s => own(s, 'port') || s.totalPop >= 1200 },
   ];
   const LEGION_PER = 6;   // soldiers per figure drawn in a legion (16 figures = a full 96)
@@ -122,39 +133,39 @@
   const A = CFG.army, SIDE_ONLY = 'Front/back: side view (as in game)';
   const GALLERY_CARDS = {
     'People': [
-      { name: 'Prefect', side: 'Your city', walk: 'prefect', ud: true, stats: 'Walks the roads · halves fire risk · slows raiders', scale: 3 },
-      { name: 'Prefect with water', side: 'Your city', walk: 'firefighter', ud: true, stats: 'Fetches a bucket from a well and ends a fire', scale: 3 },
-      { name: 'Settler', side: 'Your city', walk: 'settler', ud: true, stats: 'Walks in along the main road to a house', scale: 3 },
-      { name: 'Prefects vs bandits', side: 'Your city', walk: 'prefect', ud: true, stats: 'Band together at a roadblock · weapons double their blows', scale: 3,
+      { name: 'Prefect', side: 'Your city', walk: 'prefect', grid: true, stats: 'Walks the roads · halves fire risk · slows raiders', scale: 3 },
+      { name: 'Prefect with water', side: 'Your city', walk: 'firefighter', grid: true, stats: 'Fetches a bucket from a well and ends a fire', scale: 3 },
+      { name: 'Settler', side: 'Your city', walk: 'settler', grid: true, stats: 'Walks in along the main road to a house', scale: 3 },
+      { name: 'Prefects vs bandits', side: 'Your city', walk: 'prefect', grid: true, stats: 'Band together at a roadblock · weapons double their blows', scale: 3,
         acts: [{ label: 'fight', key: 'fighter', rate: 120 }, { label: 'dance', key: 'dance', hop: true }] },
-      { name: 'Bandit', side: 'Enemy', walk: 'bandit', stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3, note: SIDE_ONLY },
+      { name: 'Bandit', side: 'Enemy', walk: 'bandit', grid: true, stats: 'Blocks busy roads out in the wild · stops carts and traders', scale: 3 },
     ],
     'Soldiers': [
-      { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
-        acts: [{ label: 'throw', key: 'legionthrow', rate: 120 }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
-      { name: 'Cavalry', side: 'Your legion', walk: 'rider', stats: 'Speed ' + A.cavalry.speed + ' · range ' + A.cavalry.range + ' · attack ' + A.cavalry.attack + ' · pikes hurt x' + A.cavalry.hurt, scale: 1.6, rate: 90,
-        acts: [{ label: 'fight', key: 'riderhit' }], note: SIDE_ONLY },
+      { name: 'Javelin thrower', side: 'Your legion', walk: 'legion', grid: true, stats: 'Speed ' + A.javelin.speed + ' · range ' + A.javelin.range + ' · attack ' + A.javelin.attack + ' · pikes hurt x' + A.javelin.hurt, scale: 2,
+        acts: [{ label: 'throw', key: 'legionthrow', rate: 120 }, { label: 'cheer', key: 'legioncheer', hop: true }] },
+      { name: 'Cavalry', side: 'Your legion', walk: 'rider', grid: true, stats: 'Speed ' + A.cavalry.speed + ' · range ' + A.cavalry.range + ' · attack ' + A.cavalry.attack + ' · pikes hurt x' + A.cavalry.hurt, scale: 1.6, rate: 90,
+        acts: [{ label: 'fight', key: 'riderhit' }] },
       { name: 'Scorpion', side: 'Your legion', walk: 'scorpion', grid: true, stats: 'Speed ' + A.scorpion.speed + ' · range ' + A.scorpion.range + ' · attack ' + A.scorpion.attack + ' · x' + A.scorpion.elephants + ' vs elephants', scale: 1,
         acts: [{ label: 'fire', key: 'scorpionhit', rate: 120 }] },
-      { name: 'Legionary', side: 'Rome', walk: 'roman', stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
-        acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }], note: SIDE_ONLY },
-      { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
-        acts: [{ label: 'fight', key: 'raiderhit' }], note: SIDE_ONLY },
-      { name: 'Carthaginian', side: 'Enemy', walk: 'carth', stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
-        acts: [{ label: 'fight', key: 'carthhit' }], note: SIDE_ONLY },
-      { name: 'War elephant', side: 'Enemy', walk: 'elephant', stats: 'Leads each column · charges a band now and then, men fly', scale: 1, rate: 170,
-        acts: [{ label: 'fight', key: 'elephanthit', rate: 170 }], note: SIDE_ONLY },
+      { name: 'Legionary', side: 'Rome', walk: 'roman', grid: true, stats: 'Rome\'s rescue army · holds the line, never breaks', scale: 2,
+        acts: [{ label: 'fight', key: 'romanhit' }, { label: 'cheer', key: 'legioncheer', hop: true }] },
+      { name: 'Pikeman raider', side: 'Enemy', walk: 'raider', grid: true, stats: 'Raids of ' + CFG.raids.size + '-' + CFG.raids.maxSize + ' · wreck farms, warehouses, prefectures', scale: 2,
+        acts: [{ label: 'fight', key: 'raiderhit' }] },
+      { name: 'Carthaginian', side: 'Enemy', walk: 'carth', grid: true, stats: 'The great invasion: ' + (CFG.invasion ? CFG.invasion.men : 2000) + ' men in ' + (CFG.invasion ? CFG.invasion.columns : 7) + ' columns', scale: 2,
+        acts: [{ label: 'fight', key: 'carthhit' }] },
+      { name: 'War elephant', side: 'Enemy', walk: 'elephant', grid: true, stats: 'Leads each column · charges a band now and then, men fly', scale: 1, rate: 170,
+        acts: [{ label: 'fight', key: 'elephanthit', rate: 170 }] },
     ],
     'Carts & horses': [
-      { name: 'Farm & food cart (grain)', side: 'Your city', walk: 'cart', ud: true, rate: 90, stats: 'Farm to market, market to market, warehouse', scale: 1.7 },
-      { name: 'Fish cart', side: 'Your city', walk: 'fishcart', ud: true, rate: 90, stats: 'Wharf to market or warehouse', scale: 1.7 },
-      { name: 'Stone cart', side: 'Your city', walk: 'stonecart', ud: true, rate: 90, stats: 'Quarry to warehouse, warehouse to warehouse', scale: 1.7 },
-      { name: 'Iron cart', side: 'Your city', walk: 'ironcart', ud: true, rate: 90, stats: 'Mine to warehouse, on to the smithery', scale: 1.7 },
-      { name: 'Tools cart', side: 'Your city', walk: 'toolscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to farms', scale: 1.7 },
-      { name: 'Weapons cart', side: 'Your city', walk: 'weaponscart', ud: true, rate: 90, stats: 'Smithery to warehouse, on to the barracks', scale: 1.7 },
-      { name: 'Settlers\' baggage cart', side: 'Your city', walk: 'baggage', ud: true, rate: 90, stats: 'New families off the road, straight to a house', scale: 1.7 },
-      { name: 'Trade caravan', side: 'Traders', walk: 'caravan', ud: true, rate: 90, stats: 'Rides the main road, stops at each trading post', scale: 1.7 },
-      { name: 'Cavalry horse', side: 'Your legion', walk: 'rider', rate: 90, stats: 'Fast · scouts mark where raids come in', scale: 1.4, note: SIDE_ONLY },
+      { name: 'Farm & food cart (grain)', side: 'Your city', walk: 'cart', grid: true, rate: 90, stats: 'Farm to market, market to market, warehouse', scale: 1.7 },
+      { name: 'Fish cart', side: 'Your city', walk: 'fishcart', grid: true, rate: 90, stats: 'Wharf to market or warehouse', scale: 1.7 },
+      { name: 'Stone cart', side: 'Your city', walk: 'stonecart', grid: true, rate: 90, stats: 'Quarry to warehouse, warehouse to warehouse', scale: 1.7 },
+      { name: 'Iron cart', side: 'Your city', walk: 'ironcart', grid: true, rate: 90, stats: 'Mine to warehouse, on to the smithery', scale: 1.7 },
+      { name: 'Tools cart', side: 'Your city', walk: 'toolscart', grid: true, rate: 90, stats: 'Smithery to warehouse, on to farms', scale: 1.7 },
+      { name: 'Weapons cart', side: 'Your city', walk: 'weaponscart', grid: true, rate: 90, stats: 'Smithery to warehouse, on to the barracks', scale: 1.7 },
+      { name: 'Settlers\' baggage cart', side: 'Your city', walk: 'baggage', grid: true, rate: 90, stats: 'New families off the road, straight to a house', scale: 1.7 },
+      { name: 'Trade caravan', side: 'Traders', walk: 'caravan', grid: true, rate: 90, stats: 'Rides the main road, stops at each trading post', scale: 1.7 },
+      { name: 'Cavalry horse', side: 'Your legion', walk: 'rider', grid: true, rate: 90, stats: 'Fast · scouts mark where raids come in', scale: 1.4 },
       { name: 'Trading post horse & cart', side: 'Your city', walk: 'tradepost', stats: 'Part of the trading post building (stands still)', scale: 1, still: true, one: true },
     ],
   };
@@ -240,7 +251,7 @@
       // One player (title screen P): only Player 1's city; both key sets move Player 1.
       if (this.solo) cfg = Object.assign({}, cfg, { solo: true });
       this.sim = new Sim(cfg);
-      this.tutStep = 0;
+      this.tutStep = 0; this.tutFireDone = false;
       window.caesarScene = this;   // handy for debugging in the browser console
       this.playSeconds = 0;
       this.peakMood = this.sim.players.map(p => p.mood);
@@ -651,7 +662,7 @@
     place(img, key, x, y) {
       const s = SPR[key];
       const p = iso(x, y);
-      img.setTexture(key).setPosition(p.x, p.y).setOrigin(s.ax / img.width, s.ay / img.height);
+      img.setTexture(key).setPosition(p.x, p.y).setOrigin(s.ax / img.width, s.ay / img.height).setScale(unitScale(key));
       return img;
     }
 
@@ -681,6 +692,8 @@
         this.groundKeys.push(key);
         this.w(this.add.image(cx * 2, cy * 2, key).setOrigin(0).setScale(2).setDepth(0));
       }
+      // A sample of fertile land, cut from the painted ground, for the tutorial's farm step.
+      this.makeFertileSample(g);
       // 2) The main road's paving and the stone bridge sit on top of the ground.
       const bridges = [];
       for (let x = 0; x < MW; x++) {
@@ -1063,13 +1076,14 @@
           const sx = m.getData('mx'), sy = m.getData('my');
           const ex = away < 0 ? -3 : MW + 3, ey = Math.max(0, Math.min(MH - 1, sy + (k - 1.5) * 3));
           const to = iso(ex, ey), tiles = Math.hypot(ex - sx, ey - sy);
-          m.setFlipX(away < 0).setTint(0xffffff);
+          m.setFlipX(false).setTint(0xffffff);
           const run = { t: 0 };
           this.tweens.add({
             targets: run, t: 1, duration: tiles * 90 / this.speed, delay: k * 140,
             onUpdate: () => {
               const x = sx + (ex - sx) * run.t, y = sy + (ey - sy) * run.t;
-              this.place(m, 'bandit' + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7);
+              const bw = away < 0 && SPR.bandit_w0;
+              this.place(m, (bw ? 'bandit_w' : 'bandit') + (Math.floor(this.time.now / 70 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(away < 0 && !bw);
               m.setAlpha(run.t > 0.9 ? (1 - run.t) * 10 : 1);
             },
             onComplete: () => m.destroy(),
@@ -1087,7 +1101,7 @@
         const sway = Math.sin(now / 420 + k * 1.7) * 0.15, lunge = Math.max(0, Math.sin(now / 130 + k)) * 0.1;
         const x = sp.x + 0.5 + 0.28 - lunge + sway * 0.4, y = sp.y + 0.5 + sway;
         m.setData('mx', x).setData('my', y);
-        this.place(m, 'bandit' + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(true);
+        this.place(m, (SPR.bandit_w0 ? 'bandit_w' : 'bandit') + (Math.floor(now / 150 + k) % 4), x, y).setDepth(depthAt(x, y) + 7).setFlipX(!SPR.bandit_w0);
         m.setTint(hit && k === Math.floor(now / 100) % men.length ? 0xff9a9a : 0xffffff);
       });
       // Strength bar above the barricade (red), and clash sparks over the scuffle when blows land.
@@ -1243,6 +1257,20 @@
     }
 
     // Raiders, legions, rally flags and the scouts' warning marker.
+    // A cavalry legion charging into a band throws men back (rag dolls, up to 1.5 tiles), now and then while it fights.
+    cavKnock(id, r, fighting, now) {
+      const sim = this.sim;
+      const o = sim.forts().find(f => f.legion && f.legion.raid === r.id && CFG.buildings[f.type].unit === 'cavalry'
+        && f.legion.fighting && sim.stepCount - f.legion.fighting < 4);
+      this.knocks = this.knocks || new Map();
+      let k = this.knocks.get(id);
+      const dur = 1800 / Math.max(0.25, this.speed || 1);
+      if (o && (!k || now - k.t0 > dur + 1500)) { k = { t0: now, dir: [r.x - o.legion.x, r.y - o.legion.y], dist: 1.5 }; this.knocks.set(id, k); }
+      if (!k) return null;
+      const p = (now - k.t0) / dur;
+      return p < 1 ? { p, dir: k.dir, dist: k.dist } : null;
+    }
+
     drawWar() {
       const sim = this.sim;
       if (!sim || !sim.raids) return;
@@ -1258,31 +1286,56 @@
         let w = this.warImgs.get(id);
         if (!w) { w = { imgs: [], x, y }; this.warImgs.set(id, w); }
         const moving = Math.hypot(x - w.x, y - w.y) > 0.02;
-        // Scorpions face one of the four grid directions: at their target, else the way they roll.
-        if (kind === 'scorpion') {
+        // Grid-drawn units face one of the four grid directions: at their target, else the way they move;
+        // fighting without a target point, toward the enemy's side; standing still at first, toward us.
+        if (GRID_KINDS.has(kind)) {
           const aim = form && form.aim;
-          if (aim) w.face = [aim.x - x, aim.y - y]; else if (moving) w.face = [x - w.x, y - w.y];
+          if (aim) w.face = [aim.x - x, aim.y - y];
+          else if (moving) w.face = [x - w.x, y - w.y];
+          else if (fighting) w.face = [faceLeft ? -1 : 1, 0];
+          else if (!w.face) w.face = [0, 1];
         }
-        if (form && form.snap) { w.x = x; w.y = y; } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
-        if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; }
+        if (form && form.snap) { w.x = x; w.y = y; }
+        else if (form && form.glide) {
+          // Columns that move a little every step glide at an even pace from one step to the next (no stutter).
+          if (w.tx !== x || w.ty !== y) { w.fx = w.x; w.fy = w.y; w.tx = x; w.ty = y; w.t0 = now; }
+          const dur = CFG.walkerStepSeconds * 1000 / Math.max(0.25, this.speed || 1);
+          const t = this.paused ? 0 : Math.min(1, (now - w.t0) / dur);
+          w.x = w.fx + (x - w.fx) * t; w.y = w.fy + (y - w.fy) * t;
+        } else { w.x += (x - w.x) * k; w.y += (y - w.y) * k; }
+        if (Math.hypot(x - w.x, y - w.y) > 6) { w.x = x; w.y = y; w.fx = x; w.fy = y; }
         while (w.imgs.length < n) w.imgs.push(this.w(this.add.image(0, 0, kind + '0')));
         while (w.imgs.length > n) w.imgs.pop().destroy();
         // Legions keep a 4-wide formation (like on their drill square); raiders a loose mob.
         const cols = form ? (form.cols || 4) : Math.ceil(Math.sqrt(n)), rows = form ? Math.ceil(Math.max(n, size || 16) / (form.cols || 4)) : cols;
-        const sx = form ? form.sx : 0.55, sy = form ? form.sy : 0.55;
+        // Fighting bands open their ranks and stand back from the enemy a little, so the two sides overlap less.
+        const spread = fighting ? 1.35 : 1;
+        const sx = (form ? form.sx : 0.55) * spread, sy = (form ? form.sy : 0.55) * spread;
+        const back = fighting && !(form && form.aim) ? (faceLeft ? 0.45 : -0.45) : 0;
         w.imgs.forEach((img, m) => {
           const ox = (m % cols - (cols - 1) / 2) * sx, oy = (Math.floor(m / cols) - (rows - 1) / 2) * sy + (form ? 0 : (m % 2) * 0.15);
-          let fx = w.x + ox, fy = w.y + oy, ang = 0;
+          let fx = w.x + ox + back, fy = w.y + oy, ang = 0, hop = 0;
           if (form && form.loose) { fx += Math.sin(m * 2.3) * 0.5; fy += Math.cos(m * 1.7) * 0.4; }
-          // Knocked flying by an elephant: half the men are thrown aside and lie down, then get up and re-form.
-          const kn = form && form.knock != null && m % 2 === 0 ? 1 - form.knock : 0;
-          if (kn > 0) { const a = m * 2.4; fx += Math.cos(a) * 0.9 * kn; fy += Math.sin(a) * 0.6 * kn; ang = (m % 4 ? 80 : -80) * Math.min(1, kn * 1.6); }
+          // Knocked flying by a charge (Warren 2026-12-16): like rag dolls, two in three men are thrown back in a fan,
+          // up to 3 tiles from an elephant or 1.5 from cavalry, tumbling through the air; they lie a moment, then walk back.
+          const K = form && form.knock;
+          if (K && K.p < 1 && m % 3 !== 2) {
+            const p = K.p, fly = Math.min(1, p / 0.3), e = 1 - (1 - fly) * (1 - fly);
+            const out = p < 0.75 ? e : 1 - (p - 0.75) / 0.25;
+            const a = Math.atan2(K.dir[1], K.dir[0]) + (((m * 0.618) % 1) - 0.5) * 1.7;
+            const dist = K.dist * (0.55 + 0.45 * ((m * 0.37) % 1));
+            fx += Math.cos(a) * dist * out; fy += Math.sin(a) * dist * out;
+            hop = p < 0.3 ? Math.sin(Math.PI * fly) * 10 * (1 + K.dist) : 0;
+            ang = p < 0.3 ? fly * (m % 2 ? 540 : -540) : p < 0.75 ? (m % 2 ? 90 : -90) : 0;
+          }
           const anim = (moving || fighting || cheering) && !this.paused;
           const f = anim ? Math.floor(now / (fighting ? 110 : 150) + m * 1.7) % 4 : 0;
-          const key = kind === 'scorpion' ? scoKey(fighting ? 'scorpionhit' : 'scorpion', w.face, f)
-            : (fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind) + f;
+          const base = fighting ? (kind === 'legion' ? 'legionthrow' : kind + 'hit') : kind;
+          const grid = GRID_KINDS.has(kind);
+          const key = grid ? scoKey(base, w.face, f) : base + f;
           this.place(img, key, fx, fy);
-          img.setFlipX(kind === 'scorpion' ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
+          if (hop) img.y -= hop;
+          img.setFlipX(grid ? false : faceLeft).setDepth(depthAt(fx, fy) + 7).setAngle(ang);
         });
         // strength bar
         const c = isoC(w.x, w.y);
@@ -1298,10 +1351,11 @@
         const fighting = !r.fleeing && (r.melee || r.state === 'wreck' || (r.hit && sim.stepCount - r.hit < 4));
         const w = this.warImgs.get('r' + r.id);
         const left = near && !r.fleeing ? near.x < r.x : w ? r.x < w.x - 0.01 : r.x > MW / 2;
-        if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size)); continue; }
+        const kn = this.cavKnock('r' + r.id, r, fighting, now);
+        if (!r.invasion) { band('r' + r.id, n, r.x, r.y, 'raider', fighting, left, Sim.figures(r.size), kn ? { sx: 0.55, sy: 0.55, cols: Math.ceil(Math.sqrt(n)), knock: kn } : undefined); continue; }
         // A Carthaginian column: spearmen in a block, war elephants out in front.
         // Fleeing: the ranks break and the men scatter.
-        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, r.fleeing ? { sx: 0.95, sy: 0.85, cols: 4, loose: true } : { sx: 0.5, sy: 0.45, cols: 4 });
+        const c = band('r' + r.id, n, r.x, r.y, 'carth', fighting, left, 16, r.fleeing ? { sx: 0.95, sy: 0.85, cols: 4, loose: true, glide: true } : { sx: 0.62, sy: 0.55, cols: 4, glide: true, knock: kn });
         const el = Math.ceil((r.elephants || 0) * r.men / r.size);
         if (el > 0) {
           // Elephant charge: out to the Roman band and back again.
@@ -1312,7 +1366,7 @@
             const d = p < 0.5 ? p * 2 : 2 - p * 2;
             ex += (B.x - ex) * d * 0.95; ey += (B.y - ey) * d * 0.95; charging = p < 0.5; eLeft = p < 0.5 ? B.x < r.x : B.x > r.x;
           }
-          band('e' + r.id, el, ex, ey, 'elephant', fighting || charging, eLeft, r.elephants, { sx: 1.4, sy: 1.2, cols: 2, snap: !!B });
+          band('e' + r.id, el, ex, ey, 'elephant', fighting || charging, eLeft, r.elephants, { sx: 1.6, sy: 1.4, cols: 2, snap: !!B, glide: !B });
         }
       }
       // Rome's army: legionary cohorts and scorpion batteries; they cheer when Carthage flees.
@@ -1324,8 +1378,10 @@
         const fighting = !cheering && !!(B.fighting && sim.stepCount - B.fighting < 4);
         const n = sco ? Sim.figures(B.men, B.size / 3, 3) : Sim.figures(B.men, B.size / 16, 16);
         const kind = cheering && !sco ? 'legioncheer' : sco ? 'scorpion' : 'roman';
-        const knock = B.knocked && sim.stepCount - B.knocked < 16 ? (sim.stepCount - B.knocked) / 16 : null;
-        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3, aim: fighting && tgt ? tgt : null } : { sx: 0.5, sy: 0.45, cols: 4, knock }, cheering);
+        const kp = B.knocked != null ? (sim.stepCount - B.knocked + Math.min(1, sim.stepClock / CFG.walkerStepSeconds)) / 16 : 1;
+        const ch = kp < 1 && sim.raids.find(r => r.charge && r.charge.target === B.id) || tgt;
+        const knock = kp < 1 ? { p: kp, dist: 3, dir: ch ? [B.x - ch.x, B.y - ch.y] : [1, 0] } : null;
+        const c = band(B.id, n, B.x, B.y, kind, fighting, tgt ? tgt.x < B.x : false, sco ? 3 : 16, sco ? { sx: 1.6, sy: 1.2, cols: 3, aim: fighting && tgt ? tgt : null } : { sx: 0.7, sy: 0.62, cols: 4, knock }, cheering);
         g.fillStyle(0xffd23f, 1); g.fillCircle(c.x - 32, c.top + 3, 5);
         if (sco && fighting && tgt) this.volley(B.id, 'bolt', B, tgt, 3);
       }
@@ -1416,8 +1472,9 @@
         if (my !== 0) wk.facing = my < 0 ? 'u' : 'd';
         else if (mx !== 0) wk.facing = mx < 0 ? 'l' : 'r';
         const face = wk.facing || 'r';
-        if (kind === 'scorpion' && (mx || my)) wk.gface = [mx, my];
-        const key = kind === 'scorpion' ? scoKey('scorpion', wk.gface, frame)
+        const grid = GRID_KINDS.has(kind);
+        if (grid && (mx || my)) wk.gface = [mx, my];
+        const key = grid ? scoKey(kind, wk.gface, frame)
           : kind + (!still && wk.kind !== 'recruit' && (face === 'u' || face === 'd') ? face : '') + frame;
         let img = this.walkerSprites.get(wk.id);
         if (!img) { img = this.w(this.add.image(0, 0, key)); this.walkerSprites.set(wk.id, img); }
@@ -1439,7 +1496,7 @@
         this.place(img, key, x, y);
         img.y -= hop;
         img.y -= this.bridgeLift(x, y);
-        img.setFlipX(kind === 'scorpion' ? false : wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
+        img.setFlipX(grid ? false : wk.kind === 'recruit' ? (wk.facing === 'l' || wk.facing === 'u') : (wk.facing || 'r') === 'l');
         img.setDepth(depthAt(x, y) + 7);
       }
       for (const [id, img] of this.walkerSprites) if (!seen.has(id)) { img.destroy(); this.walkerSprites.delete(id); }
@@ -1454,6 +1511,24 @@
       const reach = this.sim.previewReach(i, f.type, f.x, f.y);
       this.reachCache[i] = { key, reach };
       return reach;
+    }
+
+    makeFertileSample(g) {
+      const sim = this.sim, F = Sim.TERRAIN.FERTILE;
+      let best = null;
+      for (let y = 2; y < MH - 2 && !best; y++) for (let x = 2; x < MW - 2; x++) {
+        let all = true;
+        for (let dy = -2; dy <= 2 && all; dy++) for (let dx = -2; dx <= 2; dx++) if (sim.terrainAt(x + dx, y + dy) !== F) { all = false; break; }
+        if (all) { best = { x, y }; break; }
+      }
+      if (this.textures.exists('fertile_sample')) this.textures.remove('fertile_sample');
+      if (!best) return;
+      const c = iso(best.x + 0.5, best.y + 0.5), W = 44, H = 30;
+      const x0 = Math.round(c.x / 2 - W / 2), y0 = Math.round(c.y / 2 - H / 2);
+      const tex = this.textures.createCanvas('fertile_sample', W, H);
+      const img = tex.context.createImageData(W, H);
+      for (let y = 0; y < H; y++) img.data.set(g.data.subarray(((y0 + y) * g.w + x0) * 4, ((y0 + y) * g.w + x0 + W) * 4), y * W * 4);
+      tex.context.putImageData(img, 0, 0); tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
 
     fillTile(g, idx) {
@@ -2033,22 +2108,25 @@
       const dots = this.add.graphics();
       const text = this.add.text(-W / 2 + 116, -H / 2 + 30, '', { fontFamily: FONT, fontSize: '16px', color: '#ffe9a8', fontStyle: 'bold', wordWrap: { width: W - 132 }, lineSpacing: 2 });
       const sub = this.add.text(-W / 2 + 116, H / 2 - 24, '', { fontFamily: FONT, fontSize: '13px', color: '#ffb347', fontStyle: 'bold' });
-      box.add([bg, pic, tick, badge, keyT, head, dots, text, sub]);
-      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, W, H, cx, shown: -1, ackUntil: 0 };
+      const pic2 = this.add.image(W / 2 - 52, 0, 'tent').setVisible(false);
+      const pic2L = this.add.text(W / 2 - 52, H / 2 - 11, '', { fontFamily: FONT, fontSize: '11px', color: '#c9e08a', fontStyle: 'bold' }).setOrigin(0.5);
+      box.add([bg, pic, tick, badge, keyT, head, dots, text, sub, pic2, pic2L]);
+      this.tutBox = { box, bg, pic, badge, keyT, tick, head, dots, text, sub, pic2, pic2L, W, H, H0: H, by, cx, shown: -1, ackUntil: 0 };
     }
 
     // Draws the box: gold normally, green while it says "Good!".
     paintTutorialBox(k, good) {
       const T = this.tutBox, W = T.W, H = T.H, n = TUTORIAL.length;
       T.bg.clear();
-      T.bg.fillStyle(good ? 0x1f4a14 : 0x2a1f12, 0.94).fillRoundedRect(-W / 2, -H / 2, W, H, 10);
-      T.bg.lineStyle(3, good ? 0x7dff6a : 0xf2c14e, 1).strokeRoundedRect(-W / 2, -H / 2, W, H, 10);
+      const top = -T.H0 / 2;   // the box grows downward when the text needs more lines
+      T.bg.fillStyle(good ? 0x1f4a14 : 0x2a1f12, 0.94).fillRoundedRect(-W / 2, top, W, H, 10);
+      T.bg.lineStyle(3, good ? 0x7dff6a : 0xf2c14e, 1).strokeRoundedRect(-W / 2, top, W, H, 10);
       // The picture sits on a little patch of grass.
-      T.bg.fillStyle(good ? 0x2f6a1e : 0x56682f, 1).fillRoundedRect(-W / 2 + 10, -H / 2 + 10, 92, H - 20, 8);
+      T.bg.fillStyle(good ? 0x2f6a1e : 0x56682f, 1).fillRoundedRect(-W / 2 + 10, top + 10, 92, T.H0 - 20, 8);
       T.dots.clear();
       for (let i = 0; i < n; i++) {
         const done = i < k, cur = i === k;
-        T.dots.fillStyle(done ? 0x7dff6a : cur ? 0xf2c14e : 0x5a4a32, 1).fillCircle(W / 2 - 16 - (n - 1 - i) * 14, -H / 2 + 16, cur ? 5 : 4);
+        T.dots.fillStyle(done ? 0x7dff6a : cur ? 0xf2c14e : 0x5a4a32, 1).fillCircle(W / 2 - 16 - (n - 1 - i) * 14, -T.H0 / 2 + 16, cur ? 5 : 4);
       }
     }
 
@@ -2068,11 +2146,71 @@
         T.badge.lineStyle(2, 0x2a1f12, 1).strokeRoundedRect(T.keyT.x - bw / 2, T.keyT.y - 11, bw, 22, 5);
       }
       T.head.setText(st ? 'STEP ' + (k + 1) + ' OF ' + n : 'LAST STEP');
+      // A second picture (the farm step shows what fertile land looks like).
+      const p2 = st && st.pic2 && this.textures.exists(st.pic2);
+      T.pic2.setVisible(!!p2); T.pic2L.setText(p2 ? st.pic2label : '');
+      T.text.setWordWrapWidth(T.W - 132 - (p2 ? 96 : 0));
+      if (p2) {
+        T.pic2.setTexture(st.pic2).setScale(Math.min(1.8, 78 / this.textures.get(st.pic2).getSourceImage().width, 52 / this.textures.get(st.pic2).getSourceImage().height));
+        
+        T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
+      }
       T.text.setText(st ? (sim.cfg.solo && st.solo ? st.solo : st.text) : this.tutGoalText());
-      T.sub.setText(st && st.sub ? st.sub : '');
+      T.sub.setText(st ? ((sim.cfg.solo && st.soloSub !== undefined ? st.soloSub : st.sub) || '') : '');
+      // Lay out: the second line goes under the main text; the box grows to fit both.
+      T.sub.setWordWrapWidth(T.W - 132 - (p2 ? 96 : 0)).setY(T.text.y + T.text.height + 4);
+      const need = Math.max(T.H0, (T.sub.text ? T.sub.y + T.sub.height : T.text.y + T.text.height) + 12 + T.H0 / 2);
+      if (need !== T.H) {
+        T.H = need; T.box.y = T.by - (T.H - T.H0 / 2);
+        this.paintTutorialBox(k, false);
+        if (p2) T.bg.lineStyle(2, 0xc9e08a, 1).strokeRoundedRect(T.pic2.x - 41, T.pic2.y - 28, 82, 56, 4);
+      }
       // Slide in from the right.
       T.box.x = T.cx + 60; T.box.alpha = 0;
       this.tweens.add({ targets: T.box, x: T.cx, alpha: 1, duration: 350, ease: 'Cubic.out' });
+    }
+
+    // Farm / quarry steps: a pulsing gold patch on the nearest fertile land or grey rocks, with a label.
+    drawTerrainHint(hint) {
+      const on = !!hint;
+      if (!this.tutG || !this.tutG.scene) {
+        this.tutG = this.w(this.add.graphics()).setDepth(800000);   // over rocks and trees, so the patch always shows
+        this.tutLabel = this.w(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', color: '#fff6c0', fontStyle: 'bold', backgroundColor: '#3d4a14cc' })
+          .setOrigin(0.5, 1).setPadding(6, 2, 6, 2).setDepth(900002));
+      }
+      const g = this.tutG; g.clear(); this.tutLabel.setVisible(false);
+      if (!on) return;
+      const sim = this.sim, c = this.cursors[0], F = Sim.TERRAIN[hint[0]];
+      this.tutLabel.setText(hint[1]);
+      // The patch nearest your cursor (anywhere on the map), found once per cursor spot.
+      const key = hint[0] + c.x + ',' + c.y;
+      if (this.fertileKey !== key) {
+        this.fertileKey = key;
+        let best = null;
+        for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+          if (sim.terrainAt(x, y) !== F) continue;
+          const dd = Math.abs(x - c.x) + Math.abs(y - c.y);
+          if (!best || dd < best.d) best = { x, y, d: dd };
+        }
+        const patch = [];
+        if (best) {
+          const seen = new Set([best.x + best.y * MW]), q = [best];
+          while (q.length && patch.length < 400) {
+            const t = q.shift(); patch.push(t);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const x = t.x + dx, y = t.y + dy, i = x + y * MW;
+              if (x < 0 || y < 0 || x >= MW || y >= MH || seen.has(i) || sim.terrainAt(x, y) !== F) continue;
+              seen.add(i); q.push({ x, y });
+            }
+          }
+        }
+        this.fertilePatch = { best, patch };
+      }
+      const { best, patch } = this.fertilePatch;
+      const a = 0.2 + 0.15 * Math.sin(this.time.now / 260);
+      g.fillStyle(0xffd23f, a);
+      for (const t of patch) g.fillPoints(this.diamondPts(t.x, t.y, 1, 1, 0.06), true);
+      if (best) { const p = isoC(best.x, best.y); this.tutLabel.setPosition(p.x, p.y - 14).setVisible(true); }
     }
 
     tutGoalText() {
@@ -2095,14 +2233,19 @@
         this.paintTutorialBox(k, true);
         T.pic.setAlpha(0.45); T.tick.setVisible(true).setScale(0.3);
         this.tweens.add({ targets: T.tick, scale: 1, duration: 300, ease: 'Back.out' });
-        T.badge.clear(); T.keyT.setText(''); T.sub.setText('');
+        T.badge.clear(); T.keyT.setText(''); T.sub.setText(''); T.pic2.setVisible(false); T.pic2L.setText('');
         T.head.setText('STEP DONE');
         T.text.setText('Good! Now we\'re going to ' + (k < TUTORIAL.length ? TUTORIAL[k].next : 'grow to ' + goalOf(sim.cfg) + ' people') + '…');
         this.tweens.add({ targets: T.box, scale: 1.06, yoyo: true, duration: 140 });
         return;
       }
+      this.drawTerrainHint(TUTORIAL[k] && now >= T.ackUntil ? TUTORIAL[k].hint : null);
       if (now < T.ackUntil) return;
-      if (T.shown !== k) this.showTutorialStep(k);
+      if (T.shown !== k) {
+        this.showTutorialStep(k);
+        // Prefecture step: a house catches fire, so there's something to put out.
+        if (TUTORIAL[k] && TUTORIAL[k].fire && !this.tutFireDone) { this.tutFireDone = true; sim.lessonFire(); }
+      }
       else if (k >= TUTORIAL.length) { const g = this.tutGoalText(); if (T.text.text !== g) T.text.setText(g); }
     }
 
@@ -2265,9 +2408,10 @@
     galPanes(c) {
       const out = [];
       if (c.one) return [{ label: 'stands still', key: c.walk, still: true, rate: 999 }];
+      if (c.grid && !SPR[c.walk + '_w0']) c = Object.assign({}, c, { grid: false, ud: !!SPR[c.walk + 'u0'] });
       if (c.grid) {
         // Scorpions are built on the map's grid: 4 real facings.
-        [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: 160 }));
+        [['→', ''], ['←', '_w'], ['↓', '_s'], ['↑', '_n']].forEach(([l, s]) => out.push({ label: l, key: c.walk + s, rate: c.rate || 160 }));
       } else {
         out.push({ label: '→', key: c.walk, rate: c.rate || 140 });
         out.push({ label: '←', key: c.walk, flip: true, rate: c.rate || 140 });
@@ -2302,6 +2446,10 @@
     // is pinned at the same anchor as in the game, so wide frames (a throw, a flying bolt) don't jump.
     galSpr(key, x, y, sc = 2, flip = false, ang = 0, alpha = 1) {
       const G = this.gal;
+      // Grid-drawn units face the other way with their own picture, not a mirror.
+      let gm = flip && GRID_KEY.exec(key);
+      if (gm && !SPR[gm[1] + '_w' + gm[2]]) gm = null;
+      if (gm) { key = gm[1] + '_w' + gm[2]; flip = false; }
       const s = SPR[key];
       if (!s) return null;
       const refKey = SPR[key.replace(/\d+$/, '0')] ? key.replace(/\d+$/, '0') : key, r = SPR[refKey];
@@ -2309,7 +2457,7 @@
       let img = G.pool[G.n];
       if (!img) { img = this.add.image(0, 0, key); G.spr.add(img); G.pool.push(img); }
       G.n++;
-      img.setTexture(key).setScale(sc).setFlipX(flip).setAngle(ang).setAlpha(alpha).setVisible(true);
+      img.setTexture(key).setScale(sc * unitScale(key)).setFlipX(flip).setAngle(ang).setAlpha(alpha).setVisible(true);
       const w = img.width, h = img.height;
       const ox = flip ? 1 - s.ax / w : s.ax / w;
       const dx = (rw / 2 - r.ax) * sc * (flip ? -1 : 1), dy = (rh - r.ay) * sc;
@@ -2473,7 +2621,7 @@
         const hints = {
           house: 'House: needs a road within 2 tiles that joins the main road',
           road: 'Road: must join the main road, or nothing on it works (pink = not joined)',
-          farm: 'Farm: fertile soil only. Next to a gold-dotted road = its carts reach a market (4 again = wharf)',
+          farm: 'Farm: at least one square on fertile land. Next to a gold-dotted road = its carts reach a market (4 again = wharf)',
           market: 'Market: feeds the yellow houses (nearest market by road). Gold dots = linked markets',
           prefecture: 'Prefecture: prefect walks the shaded roads, stopping fires nearby',
           well: 'Well: water for houses in the square (tents need it). Near water = fountain, in Senate aura = luxury',
@@ -2632,7 +2780,7 @@
         'GROW      Houses within 2 tiles of a road fill with settlers when mood is 50+ - but only with water.\n' +
         '               Tent = road + well · Hovel = + grain or fish · House = + grain and fish · Villa = + inside your Senate aura.\n' +
         '               Wells near a river or lake are fountains (reach 3), in the Senate aura luxury fountains (4).\n' +
-        '               Farms (fertile soil) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
+        '               Farms (at least one square on fertile land) and fishing wharfs (key 4 again; on the shore) cart food to markets.\n' +
         '               If a market runs short, the houses closest to it eat first.\n' +
         '               Workers go to food (farms, wharfs, markets) first, then prefectures, then the rest.\n' +
         '               A house drops a level only after 2 months short; its extra family moves to a house with room.\n\n' +
@@ -2648,7 +2796,7 @@
         '               prefects, water, markets and warehouse goods are shared, and you may clear the\n' +
         '               buildings of the other city inside the areas (never the Senate). Money stays separate.\n\n' +
         'PORT        Key 0 three times: one port on the map, only on the harbour site (gold PORT SITE marker). Either city' + "'" + 's warehouses\n' +
-        '               cart spare goods to it to sell. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
+        '               cart spare goods to it to sell. Warehouses send goods to each other on fast carts, any distance. Build without enough stone and the port orders it; smitheries get iron when short.\n\n' +
         'BANDITS   Once both cities have ' + CFG.bandits.startPop + ' people, bandits now and then block a busy road out in the wild (far from\n' +
         '               Hovels, outside Senate areas). Carts and traders stop. Prefects from both cities band together - weapons double their blows.\n\n' +
         'WALLS      Key 6 again (6 cycles prefecture, wall, barracks, javelin, cavalry and scorpion forts). Walls cost stone; on a road a wall is a free\n' +
@@ -2717,8 +2865,9 @@
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'title') {
-        const players = d => { this.solo = !this.solo; this.newGame(); this.showOverlay('title', 1); };
-        const map = d => { this.mapKind = this.mapKind === 'tutorial' ? 'full' : 'tutorial'; this.newGame(); this.showOverlay('title', 2); };
+        // Toggles only change the setting; the new world is built once, on Start (building it here lagged ~1.5 s a press).
+        const players = d => { this.solo = !this.solo; this.worldStale = true; this.showOverlay('title', 1); };
+        const map = d => { this.mapKind = this.mapKind === 'tutorial' ? 'full' : 'tutorial'; this.worldStale = true; this.showOverlay('title', 2); };
         const tut = this.mapKind === 'tutorial';
         return [
           { label: 'Start game', act: () => { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); } },
@@ -2793,7 +2942,7 @@
       } else this.toastIcon.setVisible(false);
     }
 
-    restart() { this.newGame(); this.startPlay(); }
+    restart() { this.worldStale = false; this.newGame(); this.startPlay(); }
 
     // After the game ends: hide the end screen and let both players look round the city.
     // After a win: carry on building the same cities (no more victory screens).
@@ -2993,6 +3142,7 @@
     }
 
     startPlay() {
+      if (this.worldStale) { this.worldStale = false; this.newGame(); }   // settings changed on the title screen
       this.mode = 'play';
       this.overlay.setVisible(false);
       this.held.clear();

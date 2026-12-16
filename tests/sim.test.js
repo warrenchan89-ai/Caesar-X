@@ -63,10 +63,11 @@ test('placing costs money and blocks the tiles', () => {
   assert.strictEqual(sim.place(1, 'house', 2, 2).ok, false);
 });
 
-test('farms only go on fertile soil', () => {
+test('farms need at least one square on fertile soil', () => {
   const sim = freshSim();
-  assert.strictEqual(sim.canPlace(0, 'farm', 2, 2).reason, 'Farms need fertile soil');
-  fertile(sim, 2, 2, 3, 3);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) sim.terrain[sim.idx(2 + i, 2 + j)] = Sim.TERRAIN.GRASS;
+  assert.strictEqual(sim.canPlace(0, 'farm', 2, 2).reason, 'Farms need at least one square on fertile land');
+  fertile(sim, 4, 4, 1, 1);   // just the corner square
   assert.ok(sim.canPlace(0, 'farm', 2, 2).ok);
 });
 
@@ -1438,12 +1439,25 @@ function invasionSim() {
   return sim;
 }
 
+test('barracks with a mine and a smithery in Senate auras trains 5x faster', () => {
+  const sim = new Sim(CONFIG);
+  const bk = { id: 9001, type: 'barracks', owner: 0, x: 1, y: 1, w: 3, h: 3, road: true, staff: 1, aura: true };
+  sim.buildings.set(bk.id, bk);
+  sim.buildings.set(9002, { id: 9002, type: 'mine', owner: 0, x: 5, y: 5, w: 2, h: 2, aura: true });
+  sim.buildings.set(9003, { id: 9003, type: 'smithery', owner: 0, x: 8, y: 8, w: 2, h: 2, aura: true });
+  sim.forts = () => [];
+  sim.trainSoldiers();
+  assert.ok(bk.forge, 'forge on');
+  sim.buildings.get(9002).aura = false; sim.trainSoldiers();
+  assert.ok(!bk.forge, 'mine outside the aura: no forge');
+});
+
 test('the great invasion: Carthage comes in columns along half a side; 8 wrecked -> Rome is coming -> a long battle -> they flee -> cheer -> win', () => {
   const sim = invasionSim();
   sim.month = 1;
-  sim.totalPop = 1999; sim.tickWar();
+  sim.totalPop = CONFIG.invasion.startPop - 1; sim.tickWar();
   assert.ok(!sim.invasionAt);
-  sim.totalPop = 2000; sim.tickWar();
+  sim.totalPop = CONFIG.invasion.startPop; sim.tickWar();
   assert.strictEqual(sim.invasionAt, sim.month + CONFIG.invasion.warnMonths);
   assert.ok(sim.events.some(e => e.kind === 'invasionwarn'));
   sim.month = sim.invasionAt; sim.tickWar();
@@ -1487,7 +1501,7 @@ test('the great invasion: Carthage comes in columns along half a side; 8 wrecked
 
 test('players can, in theory, beat the invaders themselves', () => {
   const sim = invasionSim();
-  sim.month = 1; sim.totalPop = 2000; sim.tickWar();
+  sim.month = 1; sim.totalPop = CONFIG.invasion.startPop; sim.tickWar();
   sim.month = sim.invasionAt; sim.tickWar();
   for (const r of sim.invasionCols()) r.men = 5;   // worn down
   const r = sim.invasionCols()[3];
@@ -1555,3 +1569,15 @@ test('scorpion forts get recruits from the barracks too', () => {
 });
 
 console.log(passed + ' tests passed');
+
+test('tutorial lesson fire: one house burns, its neighbours do not catch from it', () => {
+  const sim = freshSim();
+  const y = sim.mainRoadY;
+  for (let i = 0; i < 4; i++) assert.ok(sim.place(0, 'house', 10 + i, y - 1).ok);
+  const b = sim.lessonFire();
+  assert.ok(b && b.burning && b.lesson);
+  const others = [...sim.buildings.values()].filter(o => o.type === 'house' && o !== b);
+  const before = others.map(o => o.risk);
+  run(sim, 1);
+  others.forEach((o, k) => assert.ok(o.risk - before[k] < CONFIG.fire.spreadRisk, 'no spread from the lesson fire'));
+});
