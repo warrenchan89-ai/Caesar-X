@@ -232,7 +232,12 @@ def grid_cart(i, j, facing='e', f=0, horse=False, load='grain'):
             for (a, b) in ((-.2, -.04), (-.14, .03), (-.08, -.01)): ln(Q(a, b, 9), Q(a, b, 14), hx('#c9a26b')); px(Q(a, b, 14.5), hx('#8a8f96'))
         elif load == 'weapons':
             for k, b in enumerate((-.05, 0, .05)): ln(Q(-.26, b, 7), Q(.02, b, 13), hx('#6b4528')); px(Q(.03, b, 13.5), hx('#c9ced4'))
-            c = R(Q(-.12, W, 9)); MS.d.ellipse([c[0]-3, c[1]-3, c[0]+3, c[1]+3], fill=hx('#b8322a'), outline=hx('#5a1410')); MS.d.point(c, fill=hx('#e8b923'))
+            for zc, rr in ((5.6, .11), (6.6, .1)):                       # two shields lying flat on the cart bed
+                ring = [Q(-.14 + rr*math.cos(t), rr*math.sin(t), zc) for t in [k*math.pi/12 for k in range(24)]]
+                MS.d.polygon([R(p) for p in ring], fill=hx('#b8322a'), outline=hx('#5a1410'))
+            MS.d.line([R(Q(-.14 - .07, 0, 6.6)), R(Q(-.14 + .07, 0, 6.6))], fill=hx('#e8b923'))
+            MS.d.line([R(Q(-.14, -.07, 6.6)), R(Q(-.14, .07, 6.6))], fill=hx('#e8b923'))
+            MS.d.point(R(Q(-.14, 0, 6.6)), fill=hx('#f4d56a'))
         elif load == 'baggage':
             box(-.27, -.12, -.08, .08, 6, 9.5, hx('#8a5a30'))
             ln(Q(-.27, -.08, 8), Q(-.12, -.08, 8), hx('#e0b040')) if depth(0, -1) > 0 else ln(Q(-.27, .08, 8), Q(-.12, .08, 8), hx('#e0b040'))
@@ -368,3 +373,170 @@ new = """        # posts on the grid at either side of the well, windlass beam b
         b = R(P(i+.5, j+.5, 6)); d.rectangle([b[0]-1, b[1], b[0]+1, b[1]+2], fill=hx('#7c5230'))
         gable_i(i+.2, j+.3, .6, .4, 15, 3, col=hx('#c9673d'), wall=WD)"""
 assert old in src; src = src.replace(old, new); exec(src, MS.__dict__)
+
+
+# ======== batch 2 (Warren 2026-12-16): rounded war elephant, pyramid roofs with all 4 slopes, mine heap + ore cart on the grid
+import inspect
+SRC = r'''
+def elephant3d_draw(ci, cj, u, f=0, fight=False):
+    import numpy as np, math
+    ux, uy = u; vx, vy = -uy, ux
+    KA, KZ = 1.15, 1.1
+    ZT = KZ * ZS / TT                     # z units -> tiles
+    def Q(a, b, z=0): return P(ci + (ux*a + vx*b) * KA, cj + (uy*a + vy*b) * KA, z * KZ)
+    def dep(a, b): return Q(a, b)[1]
+    SK = math.sqrt(1 - TK * TK)
+    def depth(a, b, z): return (Q(a, b)[1] - Q(0, 0)[1]) / (TT * TK) * SK + z * ZT * TK
+    rear = 3 if fight and f >= 2 else 0
+    st = f % 2
+    GREY = [hx('#a39e97'), hx('#8a857f'), hx('#706b65'), hx('#56524d')]
+    PUR = [hx('#8a44ad'), hx('#6a2c8a'), hx('#55206f'), hx('#43195a')]
+    GOLD = hx('#d8a842'); OUT = hx('#3c3834')
+    W, H = img.size
+    zb = np.full((H, W), -1e9); col = np.zeros((H, W, 3), np.uint8); hit = np.zeros((H, W), bool)
+    L = np.array([-.55, -.45, .7]); L = L / np.linalg.norm(L)       # light from upper left (screen), above
+    def splat(cx, cy, cz, r, pal, rz=None, trim=None, flat=None, rb=None):
+        # sphere / ellipsoid centred at (a=cx, b=cy, z=cz z-units), radius r tiles (rz tiles vertical)
+        rz = r if rz is None else rz
+        n = max(12, int(r * KA * TT * 7))
+        th = np.linspace(0, math.pi, n)[:, None]; ph = np.linspace(0, 2 * math.pi, 2 * n)[None, :]
+        nx, ny, nz = np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th) * np.ones_like(ph)
+        if flat is not None:   # thin disc: flat[0] = axis ('b'), flat[1] = thickness factor
+            ny = ny * flat
+        a = cx + nx * r; b = cy + ny * (rb if rb is not None else r); z = cz + nz * rz / ZT
+        # world normal -> screen light: grid direction (a,b) to world i,j
+        wi = ux * nx + vx * ny; wj = uy * nx + vy * ny
+        sxn = wi * TC - wj * TS; syn = (wi * TS + wj * TC)     # screen-x part, depth-ish part
+        lam = np.clip(sxn * L[0] + (-nz) * L[1] * 0 + nz * L[2] + syn * .25 - (nz < 0) * .3, -1, 1)
+        lam = sxn * L[0] + nz * .75 + syn * .15
+        tone = np.digitize(-lam, [-.55, -.05, .4])
+        I = ci + (ux * a + vx * b) * KA; J = cj + (uy * a + vy * b) * KA
+        X = OX + (I * TC - J * TS) * TT; Y = OY + (I * TS + J * TC) * TT * TK - z * KZ * ZS
+        Dp = ((I * TS + J * TC) * TT * TK - (ci * TS + cj * TC) * TT * TK) / (TT * TK) * SK + z * ZT * TK
+        Xi = np.round(X).astype(int).ravel(); Yi = np.round(Y).astype(int).ravel(); Dv = Dp.ravel(); Tv = tone.ravel()
+        A = a.ravel(); Z = z.ravel()
+        ok = (Xi >= 0) & (Xi < W) & (Yi >= 0) & (Yi < H)
+        for x_, y_, dv, t, aa, zz in zip(Xi[ok], Yi[ok], Dv[ok], Tv[ok], A[ok], Z[ok]):
+            if dv > zb[y_, x_]:
+                zb[y_, x_] = dv; hit[y_, x_] = True
+                p = pal
+                if trim is not None:
+                    k = trim(aa, zz)
+                    if k == 1: p = PUR
+                    elif k == 2: col[y_, x_] = GOLD; continue
+                col[y_, x_] = p[t]
+    def capsule(p0, p1, r0, r1, pal, steps=None):
+        steps = steps or max(3, int(math.dist(p0[:2], p1[:2]) * 40 + abs(p1[2] - p0[2]) * ZT * 40))
+        for s in range(steps + 1):
+            t = s / steps
+            splat(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t, r0 + (r1 - r0) * t, pal)
+    br = rear / 2
+    # body: long rounded barrel, blanket over the middle with gold hems
+    BZ = 16 + br
+    def blanket(aa, zz):
+        if abs(aa + .02) < .21 and zz > BZ - 3.5 - (abs(aa) * 6):
+            return 2 if abs(abs(aa + .02) - .21) < .025 or abs(zz - (BZ - 3.5 - abs(aa) * 6)) < .9 else 1
+        return 0
+    legs = [(-.24, -.115, st), (-.24, .115, 1 - st), (.2, -.115, 1 - st), (.2, .115, st)]
+    for a, b, l in legs:
+        r = rear if a > 0 else 0
+        capsule((a, b, l * 2 + r + 2.2), (a, b, 12 + r), .075, .085, GREY)
+        splat(a, b, l * 2 + r + 1.6, .08, GREY, rz=.05)   # round foot
+    splat(-.03, 0, BZ, .4, GREY, rz=.24, trim=blanket, rb=.325)
+    # head, slightly below the back, with a domed brow
+    HZ = 19 + rear
+    splat(.36, 0, HZ, .16, GREY, rz=.17, rb=.145)
+    splat(.43, 0, HZ - 3, .11, GREY)
+    # trunk: tapering swept spheres curling down (raised when charging)
+    if fight and f >= 2: path = [(.48, HZ - 2), (.58, HZ + 2), (.64, HZ + 7), (.66, HZ + 11)]
+    else: path = [(.48, HZ - 3), (.56, HZ - 7), (.6, 8 + st), (.61, 3.5 + st), (.64, 2 + st)]
+    rr = [.075, .062, .05, .04, .034]
+    for k in range(len(path) - 1):
+        capsule((path[k][0], 0, path[k][1]), (path[k + 1][0], 0, path[k + 1][1]), rr[k], rr[k + 1], GREY)
+    # ears: thin rounded flaps on both sides of the head
+    for b in (-.16, .16):
+        splat(.3, b, HZ - 1.5, .15, [GREY[1], GREY[2], GREY[3], GREY[3]], rz=.16, flat=.16)
+    # tail
+    capsule((-.42, 0, BZ + 1), (-.47, 0, BZ - 6), .02, .015, GREY)
+    # to the image, with a 1px dark outline
+    m = hit.copy()
+    edge = m & ~(np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1))
+    ys, xs = np.nonzero(m)
+    for y_, x_ in zip(ys, xs):
+        d.point((int(x_), int(y_)), fill=OUT if edge[y_, x_] else tuple(int(c) for c in col[y_, x_]))
+    # tusks (ivory, curving forward from under the head) and eye
+    for b in (-.07, .07):
+        pts = [R(Q(.47, b, HZ - 6)), R(Q(.57, b, HZ - 8)), R(Q(.63, b, HZ - 6))]
+        d.line(pts, fill=hx('#f1ead8')); d.point(pts[-1], fill=hx('#ffffff'))
+    e = R(Q(.45, .1 if dep(.45, .1) > dep(.45, -.1) else -.1, HZ + 1)); d.point(e, fill=hx('#1a1410'))
+    # tower with the spearman, as before
+    z = BZ + 7.2 / 1
+    def poly(pts, fill, out): d.polygon([R(p) for p in pts], fill=fill, outline=out)
+    def shd(c, k): return tuple(int(v * k) for v in c[:3])
+    def box(a0, a1, b0, b1, z0, z1, c, out):
+        faces = []; ctr = Q((a0+a1)/2, (b0+b1)/2)
+        for (pa, pb, qa, qb, k) in ((a0, b0, a1, b0, .78), (a1, b0, a1, b1, .9), (a1, b1, a0, b1, .78), (a0, b1, a0, b0, .9)):
+            mid = Q((pa+qa)/2, (pb+qb)/2)
+            if mid[1] >= ctr[1] - .01: faces.append((mid[1], [Q(pa, pb, z0), Q(qa, qb, z0), Q(qa, qb, z1), Q(pa, pb, z1)], k))
+        for _, pts, k in sorted(faces): poly(pts, shd(c, k), out)
+        poly([Q(a0, b0, z1), Q(a1, b0, z1), Q(a1, b1, z1), Q(a0, b1, z1)], c, out)
+    box(-.16, .14, -.15, .15, z - 1, z + 6, hx('#9a6a3e'), hx('#4a2e1c'))
+    x, y = R(Q(0, 0, z + 6))
+    if FIG:
+        tw, aw = dep(1, 0) > dep(0, 0) + .5, dep(1, 0) < dep(0, 0) - .5
+        FIG('crew', x, y + 4, 'back' if aw else 'front' if tw else 'side', Q(1, 0)[0] < Q(0, 0)[0], 'upper')
+    else:
+        d.rectangle([x - 1, y - 4, x + 1, y], fill=hx('#6a2c8a'))
+        d.rectangle([x - 1, y - 7, x + 1, y - 5], fill=hx('#c48a5c'))
+        d.line([(x - 2, y - 8), (x + 2, y - 8)], fill=hx('#c9973a')); d.point((x, y - 9), fill=hx('#f4f1ea'))
+    a_, b_ = Q(-.05, 0, z + 9), Q(.4 + (.2 if fight and f >= 2 else 0), 0, z + (15 if not (fight and f >= 2) else 10))
+    d.line([R(a_), R(b_)], fill=hx('#6b4528')); d.point(R(b_), fill=hx('#dfe6ea'))
+'''
+exec(SRC, MS.__dict__)
+
+SRC = r'''
+def pyramid(i0, j0, w, z, r, col=ROOF):
+    i1, j1 = i0+w, j0+w; ap = P(i0+w/2, j0+w/2, z+r)
+    tile_slope([P(i0, j0, z), P(i1, j0, z), ap, ap], sh(col, .7))     # back (north) slope
+    tile_slope([P(i0, j1, z), P(i0, j0, z), ap, ap], sh(col, .9))     # left (west) slope
+    tile_slope([P(i0, j1, z), P(i1, j1, z), ap, ap], sh(col, .98))
+    tile_slope([P(i1, j1, z), P(i1, j0, z), ap, ap], sh(col, .78))
+'''
+exec(SRC, MS.__dict__)
+
+HELP = r'''
+def grid_heap(i0, j0, w, dd, h, base, dark, lit, glints, n=40, z0=0):
+    """A heap of ore on the grid: 4 slopes up to a short ridge, back slopes first, speckled."""
+    i1, j1 = i0 + w, j0 + dd; im, jm = i0 + w/2, j0 + dd/2
+    ra, rb = P(im - w*.12, jm, z0 + h), P(im + w*.12, jm, z0 + h)
+    poly([P(i0, j0, z0), P(i1, j0, z0), rb, ra], sh(base, .7), dark)            # back
+    poly([P(i0, j1, z0), P(i0, j0, z0), ra], sh(base, .9), dark)                 # left
+    poly([P(i0, j1, z0), P(i1, j1, z0), rb, ra], base, dark)                     # front
+    poly([P(i1, j1, z0), P(i1, j0, z0), rb], sh(base, .78), dark)                # right
+    for _ in range(n):
+        u, v = random.random(), random.random()
+        t = random.random() * .85
+        a = i0 + w * (u * (1 - t) + .5 * t); b = j0 + dd * (v * (1 - t) + .5 * t)
+        px(P(a, b, z0 + h * t), random.choice(glints))
+    ln(ra, rb, lit)
+
+def ore_cart(i0, j0):
+    """Small ore tub on the rails (rails run along j), wheels on the visible side, ore heaped on top."""
+    wall_box(i0, j0, .24, .36, 2.5, 7, 'wood', top='#3a2a22')
+    import math
+    rr = .06; rz = rr * TT / ZS
+    for b in (j0 + .08, j0 + .28):        # wheels stand in the cart's side plane (i = const), axle along i
+        ring = [P(i0 + .245, b + rr*math.cos(t), rz + rz*math.sin(t)) for t in [k*math.pi/8 for k in range(16)]]
+        poly(ring, hx('#3a2e28'), hx('#1a1410')); px(P(i0 + .245, b, rz), hx('#8a8480'))
+    grid_heap(i0 + .03, j0 + .04, .18, .28, 3.5, hx('#7a4434'), hx('#3a1e18'), hx('#b0603e'), (hx('#c0603a'), hx('#3e2a26'), hx('#a0502e')), 6, 7)
+'''
+exec(HELP, MS.__dict__)
+src = inspect.getsource(MS.mine)
+a = src.index("        c = R(P(i+1.4, j+1.45))"); b = src.index("    return draw")
+new = '''        ln(P(i+.6, j+1.0), P(i+.6, j+1.9), hx('#4a4440')); ln(P(i+.8, j+1.0), P(i+.8, j+1.9), hx('#4a4440'))
+        for k in range(6): ln(P(i+.57, j+1.05+k*.16), P(i+.83, j+1.05+k*.16), hx('#5a4230'))   # sleepers
+        ore_cart(i+.58, j+1.3)
+        grid_heap(i+1.05, j+1.12, .75, .7, 13, hx('#5a3a33'), hx('#2a1a18'), hx('#7a4a3e'), (hx('#a0502e'), hx('#c0603a'), hx('#3e2a26')), 60)
+'''
+src = src[:a] + new + src[b:]
+exec(src, MS.__dict__)
