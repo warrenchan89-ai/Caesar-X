@@ -2824,8 +2824,9 @@
       ].filter(x => !x.header);
       const music = 'Music: ' + (window.CaesarMusic && CaesarMusic.enabled ? 'On' : 'Off');
       if (this.mode === 'title') {
-        const players = d => { this.solo = !this.solo; this.newGame(); this.showOverlay('title', 1); };
-        const map = d => { this.mapKind = this.mapKind === 'tutorial' ? 'full' : 'tutorial'; this.newGame(); this.showOverlay('title', 2); };
+        // Toggles only change the setting; the new world is built once, on Start (building it here lagged ~1.5 s a press).
+        const players = d => { this.solo = !this.solo; this.worldStale = true; this.showOverlay('title', 1); };
+        const map = d => { this.mapKind = this.mapKind === 'tutorial' ? 'full' : 'tutorial'; this.worldStale = true; this.showOverlay('title', 2); };
         const tut = this.mapKind === 'tutorial';
         return [
           { label: 'Start game', act: () => { window.CaesarMusic && CaesarMusic.start(); this.startPlay(); } },
@@ -2900,7 +2901,7 @@
       } else this.toastIcon.setVisible(false);
     }
 
-    restart() { this.newGame(); this.startPlay(); }
+    restart() { this.worldStale = false; this.newGame(); this.startPlay(); }
 
     // After the game ends: hide the end screen and let both players look round the city.
     // After a win: carry on building the same cities (no more victory screens).
@@ -3100,6 +3101,7 @@
     }
 
     startPlay() {
+      if (this.worldStale) { this.worldStale = false; this.newGame(); }   // settings changed on the title screen
       this.mode = 'play';
       this.overlay.setVisible(false);
       this.held.clear();
